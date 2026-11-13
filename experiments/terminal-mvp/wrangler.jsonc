@@ -1,0 +1,24 @@
+{
+    "$schema": "node_modules/wrangler/config-schema.json",
+    "name": "clayton",
+    "main": "src/index.ts",
+    "account_id": "488e1103da07b07978ee032a9cac809e",
+    "compatibility_date": "2026-09-07",
+    "build": { "command": "node scripts/vendor.mjs" },
+    "routes": [{ "pattern": "clayton.connect-screen.com", "custom_domain": true }],
+    "workers_dev": true,
+    "preview_urls": false,
+    "observability": {
+        "enabled": true,
+        "logs": { "enabled": true, "invocation_logs": false }
+    },
+    "assets": {
+        "directory": "./public",
+        "binding": "ASSETS",
+        "run_worker_first": ["/api/*"]
+    },
+    "durable_objects": {
+        "bindings": [{ "name": "HOST_RELAY", "class_name": "HostRelay" }]
+    },
+    "migrations": [{ "tag": "v1", "new_sqlite_classes": ["HostRelay"] }]
+}

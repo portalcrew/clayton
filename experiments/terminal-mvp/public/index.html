@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Clayton</title>
+        <link rel="stylesheet" href="/vendor/xterm.css" />
+        <link rel="stylesheet" href="/style.css" />
+    </head>
+    <body>
+        <form id="connect" hidden>
+            <h1>Clayton</h1>
+            <label>Host ID <input name="host" required pattern="[A-Za-z0-9_\-]{1,64}" autocomplete="off" /></label>
+            <label>Token <input name="token" type="password" required autocomplete="off" /></label>
+            <button type="submit">Connect</button>
+        </form>
+        <main id="session" hidden>
+            <header>
+                <span id="host-name"></span>
+                <span id="status" role="status">connecting…</span>
+            </header>
+            <div id="terminal"></div>
+        </main>
+        <script type="module" src="/app.js"></script>
+    </body>
+</html>

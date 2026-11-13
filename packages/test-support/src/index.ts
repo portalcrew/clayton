@@ -6,4 +6,5 @@ export {
     startSharedTerminal,
     type TestShell,
     testShell,
+    testShells,
 } from "./shared-terminal.ts";

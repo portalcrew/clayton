@@ -23,8 +23,9 @@ with a real pseudo-terminal.
 
 - **Worker** (`packages/worker/tests`): enter through the production HTTP and WebSocket endpoints. Cover authorization,
   sharing links, devices, connection tickets, revocation and origin checks.
-Integration suites run on Linux and Windows in CI; scenarios use `testShell` from `@clayton/test-support` (`sh` on
-Linux, PowerShell on Windows) so the same scenario proves the same behavior on both.
+Integration suites run on Linux and Windows in CI. Terminal scenarios run once per shell in `testShells` from
+`@clayton/test-support`: `sh` and `bash` on Linux; Windows PowerShell 5.1, PowerShell 7 and the Command Prompt on
+Windows. Scenarios whose subject is not the shell use the first one, `testShell`.
 
 - **CLI** (`packages/cli/tests`): run `clayton share` and `clayton revoke-all-access` as a person would, and connect as a
   viewer with the same client library Clayton Web uses. Cover terminal sharing, snapshots for late joiners, and access

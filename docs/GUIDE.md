@@ -11,7 +11,9 @@ On your Linux or Windows machine, run the program you want to reach from elsewhe
 clayton share --relay https://<your-clayton-origin> -- claude
 ```
 
-Without a command, Clayton shares your login shell on Linux and PowerShell on Windows. Set `CLAYTON_RELAY` to skip `--relay`.
+Without a command, Clayton shares your login shell on Linux. On Windows it shares PowerShell 7 (`pwsh`) when it is
+installed, and Windows PowerShell otherwise. Any other program works too, for example `clayton share -- cmd` for the
+Command Prompt. Set `CLAYTON_RELAY` to skip `--relay`.
 
 Clayton prints a QR code and a link, then waits for Enter so you have time to scan it. Open the link on your phone or
 another computer. The terminal keeps working in the place you started it: you can type in either place.

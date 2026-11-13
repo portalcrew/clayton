@@ -6,6 +6,7 @@ import {
     startLocalRelay,
     startSharedTerminal,
     testShell,
+    testShells,
 } from "@clayton/test-support";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { createIdentityStore } from "../src/state/identity-store.ts";
@@ -21,33 +22,55 @@ afterAll(async () => {
     await relay.close();
 });
 
-test("Given a shared shell, When a viewer opens the link and types a command, Then the viewer sees its output", async () => {
-    const shared = await startSharedTerminal(relay.origin, testShell.command);
-    try {
-        const viewer = await joinAsViewer(shared.link);
+test.each(testShells)(
+    "Given a shared $name, When a viewer opens the link and types a command, Then the viewer sees its output",
+    async (shell) => {
+        const shared = await startSharedTerminal(relay.origin, shell.command);
+        try {
+            const viewer = await joinAsViewer(shared.link);
 
-        viewer.connection.sendInput(`${testShell.printSum("clayton", 40, 2)}\r`);
+            viewer.connection.sendInput(`${shell.printSum("clayton", 40, 2)}\r`);
 
-        await viewer.waitForScreen(/clayton-42/u);
-    } finally {
-        await shared.stop();
-    }
-});
+            await viewer.waitForScreen(/clayton-42/u);
+        } finally {
+            await shared.stop();
+        }
+    },
+);
 
-test("Given a viewer typing in a shared terminal, When a second viewer joins, Then it starts from the same screen", async () => {
-    const shared = await startSharedTerminal(relay.origin, testShell.command);
-    try {
-        const first = await joinAsViewer(shared.link);
-        first.connection.sendInput(`${testShell.printSum("before", 1, 1)}\r`);
-        await first.waitForScreen(/before-2/u);
+test.each(testShells)(
+    "Given a viewer typing in a shared $name, When a second viewer joins, Then it starts from the same screen",
+    async (shell) => {
+        const shared = await startSharedTerminal(relay.origin, shell.command);
+        try {
+            const first = await joinAsViewer(shared.link);
+            first.connection.sendInput(`${shell.printSum("before", 1, 1)}\r`);
+            await first.waitForScreen(/before-2/u);
 
-        const second = await joinAsViewer(await secondLink(relay.origin, shared.stateDirectory));
+            const second = await joinAsViewer(await secondLink(relay.origin, shared.stateDirectory));
 
-        await second.waitForScreen(/before-2/u);
-    } finally {
-        await shared.stop();
-    }
-});
+            await second.waitForScreen(/before-2/u);
+        } finally {
+            await shared.stop();
+        }
+    },
+);
+
+test.runIf(process.platform === "win32")(
+    "Given Windows with PowerShell 7 installed, When clayton share runs without a command, Then it shares PowerShell 7",
+    async () => {
+        const shared = await startSharedTerminal(relay.origin, []);
+        try {
+            const viewer = await joinAsViewer(shared.link);
+
+            viewer.connection.sendInput('Write-Output ("powershell-" + $PSVersionTable.PSVersion.Major)\r');
+
+            await viewer.waitForScreen(/powershell-7/u);
+        } finally {
+            await shared.stop();
+        }
+    },
+);
 
 test("Given a sharing link that was used, When another device opens it, Then Clayton refuses it", async () => {
     const shared = await startSharedTerminal(relay.origin, testShell.command);

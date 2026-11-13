@@ -121,23 +121,40 @@ function stopProcess(child: ChildProcess): void {
     child.kill("SIGTERM");
 }
 
-/** A shell available on this platform, and a command line that makes it print `<label>-<a + b>`. */
+/** A shell to share in scenarios, and a command line that makes it print `<label>-<a + b>`. */
 export interface TestShell {
+    readonly name: string;
     readonly command: readonly string[];
     readonly printSum: (label: string, a: number, b: number) => string;
 }
 
+const posixSum = (label: string, a: number, b: number) => `echo ${label}-$((${a} + ${b}))`;
+const powerShellSum = (label: string, a: number, b: number) => `Write-Output ("${label}-" + (${a} + ${b}))`;
+
 /**
- * The typed input never contains the printed result, so seeing `<label>-<sum>` proves the shell ran the command
- * rather than merely echoing keystrokes.
+ * Every shell scenarios must work with on this platform. The typed input never contains the printed result, so seeing
+ * `<label>-<sum>` proves the shell ran the command rather than merely echoing keystrokes.
  */
-export const testShell: TestShell =
+export const testShells: readonly TestShell[] =
     process.platform === "win32"
-        ? {
-              command: ["powershell.exe", "-NoLogo", "-NoProfile"],
-              printSum: (label, a, b) => `Write-Output ("${label}-" + (${a} + ${b}))`,
-          }
-        : {
-              command: ["sh"],
-              printSum: (label, a, b) => `echo ${label}-$((${a} + ${b}))`,
-          };
+        ? [
+              {
+                  name: "Windows PowerShell",
+                  command: ["powershell.exe", "-NoLogo", "-NoProfile"],
+                  printSum: powerShellSum,
+              },
+              { name: "PowerShell 7", command: ["pwsh.exe", "-NoLogo", "-NoProfile"], printSum: powerShellSum },
+              {
+                  name: "Command Prompt",
+                  command: ["cmd.exe", "/d"],
+                  // `call` expands the variable after `set /a` assigned it; a plain `%sum%` expands too early.
+                  printSum: (label, a, b) => `set /a sum=${a}+${b} >nul & call echo ${label}-%sum%`,
+              },
+          ]
+        : [
+              { name: "sh", command: ["sh"], printSum: posixSum },
+              { name: "bash", command: ["bash", "--norc", "--noprofile"], printSum: posixSum },
+          ];
+
+/** The shell for scenarios whose subject is not the shell itself. */
+export const testShell: TestShell = testShells[0] ?? { name: "sh", command: ["sh"], printSum: posixSum };

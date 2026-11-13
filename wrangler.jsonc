@@ -33,29 +33,5 @@
             }
         ]
     },
-    "migrations": [{ "tag": "v1-terminal-relay", "new_sqlite_classes": ["TerminalRelay"] }],
-    "env": {
-        "production": {
-            "name": "clayton",
-            "account_id": "488e1103da07b07978ee032a9cac809e",
-            "ratelimits": [
-                {
-                    "name": "COMPUTER_CREATION_LIMITER",
-                    "namespace_id": "201002",
-                    "simple": { "limit": 10, "period": 60 }
-                }
-            ],
-            "vars": {
-                "APP_ORIGIN": "https://clayton.taowen.workers.dev"
-            },
-            "durable_objects": {
-                "bindings": [
-                    {
-                        "name": "TERMINAL_RELAY",
-                        "class_name": "TerminalRelay"
-                    }
-                ]
-            }
-        }
-    }
+    "migrations": [{ "tag": "v1-terminal-relay", "new_sqlite_classes": ["TerminalRelay"] }]
 }

@@ -135,7 +135,7 @@ const powerShellSum = (label: string, a: number, b: number) => `Write-Output ("$
  * Every shell scenarios must work with on this platform. The typed input never contains the printed result, so seeing
  * `<label>-<sum>` proves the shell ran the command rather than merely echoing keystrokes.
  */
-export const testShells: readonly TestShell[] =
+export const testShells: readonly [TestShell, ...TestShell[]] =
     process.platform === "win32"
         ? [
               {
@@ -157,4 +157,4 @@ export const testShells: readonly TestShell[] =
           ];
 
 /** The shell for scenarios whose subject is not the shell itself. */
-export const testShell: TestShell = testShells[0] ?? { name: "sh", command: ["sh"], printSum: posixSum };
+export const testShell: TestShell = testShells[0];

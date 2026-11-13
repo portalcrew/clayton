@@ -121,7 +121,7 @@ export async function connectViewer(options: ViewerConnectionOptions): Promise<V
     };
 
     socket.addEventListener("close", (event) => {
-        end(event.code === closeCodes.accessEnded ? { kind: "access-ended" } : closureFor(event.code));
+        end(closureFor(event.code));
     });
     socket.addEventListener("message", (event) => {
         if (event.data === HEARTBEAT_RESPONSE) {
@@ -218,11 +218,16 @@ export async function connectViewer(options: ViewerConnectionOptions): Promise<V
     };
 }
 
+/** What the relay meant by closing the viewer socket. Any other close is a connection worth retrying. */
 function closureFor(code: number): ViewerClosure {
-    if (code === closeCodes.channelRejected) {
-        return { kind: "rejected", code: "channel_rejected" };
+    switch (code) {
+        case closeCodes.accessEnded:
+            return { kind: "access-ended" };
+        case closeCodes.channelRejected:
+            return { kind: "rejected", code: "channel_rejected" };
+        default:
+            return { kind: "connection-lost" };
     }
-    return { kind: "connection-lost" };
 }
 
 async function opened(socket: WebSocket, signal: AbortSignal): Promise<void> {

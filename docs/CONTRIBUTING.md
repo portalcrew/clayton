@@ -46,6 +46,16 @@ node packages/cli/src/cli/entrypoint.ts share --relay http://localhost:5173
 
 Build the distributable CLI with `pnpm build:cli`; the bundle is `packages/cli/dist/cli.js`.
 
+### Deploying
+
+The repository's `wrangler.jsonc` describes only local development. A deployment keeps its own Wrangler configuration
+(Worker name, account, `APP_ORIGIN`, rate-limit namespace) outside the repository and builds with it:
+
+```sh
+CLAYTON_WORKER_CONFIG=/path/to/wrangler.production.jsonc pnpm build
+npx wrangler deploy
+```
+
 ### Database migrations
 
 The relay's Durable Object schema lives in `packages/worker/src/terminal-relay/schema/terminal-relay-do`. After changing

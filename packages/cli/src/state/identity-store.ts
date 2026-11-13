@@ -1,13 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { chmod, lstat, mkdir, open, readFile, rename, unlink } from "node:fs/promises";
 import { join } from "node:path";
-import {
-    ClaytonError,
-    computerIdSchema,
-    encryptionSecretSchema,
-    generateEncryptionSecret,
-    secretSchema,
-} from "@clayton/client";
+import { ClaytonError, computerIdSchema, encryptionSecretSchema, secretSchema } from "@clayton/client";
 import * as v from "valibot";
 
 /** This installation's Clayton identity. Readable only by the operating-system account that created it. */
@@ -78,10 +72,6 @@ export function createIdentityStore(stateDirectory: string): IdentityStore {
             }
         },
     };
-}
-
-export function newIdentity(relayOrigin: string, computerId: string, computerCredential: string): ComputerIdentity {
-    return { version: 1, relayOrigin, computerId, computerCredential, encryptionSecret: generateEncryptionSecret() };
 }
 
 /**

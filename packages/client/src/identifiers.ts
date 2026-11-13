@@ -12,7 +12,7 @@ const SECRET_PREFIXES = {
     connectionTicket: "clayton_connect_v1_",
 } as const;
 
-export type SecretKind = keyof typeof SECRET_PREFIXES;
+type SecretKind = keyof typeof SECRET_PREFIXES;
 
 const SECRET_BODY = /^[A-Za-z0-9_-]{43}$/u;
 const IDENTIFIER = /^[A-Za-z0-9_-]{22}$/u;

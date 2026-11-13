@@ -12,7 +12,6 @@
         "noPropertyAccessFromIndexSignature": true,
         "noFallthroughCasesInSwitch": true,
         "noImplicitOverride": true,
-        "noImplicitReturns": true,
-        "customConditions": ["clayton-source"]
+        "noImplicitReturns": true
     }
 }

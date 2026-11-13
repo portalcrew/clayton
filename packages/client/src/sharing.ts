@@ -1,6 +1,9 @@
 import * as v from "valibot";
 import { encryptionSecretSchema, identifierSchema, secretSchema } from "./identifiers.ts";
 
+/** A Computer is named by a random identifier. */
+export const computerIdSchema = identifierSchema;
+
 /** How long a device that joins through a sharing link keeps access. */
 export const ACCESS_TERMS = {
     "1h": 60 * 60,
@@ -19,11 +22,11 @@ export const accessTermSchema = v.picklist(["1h", "1d", "7d", "30d"]);
 export const SHARING_LINK_LIFETIME_SECONDS = 10 * 60;
 
 /** The browser path a sharing link opens. The fragment carries the grant and is never sent to any server. */
-export function terminalPath(computerId: string): string {
+function terminalPath(computerId: string): string {
     return `/terminal/${encodeURIComponent(computerId)}`;
 }
 
-export interface SharingGrant {
+interface SharingGrant {
     readonly ticket: string;
     readonly encryptionSecret: string;
 }
@@ -44,5 +47,3 @@ export function parseSharingGrant(fragment: string): SharingGrant | null {
     const parsed = v.safeParse(grantSchema, { ticket: parameters.get("ticket"), key: parameters.get("key") });
     return parsed.success ? { ticket: parsed.output.ticket, encryptionSecret: parsed.output.key } : null;
 }
-
-export const computerIdSchema = identifierSchema;

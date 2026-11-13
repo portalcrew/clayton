@@ -1,6 +1,14 @@
-import { type LocalRelay, runClayton, startLocalRelay, startSharedTerminal } from "@clayton/test-support";
+import { createClaytonApi, sharingLink } from "@clayton/client";
+import {
+    computerIdFromLink,
+    type LocalRelay,
+    runClayton,
+    startLocalRelay,
+    startSharedTerminal,
+} from "@clayton/test-support";
 import { afterAll, beforeAll, expect, test } from "vitest";
-import { joinAsViewer, viewerComputerId } from "./support/test-viewer.ts";
+import { createIdentityStore } from "../src/state/identity-store.ts";
+import { joinAsViewer } from "./support/test-viewer.ts";
 
 let relay: LocalRelay;
 
@@ -51,36 +59,6 @@ test("Given a sharing link that was used, When another device opens it, Then Cla
     }
 });
 
-/** A second `clayton share` from the same computer issues a fresh link and takes over sharing. */
-async function secondLink(relayOrigin: string, stateDirectory: string): Promise<URL> {
-    const { readFile } = await import("node:fs/promises");
-    const { join } = await import("node:path");
-    const { createClaytonApi, sharingLink } = await import("@clayton/client");
-    const identity: unknown = JSON.parse(await readFile(join(stateDirectory, "identity.json"), "utf8"));
-    if (
-        typeof identity !== "object" ||
-        identity === null ||
-        !("computerId" in identity) ||
-        !("computerCredential" in identity) ||
-        !("encryptionSecret" in identity) ||
-        typeof identity.computerId !== "string" ||
-        typeof identity.computerCredential !== "string" ||
-        typeof identity.encryptionSecret !== "string"
-    ) {
-        throw new Error("Unexpected identity file");
-    }
-    const api = createClaytonApi(relayOrigin, fetch);
-    const { ticket } = await api.createSharingLink(
-        identity.computerId,
-        identity.computerCredential,
-        "1h",
-        AbortSignal.timeout(10_000),
-    );
-    return new URL(
-        sharingLink(relayOrigin, identity.computerId, { ticket, encryptionSecret: identity.encryptionSecret }),
-    );
-}
-
 test("Given a viewer of a shared terminal, When the owner revokes all access, Then the viewer and the sharing process lose access", async () => {
     const shared = await startSharedTerminal(relay.origin, ["sh"]);
     try {
@@ -94,7 +72,7 @@ test("Given a viewer of a shared terminal, When the owner revokes all access, Th
         expect(await viewer.closed).toEqual({ kind: "access-ended" });
         await expect(
             viewer.api.createConnectionTicket(
-                viewerComputerId(shared.link),
+                computerIdFromLink(shared.link),
                 viewer.deviceCredential,
                 AbortSignal.timeout(10_000),
             ),
@@ -106,3 +84,20 @@ test("Given a viewer of a shared terminal, When the owner revokes all access, Th
         await shared.stop();
     }
 });
+
+/** Issues another sharing link for the same Computer with the identity `clayton share` saved. */
+async function secondLink(relayOrigin: string, stateDirectory: string): Promise<URL> {
+    const identity = await createIdentityStore(stateDirectory).read();
+    if (identity === null) {
+        throw new Error("clayton share saved no identity");
+    }
+    const { ticket } = await createClaytonApi(relayOrigin, fetch).createSharingLink(
+        identity.computerId,
+        identity.computerCredential,
+        "1h",
+        AbortSignal.timeout(10_000),
+    );
+    return new URL(
+        sharingLink(relayOrigin, identity.computerId, { ticket, encryptionSecret: identity.encryptionSecret }),
+    );
+}

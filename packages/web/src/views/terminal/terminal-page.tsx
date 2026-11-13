@@ -1,12 +1,13 @@
 import { useStore } from "zustand";
 import { KeyBar } from "../../components/terminal/key-bar.tsx";
-import { TerminalSurface } from "../../components/terminal/terminal-surface.tsx";
+import { TerminalSurface, type TerminalSurfaceProps } from "../../components/terminal/terminal-surface.tsx";
 import { Button, Notice } from "../../components/ui/notice.tsx";
 import type { TerminalPhase, TerminalStore } from "../../view-models/terminal/terminal-store.ts";
 
 export function TerminalPage({ store }: { readonly store: TerminalStore }) {
     const phase = useStore(store, (state) => state.phase);
-    const actions = useStore(store, (state) => state);
+    // Actions are stable for the store's lifetime; only the phase drives rendering.
+    const { input, retry, bindSink, viewportSize } = store.getState();
     return (
         <div className="flex h-dvh flex-col bg-[#0b0d10] text-zinc-200">
             <header className="flex items-center justify-between gap-3 border-b border-white/10 px-3 py-2 text-sm">
@@ -16,10 +17,14 @@ export function TerminalPage({ store }: { readonly store: TerminalStore }) {
                 <StatusBadge phase={phase} />
             </header>
             <main className="min-h-0 flex-1">
-                <PhaseContent phase={phase} store={store} onRetry={actions.retry} />
+                <PhaseContent
+                    phase={phase}
+                    onRetry={retry}
+                    surface={{ bindSink, onInput: input, onViewportSize: viewportSize }}
+                />
             </main>
             {phase.kind === "live" && phase.exitCode === null ? (
-                <KeyBar onKey={actions.input} className="border-t border-white/10" />
+                <KeyBar onKey={input} className="border-t border-white/10" />
             ) : null}
         </div>
     );
@@ -27,11 +32,11 @@ export function TerminalPage({ store }: { readonly store: TerminalStore }) {
 
 function PhaseContent({
     phase,
-    store,
+    surface,
     onRetry,
 }: {
     readonly phase: TerminalPhase;
-    readonly store: TerminalStore;
+    readonly surface: TerminalSurfaceProps;
     readonly onRetry: () => void;
 }) {
     switch (phase.kind) {
@@ -52,11 +57,7 @@ function PhaseContent({
         case "live":
             return (
                 <div className="relative h-full">
-                    <TerminalSurface
-                        bindSink={store.getState().bindSink}
-                        onInput={store.getState().input}
-                        onViewportSize={store.getState().viewportSize}
-                    />
+                    <TerminalSurface {...surface} />
                     {phase.exitCode === null ? null : (
                         <div className="absolute inset-x-0 bottom-0 bg-zinc-900/95 px-4 py-3 text-center text-sm">
                             The program exited with code {phase.exitCode}.

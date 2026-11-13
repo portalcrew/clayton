@@ -46,9 +46,15 @@ export interface TerminalSession {
     readonly terminate: () => void;
 }
 
+/** A viewer waits for its snapshot while later output is held back for it, then follows the terminal live. */
 type ViewerState =
-    | { readonly kind: "catching-up"; readonly pending: string[]; size: TerminalSize }
-    | { readonly kind: "live"; size: TerminalSize };
+    | {
+          readonly kind: "catching-up";
+          readonly attachment: number;
+          readonly pending: readonly string[];
+          readonly size: TerminalSize;
+      }
+    | { readonly kind: "live"; readonly size: TerminalSize };
 
 /**
  * Runs one command in a pseudo-terminal and shares it. The local terminal, when present, mirrors the PTY directly.
@@ -58,6 +64,7 @@ type ViewerState =
 export function startTerminalSession(options: TerminalSessionOptions): TerminalSession {
     const { local, send } = options;
     const viewers = new Map<string, ViewerState>();
+    let attachments = 0;
     let size = clampSize(local === null ? options.size : localSize(local, options.size));
     let active = local === null ? null : LOCAL;
     let title = "";
@@ -106,7 +113,7 @@ export function startTerminalSession(options: TerminalSessionOptions): TerminalS
         screen.write(data);
         for (const [channel, viewer] of viewers) {
             if (viewer.kind === "catching-up") {
-                viewer.pending.push(data);
+                viewers.set(channel, { ...viewer, pending: [...viewer.pending, data] });
             } else {
                 for (const chunk of chunkText(data, MAX_OUTPUT_CHUNK_LENGTH)) {
                     send(channel, { kind: "output", data: chunk });
@@ -171,13 +178,15 @@ export function startTerminalSession(options: TerminalSessionOptions): TerminalS
 
     return {
         attachViewer: (channel, viewerSize) => {
-            const state: ViewerState = { kind: "catching-up", pending: [], size: viewerSize };
-            viewers.set(channel, state);
+            attachments += 1;
+            const attachment = attachments;
+            viewers.set(channel, { kind: "catching-up", attachment, pending: [], size: viewerSize });
             activate(channel, viewerSize);
             // Earlier output is already queued in the headless terminal; the snapshot is taken after it is parsed,
             // and output that arrives meanwhile is held back for this viewer until the snapshot is sent.
             screen.write("", () => {
-                if (viewers.get(channel) !== state) {
+                const state = viewers.get(channel);
+                if (state?.kind !== "catching-up" || state.attachment !== attachment) {
                     return;
                 }
                 const [first = "", ...rest] = chunkText(serializer.serialize(), MAX_SNAPSHOT_CHUNK_LENGTH);
@@ -216,7 +225,7 @@ export function startTerminalSession(options: TerminalSessionOptions): TerminalS
             if (viewer === undefined) {
                 return;
             }
-            viewer.size = viewerSize;
+            viewers.set(channel, { ...viewer, size: viewerSize });
             if (active === channel) {
                 resize(viewerSize);
             }

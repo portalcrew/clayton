@@ -55,17 +55,19 @@ export async function share(options: ShareOptions): Promise<number> {
     );
 
     const key = await importTerminalKey(identity.encryptionSecret, identity.computerId);
-    let session: TerminalSession | null = null;
+    // The terminal exists before any viewer can reach it; viewers attach once the relay connection is up.
+    const session: TerminalSession = startTerminalSession({
+        command: options.command,
+        args: options.args,
+        cwd: options.cwd,
+        env: options.env,
+        size: DEFAULT_SIZE,
+        local: options.local,
+        send: (channel: string, message: HostMessage) => channels.send(channel, message),
+    });
+    const channels = createViewerChannels(key, session, (frame) => connection.send(frame));
     const sharing = new AbortController();
-    const stopSharing = () => sharing.abort();
-    options.signal.addEventListener("abort", stopSharing, { once: true });
-    let connection: ReturnType<typeof connectRelay> | null = null;
-    const channels = createViewerChannels(
-        key,
-        () => session,
-        (frame) => connection?.send(frame),
-    );
-    connection = connectRelay({
+    const connection = connectRelay({
         relayOrigin: identity.relayOrigin,
         computerId: identity.computerId,
         computerCredential: identity.computerCredential,
@@ -92,25 +94,18 @@ export async function share(options: ShareOptions): Promise<number> {
         }
     });
 
-    session = startTerminalSession({
-        command: options.command,
-        args: options.args,
-        cwd: options.cwd,
-        env: options.env,
-        size: DEFAULT_SIZE,
-        local: options.local,
-        send: (channel: string, message: HostMessage) => channels.send(channel, message),
-    });
-    const abortTerminal = () => session?.terminate();
-    options.signal.addEventListener("abort", abortTerminal, { once: true });
-    const exitCode = await session.exited;
-    // Give viewers a moment to receive the exit notice before the relay connection closes.
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    sharing.abort();
-    await connection.ended;
-    options.signal.removeEventListener("abort", stopSharing);
-    options.signal.removeEventListener("abort", abortTerminal);
-    return exitCode;
+    const terminate = () => session.terminate();
+    options.signal.addEventListener("abort", terminate, { once: true });
+    try {
+        const exitCode = await session.exited;
+        // Viewers receive the exit notice before the connection closes: the close frame follows queued data.
+        await channels.drain();
+        return exitCode;
+    } finally {
+        options.signal.removeEventListener("abort", terminate);
+        sharing.abort();
+        await connection.ended;
+    }
 }
 
 async function ensureIdentity(options: ShareOptions): Promise<ComputerIdentity> {

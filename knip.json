@@ -17,7 +17,7 @@
             "entry": ["*.e2e.test.ts"]
         },
         "packages/client": {
-            "includeEntryExports": false
+            "includeEntryExports": true
         }
     },
     "ignoreBinaries": ["build"]

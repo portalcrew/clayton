@@ -41,7 +41,7 @@ pnpm dev
 In another terminal, share a shell with that local relay and open the printed link:
 
 ```sh
-node --conditions=clayton-source packages/cli/src/cli/entrypoint.ts share --relay http://localhost:5173
+node packages/cli/src/cli/entrypoint.ts share --relay http://localhost:5173
 ```
 
 Build the distributable CLI with `pnpm build:cli`; the bundle is `packages/cli/dist/cli.js`.

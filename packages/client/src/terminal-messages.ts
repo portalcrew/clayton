@@ -2,7 +2,7 @@ import * as v from "valibot";
 import { encryptionSecretSchema } from "./identifiers.ts";
 
 /** Messages inside encrypted boxes. Only the host and authorized viewers can read them. */
-export const MAX_INPUT_LENGTH = 64 * 1024;
+const MAX_INPUT_LENGTH = 64 * 1024;
 export const MAX_OUTPUT_CHUNK_LENGTH = 64 * 1024;
 /** A snapshot longer than one chunk continues in `output` messages. */
 export const MAX_SNAPSHOT_CHUNK_LENGTH = 64 * 1024;
@@ -13,7 +13,7 @@ const nonceSchema = encryptionSecretSchema;
 const columnsSchema = v.pipe(v.number(), v.integer(), v.minValue(2), v.maxValue(MAX_TERMINAL_COLUMNS));
 const rowsSchema = v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(MAX_TERMINAL_ROWS));
 
-export const terminalSizeSchema = v.object({ cols: columnsSchema, rows: rowsSchema });
+const terminalSizeSchema = v.object({ cols: columnsSchema, rows: rowsSchema });
 export type TerminalSize = v.InferOutput<typeof terminalSizeSchema>;
 
 /**

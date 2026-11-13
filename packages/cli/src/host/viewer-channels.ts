@@ -6,6 +6,7 @@ import {
     type HostToRelayFrame,
     type SealedFrame,
     type TerminalKey,
+    type TerminalSize,
     viewerMessageSchema,
 } from "@clayton/client";
 import * as v from "valibot";
@@ -13,9 +14,13 @@ import type { TerminalSession } from "./terminal-session.ts";
 
 type Channel =
     | { readonly kind: "awaiting-hello"; readonly cipher: ChannelCipher }
-    | { readonly kind: "challenged"; readonly cipher: ChannelCipher; readonly challenge: string; readonly size: Size }
+    | {
+          readonly kind: "challenged";
+          readonly cipher: ChannelCipher;
+          readonly challenge: string;
+          readonly size: TerminalSize;
+      }
     | { readonly kind: "attached"; readonly cipher: ChannelCipher };
-type Size = { readonly cols: number; readonly rows: number };
 
 export interface ViewerChannels {
     readonly receive: (channel: string, frame: SealedFrame) => void;
@@ -24,6 +29,8 @@ export interface ViewerChannels {
     readonly send: (channel: string, message: HostMessage) => void;
     /** Forgets every channel, for example after the relay connection dropped. */
     readonly reset: () => void;
+    /** Resolves once every message sealed so far has been handed to the relay connection. */
+    readonly drain: () => Promise<void>;
 }
 
 /**
@@ -33,16 +40,17 @@ export interface ViewerChannels {
  */
 export function createViewerChannels(
     key: TerminalKey,
-    terminal: () => TerminalSession | null,
+    terminal: TerminalSession,
     sendFrame: (frame: HostToRelayFrame) => void,
 ): ViewerChannels {
     const channels = new Map<string, Channel>();
     const used = new Set<string>();
+    const sealing = new Set<Promise<unknown>>();
 
     const reject = (channel: string) => {
         channels.get(channel)?.cipher.close();
         channels.delete(channel);
-        terminal()?.detachViewer(channel);
+        terminal.detachViewer(channel);
         sendFrame({ type: "channel.reject", channel });
     };
 
@@ -51,14 +59,16 @@ export function createViewerChannels(
         if (state === undefined) {
             return;
         }
-        state.cipher.seal(message).then(
-            (sealed) => {
+        const sealed = state.cipher.seal(message).then(
+            (frame) => {
                 if (channels.get(channel) === state) {
-                    sendFrame({ type: "frame", channel, ...sealed });
+                    sendFrame({ type: "frame", channel, ...frame });
                 }
             },
             () => reject(channel),
         );
+        sealing.add(sealed);
+        void sealed.finally(() => sealing.delete(sealed));
     };
 
     const handle = (channel: string, plaintext: unknown) => {
@@ -88,22 +98,17 @@ export function createViewerChannels(
                     reject(channel);
                     return;
                 }
-                const session = terminal();
-                if (session === null) {
-                    reject(channel);
-                    return;
-                }
                 channels.set(channel, { kind: "attached", cipher: state.cipher });
-                session.attachViewer(channel, state.size);
+                terminal.attachViewer(channel, state.size);
                 return;
             }
             case "attached":
                 switch (message.kind) {
                     case "input":
-                        terminal()?.inputFromViewer(channel, message.data);
+                        terminal.inputFromViewer(channel, message.data);
                         return;
                     case "resize":
-                        terminal()?.resizeFromViewer(channel, message.size);
+                        terminal.resizeFromViewer(channel, message.size);
                         return;
                     case "hello":
                     case "ready":
@@ -137,7 +142,7 @@ export function createViewerChannels(
         left: (channel) => {
             channels.get(channel)?.cipher.close();
             channels.delete(channel);
-            terminal()?.detachViewer(channel);
+            terminal.detachViewer(channel);
         },
         send,
         reset: () => {
@@ -145,7 +150,10 @@ export function createViewerChannels(
                 state.cipher.close();
             }
             channels.clear();
-            terminal()?.detachAllViewers();
+            terminal.detachAllViewers();
+        },
+        drain: async () => {
+            await Promise.all(sealing);
         },
     };
 }

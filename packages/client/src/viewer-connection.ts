@@ -1,0 +1,258 @@
+import * as v from "valibot";
+import { apiPaths } from "./api.ts";
+import { type ClaytonApi, webSocketUrl } from "./api-client.ts";
+import { createChannelCipher, E2EError, type TerminalKey } from "./encryption.ts";
+import { ClaytonCancellationError, ClaytonError, ClaytonTimeoutError } from "./errors.ts";
+import { generateIdentifier } from "./identifiers.ts";
+import {
+    closeCodes,
+    decodeFrame,
+    HEARTBEAT_INTERVAL_MILLISECONDS,
+    HEARTBEAT_REQUEST,
+    HEARTBEAT_RESPONSE,
+    HEARTBEAT_TIMEOUT_MILLISECONDS,
+    relayToViewerFrameSchema,
+} from "./relay-frames.ts";
+import { hostMessageSchema, type TerminalSize, type ViewerMessage } from "./terminal-messages.ts";
+
+const CONNECT_TIMEOUT_MILLISECONDS = 15_000;
+/** Keystrokes typed before the terminal is live are kept, up to this many characters, and sent once it is. */
+const MAX_TYPE_AHEAD_LENGTH = 64 * 1024;
+
+/** Why a viewer connection ended. Only `connection-lost` and `host-restarted` are worth reconnecting after. */
+export type ViewerClosure =
+    | { readonly kind: "closed" }
+    | { readonly kind: "access-ended" }
+    | { readonly kind: "connection-lost" }
+    | { readonly kind: "host-restarted" }
+    | { readonly kind: "rejected"; readonly code: string };
+
+export interface ViewerEvents {
+    readonly onHostOffline: () => void;
+    readonly onSnapshot: (snapshot: {
+        readonly size: TerminalSize;
+        readonly title: string;
+        readonly data: string;
+    }) => void;
+    readonly onOutput: (data: string) => void;
+    readonly onResized: (size: TerminalSize) => void;
+    readonly onExited: (exitCode: number) => void;
+    readonly onClosed: (closure: ViewerClosure) => void;
+}
+
+export interface ViewerConnection {
+    readonly sendInput: (data: string) => void;
+    readonly resize: (size: TerminalSize) => void;
+    readonly close: () => void;
+}
+
+export interface ViewerConnectionOptions {
+    readonly api: ClaytonApi;
+    readonly origin: string;
+    readonly computerId: string;
+    readonly deviceCredential: string;
+    readonly key: TerminalKey;
+    readonly size: TerminalSize;
+    readonly events: ViewerEvents;
+    readonly signal: AbortSignal;
+}
+
+type ChannelState =
+    | { readonly kind: "waiting-for-host" }
+    | { readonly kind: "handshaking" }
+    | { readonly kind: "live" }
+    | { readonly kind: "ended" };
+
+/**
+ * Opens one encrypted viewer channel to the Computer's terminal. Resolves once the relay accepted the socket; the
+ * terminal snapshot arrives through `onSnapshot` after the host answers the handshake.
+ */
+export async function connectViewer(options: ViewerConnectionOptions): Promise<ViewerConnection> {
+    const { api, computerId, events, key, signal } = options;
+    const { connectionTicket } = await api.createConnectionTicket(computerId, options.deviceCredential, signal);
+    const channel = generateIdentifier();
+    const cipher = createChannelCipher(key, channel, "viewer");
+    const socket = new WebSocket(
+        webSocketUrl(options.origin, apiPaths.viewer(computerId), { ticket: connectionTicket, channel }),
+    );
+    await opened(socket, signal);
+
+    let state: ChannelState = { kind: "waiting-for-host" };
+    let size = options.size;
+    let typeAhead = "";
+    let heartbeatDeadline: ReturnType<typeof setTimeout> | null = null;
+    const clearHeartbeatDeadline = () => {
+        if (heartbeatDeadline !== null) {
+            clearTimeout(heartbeatDeadline);
+            heartbeatDeadline = null;
+        }
+    };
+
+    const end = (closure: ViewerClosure, code = 1000) => {
+        if (state.kind === "ended") {
+            return;
+        }
+        state = { kind: "ended" };
+        cipher.close();
+        clearInterval(heartbeat);
+        clearHeartbeatDeadline();
+        signal.removeEventListener("abort", abort);
+        socket.close(code);
+        events.onClosed(closure);
+    };
+    const abort = () => end({ kind: "closed" });
+    signal.addEventListener("abort", abort, { once: true });
+
+    const send = (message: ViewerMessage) => {
+        cipher.seal(message).then(
+            (frame) => {
+                if (state.kind !== "ended") {
+                    socket.send(JSON.stringify({ type: "frame", ...frame }));
+                }
+            },
+            (cause: unknown) => end({ kind: "rejected", code: cause instanceof E2EError ? cause.code : "e2e_failed" }),
+        );
+    };
+
+    const heartbeat = setInterval(() => {
+        socket.send(HEARTBEAT_REQUEST);
+        clearHeartbeatDeadline();
+        heartbeatDeadline = setTimeout(() => end({ kind: "connection-lost" }), HEARTBEAT_TIMEOUT_MILLISECONDS);
+    }, HEARTBEAT_INTERVAL_MILLISECONDS);
+
+    socket.addEventListener("close", (event) => {
+        end(event.code === closeCodes.accessEnded ? { kind: "access-ended" } : closureFor(event.code));
+    });
+    socket.addEventListener("message", (event) => {
+        if (event.data === HEARTBEAT_RESPONSE) {
+            clearHeartbeatDeadline();
+            return;
+        }
+        const frame = decodeFrame(relayToViewerFrameSchema, event.data);
+        if (frame === null) {
+            end({ kind: "rejected", code: "invalid_relay_frame" }, 1002);
+            return;
+        }
+        switch (frame.type) {
+            case "host.online":
+                if (state.kind === "waiting-for-host") {
+                    state = { kind: "handshaking" };
+                    send({ kind: "hello", size });
+                } else {
+                    // A new host process has fresh channel state; this channel cannot continue with it.
+                    end({ kind: "host-restarted" });
+                }
+                return;
+            case "host.offline":
+                if (state.kind !== "waiting-for-host") {
+                    end({ kind: "host-restarted" });
+                    return;
+                }
+                events.onHostOffline();
+                return;
+            case "frame":
+                cipher.open(frame).then(
+                    (plaintext) => receive(plaintext),
+                    (cause: unknown) =>
+                        end({ kind: "rejected", code: cause instanceof E2EError ? cause.code : "e2e_failed" }, 1008),
+                );
+                return;
+            default:
+                return frame satisfies never;
+        }
+    });
+
+    const receive = (plaintext: unknown) => {
+        if (state.kind === "ended") {
+            return;
+        }
+        const parsed = v.safeParse(hostMessageSchema, plaintext);
+        if (!parsed.success) {
+            end({ kind: "rejected", code: "invalid_host_message" }, 1008);
+            return;
+        }
+        const message = parsed.output;
+        switch (message.kind) {
+            case "challenge":
+                if (state.kind === "handshaking") {
+                    send({ kind: "ready", challenge: message.challenge });
+                }
+                return;
+            case "snapshot":
+                state = { kind: "live" };
+                events.onSnapshot(message);
+                if (typeAhead.length > 0) {
+                    send({ kind: "input", data: typeAhead });
+                    typeAhead = "";
+                }
+                return;
+            case "output":
+                events.onOutput(message.data);
+                return;
+            case "resized":
+                events.onResized(message.size);
+                return;
+            case "exited":
+                events.onExited(message.exitCode);
+                return;
+            default:
+                return message satisfies never;
+        }
+    };
+
+    return {
+        sendInput: (data) => {
+            if (state.kind === "live") {
+                send({ kind: "input", data });
+            } else if (state.kind !== "ended") {
+                typeAhead = (typeAhead + data).slice(-MAX_TYPE_AHEAD_LENGTH);
+            }
+        },
+        resize: (next) => {
+            size = next;
+            if (state.kind === "live") {
+                send({ kind: "resize", size: next });
+            }
+        },
+        close: () => end({ kind: "closed" }),
+    };
+}
+
+function closureFor(code: number): ViewerClosure {
+    if (code === closeCodes.channelRejected) {
+        return { kind: "rejected", code: "channel_rejected" };
+    }
+    return { kind: "connection-lost" };
+}
+
+async function opened(socket: WebSocket, signal: AbortSignal): Promise<void> {
+    const lifetime = new AbortController();
+    try {
+        await new Promise<void>((resolve, reject) => {
+            const timer = setTimeout(
+                () => reject(new ClaytonTimeoutError("viewer connection")),
+                CONNECT_TIMEOUT_MILLISECONDS,
+            );
+            lifetime.signal.addEventListener("abort", () => clearTimeout(timer));
+            socket.addEventListener("open", () => resolve(), { signal: lifetime.signal });
+            socket.addEventListener(
+                "close",
+                (event) =>
+                    reject(
+                        event.code === closeCodes.accessEnded
+                            ? new ClaytonError("access_ended", "This device no longer has access")
+                            : new ClaytonError("network_unavailable", "Could not connect to the terminal relay"),
+                    ),
+                { signal: lifetime.signal },
+            );
+            signal.addEventListener("abort", () => reject(new ClaytonCancellationError()), {
+                signal: lifetime.signal,
+            });
+        });
+    } catch (error) {
+        socket.close();
+        throw error;
+    } finally {
+        lifetime.abort();
+    }
+}

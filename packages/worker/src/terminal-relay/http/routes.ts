@@ -1,0 +1,97 @@
+import {
+    createSharingLinkRequestSchema,
+    identifierSchema,
+    joinDeviceRequestSchema,
+    secretSchema,
+} from "@clayton/client";
+import { Hono } from "hono";
+import * as v from "valibot";
+import { errorResponse, RelayError } from "../../contracts/relay-error.ts";
+import { bearerCredential, isWebSocketUpgrade, readJsonBody } from "../../http/request.ts";
+import type { AccessService } from "../service/access-service.ts";
+import type { RelayService } from "../service/relay-service.ts";
+
+export interface RelayRouteServices {
+    readonly access: AccessService;
+    readonly relay: RelayService;
+}
+
+const connectionTicketSchema = secretSchema("connectionTicket");
+const computerCredentialSchema = secretSchema("computerCredential");
+const deviceCredentialSchema = secretSchema("deviceCredential");
+
+function validated<const TSchema extends v.GenericSchema>(
+    schema: TSchema,
+    value: unknown,
+    code: "invalid_request" | "unauthorized",
+): v.InferOutput<TSchema> {
+    const parsed = v.safeParse(schema, value);
+    if (!parsed.success) {
+        throw new RelayError(code);
+    }
+    return parsed.output;
+}
+
+/** The Durable Object's routes. The Worker has already checked the origin and the Computer identifier format. */
+export function createRelayRoutes(services: RelayRouteServices) {
+    const { access, relay } = services;
+    const app = new Hono().basePath("/api/v1/computers/:computerId");
+
+    app.use(async (context, next) => {
+        access.requireComputer(context.req.param("computerId") ?? "");
+        await next();
+    });
+
+    app.post("/sharing-links", async (context) => {
+        const credential = validated(computerCredentialSchema, bearerCredential(context.req.raw), "unauthorized");
+        const body = await readJsonBody(context.req.raw, createSharingLinkRequestSchema);
+        return context.json(await access.createSharingLink(credential, body.term), 201);
+    });
+
+    app.post("/devices", async (context) => {
+        const body = await readJsonBody(context.req.raw, joinDeviceRequestSchema);
+        return context.json(await access.joinDevice(body.ticket), 201);
+    });
+
+    app.post("/connection-tickets", async (context) => {
+        const credential = validated(deviceCredentialSchema, bearerCredential(context.req.raw), "unauthorized");
+        return context.json(await access.createConnectionTicket(credential), 201);
+    });
+
+    app.post("/revocations", async (context) => {
+        const credential = validated(computerCredentialSchema, bearerCredential(context.req.raw), "unauthorized");
+        const response = await access.revokeAllAccess(credential);
+        relay.endAllAccess();
+        return context.json(response, 201);
+    });
+
+    app.get("/host", async (context) => {
+        if (!isWebSocketUpgrade(context.req.raw)) {
+            throw new RelayError("invalid_request");
+        }
+        const credential = validated(computerCredentialSchema, bearerCredential(context.req.raw), "unauthorized");
+        // Authentication and acceptance run without I/O between them, so a revocation cannot slip in between.
+        await access.authenticateComputer(credential);
+        return relay.acceptHost();
+    });
+
+    app.get("/viewer", async (context) => {
+        if (!isWebSocketUpgrade(context.req.raw)) {
+            throw new RelayError("invalid_request");
+        }
+        const ticket = validated(connectionTicketSchema, context.req.query("ticket"), "unauthorized");
+        const channel = validated(identifierSchema, context.req.query("channel"), "invalid_request");
+        const admitted = await access.admitViewer(ticket);
+        return await relay.acceptViewer(channel, admitted.deviceId, admitted.accessExpiresAt);
+    });
+
+    app.notFound(() => errorResponse(new RelayError("invalid_request")));
+    app.onError((error) => {
+        if (error instanceof RelayError) {
+            return errorResponse(error);
+        }
+        console.error(JSON.stringify({ event: "relay_request_failed", error: String(error) }));
+        return errorResponse(new RelayError("internal_error"));
+    });
+    return app;
+}

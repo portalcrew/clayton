@@ -1,0 +1,17 @@
+node_modules/
+dist/
+.env
+.env.*
+*.pem
+.DS_Store
+.wrangler/
+.dev.vars
+.dev.vars.*
+worker-configuration.d.ts
+test-results/
+playwright-report/
+coverage/
+__screenshots__/
+
+# Generated verbatim from immutable SQL migrations.
+packages/**/generated/*-migrations.ts

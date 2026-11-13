@@ -1,0 +1,35 @@
+{
+    "name": "@clayton/web",
+    "version": "0.0.1",
+    "license": "Apache-2.0",
+    "private": true,
+    "type": "module",
+    "scripts": {
+        "typecheck": "tsc --project tsconfig.json && tsc --project tests/tsconfig.json",
+        "test": "vitest run --config vitest.config.ts"
+    },
+    "dependencies": {
+        "@clayton/client": "workspace:*",
+        "@tanstack/react-router": "catalog:",
+        "@xterm/addon-fit": "catalog:",
+        "@xterm/xterm": "catalog:",
+        "clsx": "catalog:",
+        "react": "catalog:",
+        "react-dom": "catalog:",
+        "tailwind-merge": "catalog:",
+        "valibot": "catalog:",
+        "zustand": "catalog:"
+    },
+    "devDependencies": {
+        "@clayton/test-support": "workspace:*",
+        "@testing-library/dom": "catalog:",
+        "@testing-library/react": "catalog:",
+        "@testing-library/user-event": "catalog:",
+        "@types/react": "catalog:",
+        "@types/react-dom": "catalog:",
+        "happy-dom": "catalog:",
+        "tailwindcss": "catalog:",
+        "vite": "catalog:",
+        "vitest": "catalog:"
+    }
+}

@@ -1,0 +1,43 @@
+{
+    "name": "@clayton/cli",
+    "version": "0.0.1",
+    "description": "Share a Linux terminal, such as a Claude Code session, with your browser through Clayton.",
+    "license": "Apache-2.0",
+    "private": true,
+    "type": "module",
+    "bin": {
+        "clayton": "dist/cli.js"
+    },
+    "files": [
+        "dist"
+    ],
+    "engines": {
+        "node": "^24.20.0"
+    },
+    "os": [
+        "linux"
+    ],
+    "scripts": {
+        "build": "node scripts/build.ts",
+        "typecheck": "tsc --project tsconfig.json",
+        "test": "vitest run --config vitest.config.ts"
+    },
+    "dependencies": {
+        "node-pty": "catalog:"
+    },
+    "devDependencies": {
+        "@clayton/client": "workspace:*",
+        "@clayton/test-support": "workspace:*",
+        "@types/node": "catalog:",
+        "@types/qrcode": "catalog:",
+        "@types/ws": "catalog:",
+        "@xterm/addon-serialize": "catalog:",
+        "@xterm/headless": "catalog:",
+        "commander": "catalog:",
+        "esbuild": "catalog:",
+        "qrcode": "catalog:",
+        "valibot": "catalog:",
+        "vitest": "catalog:",
+        "ws": "catalog:"
+    }
+}

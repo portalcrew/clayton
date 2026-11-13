@@ -1,0 +1,31 @@
+import { type LocalRelay, startLocalRelay, startSharedTerminal } from "@clayton/test-support";
+import { expect, test } from "@playwright/test";
+
+let relay: LocalRelay;
+
+test.beforeAll(async () => {
+    relay = await startLocalRelay({ built: true });
+});
+
+test.afterAll(async () => {
+    await relay.close();
+});
+
+test("Given a shared shell, When a person opens the link in a browser and types a command, Then they see its output", async ({
+    page,
+}) => {
+    const shared = await startSharedTerminal(relay.origin, ["sh"]);
+    try {
+        await page.goto(shared.link.href);
+
+        await expect(page.getByText("Live", { exact: true })).toBeVisible();
+        await expect(page).toHaveURL(/\/terminal\/[^#]+$/u);
+        await page.getByTestId("terminal-surface").click();
+        await page.keyboard.type("echo browser-$((6 * 7))");
+        await page.keyboard.press("Enter");
+
+        await expect(page.getByTestId("terminal-surface")).toContainText("browser-42");
+    } finally {
+        await shared.stop();
+    }
+});

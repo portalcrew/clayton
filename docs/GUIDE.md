@@ -1,0 +1,61 @@
+# Using Clayton
+
+This guide covers sharing a terminal, opening it from a browser, and controlling who has access. For the product
+overview, see the [README](../README.md). To contribute, see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Share a terminal
+
+On your Linux machine, run the program you want to reach from elsewhere through `clayton share`:
+
+```sh
+clayton share --relay https://<your-clayton-origin> -- claude
+```
+
+Without a command, Clayton shares your login shell. Set `CLAYTON_RELAY` to skip `--relay`.
+
+Clayton prints a QR code and a link, then waits for Enter so you have time to scan it. Open the link on your phone or
+another computer. The terminal keeps working in the place you started it: you can type in either place.
+
+## Working across screens
+
+- **The terminal follows the screen you used last.** When you type on your phone, the terminal resizes to fit the phone;
+  when you type on your computer again, it returns to your computer's size. Full-screen programs such as Claude Code
+  redraw for the new size.
+- **Keys a phone lacks are on the key bar.** Esc, Tab, Shift+Tab, Ctrl-C, the arrow keys and Enter are one tap away.
+- **Several screens can watch at once.** Every device sees the same terminal. A device that joins later starts from the
+  current screen and recent scrollback.
+- **Connections recover.** If the network drops, the browser reconnects by itself. If `clayton share` stops, the page
+  says the terminal is not shared and connects again when you share from the same machine.
+
+## Access
+
+- **A link works once, on one device, within 10 minutes.** Run `clayton share` again for another link.
+- **A device keeps access for a term.** One day by default; choose with `--term 1h`, `1d`, `7d` or `30d`.
+- **Anyone with access can type into the terminal.** Treat a link like a password.
+- **Revoke everything at once.** `clayton revoke-all-access` ends every device and unused link, disconnects every
+  viewer and stops the current sharing. The terminal itself keeps running locally.
+
+## Data
+
+- Terminal contents are end-to-end encrypted between your machine and your browsers. The relay forwards ciphertext and
+  keeps no copy.
+- Clayton's state is in `$CLAYTON_STATE_DIRECTORY` when set to an absolute path, otherwise in
+  `$XDG_STATE_HOME/clayton/v1` or `~/.local/state/clayton/v1`. It holds this machine's identity, readable only by you.
+- Browsers keep each device's credential and the encryption secret in local storage for that Clayton origin.
+
+## Command reference
+
+Run `clayton <command> --help` for the authoritative options.
+
+| Command | What it does |
+| --- | --- |
+| `share [-- command...]` | Run a command in a shared terminal and print a sharing link and QR code |
+| `revoke-all-access` | End every device and sharing link of this computer and replace its credentials |
+
+## Known limitations
+
+- One shared terminal per computer at a time. A second `clayton share` from the same account takes over sharing; the
+  first keeps running locally, unshared.
+- The shared terminal lives as long as the `clayton share` process. Closing it ends the program, as closing a terminal
+  window would. Run Clayton inside `tmux` or `screen` if the program must outlive it.
+- Linux only, Node 24.

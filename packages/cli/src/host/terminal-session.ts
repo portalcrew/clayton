@@ -1,0 +1,239 @@
+import {
+    type HostMessage,
+    MAX_OUTPUT_CHUNK_LENGTH,
+    MAX_SNAPSHOT_CHUNK_LENGTH,
+    MAX_TERMINAL_COLUMNS,
+    MAX_TERMINAL_ROWS,
+    type TerminalSize,
+} from "@clayton/client";
+import xtermSerialize from "@xterm/addon-serialize";
+import xtermHeadless from "@xterm/headless";
+import * as pty from "node-pty";
+import { chunkText } from "./text-chunks.ts";
+
+// Both xterm packages are CommonJS without statically detectable named exports; the default import is the module.
+const { Terminal } = xtermHeadless;
+const { SerializeAddon } = xtermSerialize;
+
+const SCROLLBACK_LINES = 1000;
+const LOCAL = "local";
+
+/** The terminal of the person who ran `clayton share`, when it is interactive. */
+export interface LocalTerminal {
+    readonly input: NodeJS.ReadStream;
+    readonly output: NodeJS.WriteStream;
+}
+
+export interface TerminalSessionOptions {
+    readonly command: string;
+    readonly args: readonly string[];
+    readonly cwd: string;
+    readonly env: NodeJS.ProcessEnv;
+    readonly size: TerminalSize;
+    readonly local: LocalTerminal | null;
+    /** Delivers a message to one viewer channel. */
+    readonly send: (channel: string, message: HostMessage) => void;
+}
+
+export interface TerminalSession {
+    /** Sends the viewer a snapshot of the screen, then streams every later change to it. */
+    readonly attachViewer: (channel: string, size: TerminalSize) => void;
+    readonly detachViewer: (channel: string) => void;
+    readonly detachAllViewers: () => void;
+    readonly inputFromViewer: (channel: string, data: string) => void;
+    readonly resizeFromViewer: (channel: string, size: TerminalSize) => void;
+    readonly exited: Promise<number>;
+    readonly terminate: () => void;
+}
+
+type ViewerState =
+    | { readonly kind: "catching-up"; readonly pending: string[]; size: TerminalSize }
+    | { readonly kind: "live"; size: TerminalSize };
+
+/**
+ * Runs one command in a pseudo-terminal and shares it. The local terminal, when present, mirrors the PTY directly.
+ * A headless terminal mirrors the screen so a viewer that joins later starts from a faithful snapshot. The PTY size
+ * follows whichever client was active most recently, like tmux's `window-size latest`.
+ */
+export function startTerminalSession(options: TerminalSessionOptions): TerminalSession {
+    const { local, send } = options;
+    const viewers = new Map<string, ViewerState>();
+    let size = clampSize(local === null ? options.size : localSize(local, options.size));
+    let active = local === null ? null : LOCAL;
+    let title = "";
+
+    const child = pty.spawn(options.command, [...options.args], {
+        name: "xterm-256color",
+        cols: size.cols,
+        rows: size.rows,
+        cwd: options.cwd,
+        env: { ...options.env, CLAYTON: "1" },
+    });
+    const screen = new Terminal({
+        cols: size.cols,
+        rows: size.rows,
+        scrollback: SCROLLBACK_LINES,
+        allowProposedApi: true,
+    });
+    const serializer = new SerializeAddon();
+    screen.loadAddon(serializer);
+    screen.onTitleChange((next) => {
+        title = next.slice(0, 256);
+    });
+
+    const resize = (next: TerminalSize) => {
+        const clamped = clampSize(next);
+        if (clamped.cols === size.cols && clamped.rows === size.rows) {
+            return;
+        }
+        size = clamped;
+        child.resize(size.cols, size.rows);
+        screen.resize(size.cols, size.rows);
+        for (const [channel, viewer] of viewers) {
+            if (viewer.kind === "live") {
+                send(channel, { kind: "resized", size });
+            }
+        }
+    };
+
+    const activate = (client: string, clientSize: TerminalSize) => {
+        active = client;
+        resize(clientSize);
+    };
+
+    child.onData((data) => {
+        local?.output.write(data);
+        screen.write(data);
+        for (const [channel, viewer] of viewers) {
+            if (viewer.kind === "catching-up") {
+                viewer.pending.push(data);
+            } else {
+                for (const chunk of chunkText(data, MAX_OUTPUT_CHUNK_LENGTH)) {
+                    send(channel, { kind: "output", data: chunk });
+                }
+            }
+        }
+    });
+
+    const exited = new Promise<number>((resolve) => {
+        child.onExit(({ exitCode }) => {
+            for (const [channel, viewer] of viewers) {
+                if (viewer.kind === "live") {
+                    send(channel, { kind: "exited", exitCode });
+                }
+            }
+            viewers.clear();
+            detachLocal();
+            screen.dispose();
+            resolve(exitCode);
+        });
+    });
+
+    const onLocalInput = (data: Buffer) => {
+        if (local !== null && active !== LOCAL) {
+            activate(LOCAL, localSize(local, size));
+        }
+        child.write(data.toString("utf8"));
+    };
+    const onLocalResize = () => {
+        if (local !== null && active === LOCAL) {
+            resize(localSize(local, size));
+        }
+    };
+    const detachLocal = () => {
+        if (local === null) {
+            return;
+        }
+        local.input.off("data", onLocalInput);
+        local.output.off("resize", onLocalResize);
+        if (local.input.isTTY) {
+            local.input.setRawMode(false);
+        }
+        local.input.pause();
+    };
+    if (local !== null) {
+        if (local.input.isTTY) {
+            local.input.setRawMode(true);
+        }
+        local.input.on("data", onLocalInput);
+        local.output.on("resize", onLocalResize);
+        local.input.resume();
+    }
+
+    const fallBackFrom = (channel: string) => {
+        if (active === channel) {
+            active = local === null ? null : LOCAL;
+            if (local !== null) {
+                resize(localSize(local, size));
+            }
+        }
+    };
+
+    return {
+        attachViewer: (channel, viewerSize) => {
+            const state: ViewerState = { kind: "catching-up", pending: [], size: viewerSize };
+            viewers.set(channel, state);
+            activate(channel, viewerSize);
+            // Earlier output is already queued in the headless terminal; the snapshot is taken after it is parsed,
+            // and output that arrives meanwhile is held back for this viewer until the snapshot is sent.
+            screen.write("", () => {
+                if (viewers.get(channel) !== state) {
+                    return;
+                }
+                const [first = "", ...rest] = chunkText(serializer.serialize(), MAX_SNAPSHOT_CHUNK_LENGTH);
+                send(channel, { kind: "snapshot", size, title, data: first });
+                for (const chunk of [
+                    ...rest,
+                    ...state.pending.flatMap((data) => chunkText(data, MAX_OUTPUT_CHUNK_LENGTH)),
+                ]) {
+                    send(channel, { kind: "output", data: chunk });
+                }
+                viewers.set(channel, { kind: "live", size: state.size });
+            });
+        },
+        detachViewer: (channel) => {
+            viewers.delete(channel);
+            fallBackFrom(channel);
+        },
+        detachAllViewers: () => {
+            for (const channel of [...viewers.keys()]) {
+                viewers.delete(channel);
+                fallBackFrom(channel);
+            }
+        },
+        inputFromViewer: (channel, data) => {
+            const viewer = viewers.get(channel);
+            if (viewer === undefined) {
+                return;
+            }
+            if (active !== channel) {
+                activate(channel, viewer.size);
+            }
+            child.write(data);
+        },
+        resizeFromViewer: (channel, viewerSize) => {
+            const viewer = viewers.get(channel);
+            if (viewer === undefined) {
+                return;
+            }
+            viewer.size = viewerSize;
+            if (active === channel) {
+                resize(viewerSize);
+            }
+        },
+        exited,
+        terminate: () => child.kill(),
+    };
+}
+
+function localSize(local: LocalTerminal, fallback: TerminalSize): TerminalSize {
+    const { columns, rows } = local.output;
+    return columns > 0 && rows > 0 ? { cols: columns, rows } : fallback;
+}
+
+function clampSize(size: TerminalSize): TerminalSize {
+    return {
+        cols: Math.min(Math.max(size.cols, 2), MAX_TERMINAL_COLUMNS),
+        rows: Math.min(Math.max(size.rows, 1), MAX_TERMINAL_ROWS),
+    };
+}

@@ -1,0 +1,282 @@
+import {
+    ClaytonApiError,
+    ClaytonCancellationError,
+    ClaytonError,
+    connectViewer,
+    importTerminalKey,
+    parseSharingGrant,
+    type TerminalKey,
+    type TerminalSize,
+    type ViewerClosure,
+    type ViewerConnection,
+} from "@clayton/client";
+import { createStore, type StoreApi } from "zustand/vanilla";
+import type { DeviceAccess } from "../../services/device-access-storage.ts";
+import type { ClaytonApplication } from "../clayton-application.ts";
+
+/** Where the page is in reaching the shared terminal. */
+export type TerminalPhase =
+    | { readonly kind: "opening" }
+    | { readonly kind: "no-access" }
+    | { readonly kind: "link-invalid" }
+    | { readonly kind: "connecting" }
+    | { readonly kind: "host-offline" }
+    | { readonly kind: "live"; readonly title: string; readonly size: TerminalSize; readonly exitCode: number | null }
+    | { readonly kind: "reconnecting"; readonly attempt: number }
+    | { readonly kind: "access-ended" }
+    | { readonly kind: "failed"; readonly message: string };
+
+/** Where terminal bytes are drawn. The terminal component binds one while it is on screen. */
+export interface TerminalSink {
+    readonly reset: (size: TerminalSize, data: string) => void;
+    readonly write: (data: string) => void;
+    readonly resize: (size: TerminalSize) => void;
+}
+
+interface TerminalState {
+    readonly computerId: string;
+    readonly phase: TerminalPhase;
+    readonly open: () => void;
+    readonly retry: () => void;
+    readonly close: () => void;
+    readonly input: (data: string) => void;
+    /** The size that would fill this viewer's screen; the host decides the terminal's actual size. */
+    readonly viewportSize: (size: TerminalSize) => void;
+    readonly bindSink: (sink: TerminalSink) => () => void;
+}
+
+export type TerminalStore = StoreApi<TerminalState>;
+
+const RECONNECT_DELAYS_MILLISECONDS = [0, 1_000, 2_000, 5_000, 10_000] as const;
+const MAX_RECONNECT_ATTEMPTS = 8;
+const DEFAULT_SIZE: TerminalSize = { cols: 80, rows: 24 };
+/** Past this much replay text, a fresh snapshot from the host is cheaper than keeping the stream. */
+const MAX_REPLAY_LENGTH = 2 * 1024 * 1024;
+
+/** One page's connection to a Computer's shared terminal. Construction is pure; `open` starts the lifetime. */
+export function createTerminalStore(application: ClaytonApplication, computerId: string): TerminalStore {
+    let lifetime: AbortController | null = null;
+    let connection: ViewerConnection | null = null;
+    let sink: TerminalSink | null = null;
+    // What the sink must show if it binds later: the latest snapshot plus everything written since.
+    let screen: { size: TerminalSize; data: string } = { size: DEFAULT_SIZE, data: "" };
+    let viewport: TerminalSize | null = null;
+    let access: DeviceAccess | null = null;
+    let key: TerminalKey | null = null;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+
+    return createStore<TerminalState>()((set, get) => {
+        const setPhase = (phase: TerminalPhase) => set({ phase });
+
+        const endAccess = () => {
+            application.deviceAccess.remove(computerId);
+            access = null;
+            key = null;
+            setPhase({ kind: "access-ended" });
+        };
+
+        const connect = async (signal: AbortSignal, attempt: number) => {
+            if (access === null) {
+                return;
+            }
+            try {
+                key ??= await importTerminalKey(access.encryptionSecret, computerId);
+                const opened = await connectViewer({
+                    api: application.api,
+                    origin: application.origin,
+                    computerId,
+                    deviceCredential: access.deviceCredential,
+                    key,
+                    size: viewport ?? DEFAULT_SIZE,
+                    signal,
+                    events: {
+                        onHostOffline: () => setPhase({ kind: "host-offline" }),
+                        onSnapshot: (snapshot) => {
+                            screen = { size: snapshot.size, data: snapshot.data };
+                            sink?.reset(snapshot.size, snapshot.data);
+                            setPhase({ kind: "live", title: snapshot.title, size: snapshot.size, exitCode: null });
+                        },
+                        onOutput: (data) => {
+                            screen.data += data;
+                            sink?.write(data);
+                            if (screen.data.length > MAX_REPLAY_LENGTH) {
+                                connection?.close();
+                                scheduleReconnect(signal, 0);
+                            }
+                        },
+                        onResized: (size) => {
+                            screen.size = size;
+                            sink?.resize(size);
+                            const phase = get().phase;
+                            if (phase.kind === "live") {
+                                setPhase({ ...phase, size });
+                            }
+                        },
+                        onExited: (exitCode) => {
+                            const phase = get().phase;
+                            if (phase.kind === "live") {
+                                setPhase({ ...phase, exitCode });
+                            }
+                        },
+                        onClosed: (closure) => closed(closure, signal),
+                    },
+                });
+                if (signal.aborted) {
+                    opened.close();
+                    return;
+                }
+                connection = opened;
+                if (get().phase.kind !== "live" && get().phase.kind !== "host-offline") {
+                    setPhase({ kind: "connecting" });
+                }
+            } catch (error) {
+                if (signal.aborted || error instanceof ClaytonCancellationError) {
+                    return;
+                }
+                if (
+                    error instanceof ClaytonApiError &&
+                    (error.code === "access_ended" || error.code === "unauthorized")
+                ) {
+                    endAccess();
+                    return;
+                }
+                if (error instanceof ClaytonError && error.code === "access_ended") {
+                    endAccess();
+                    return;
+                }
+                scheduleReconnect(signal, attempt + 1);
+            }
+        };
+
+        const closed = (closure: ViewerClosure, signal: AbortSignal) => {
+            connection = null;
+            if (signal.aborted) {
+                return;
+            }
+            switch (closure.kind) {
+                case "closed":
+                    return;
+                case "access-ended":
+                    endAccess();
+                    return;
+                case "host-restarted":
+                    scheduleReconnect(signal, 0);
+                    return;
+                case "connection-lost":
+                    scheduleReconnect(signal, 1);
+                    return;
+                case "rejected":
+                    setPhase({ kind: "failed", message: "The connection to this terminal could not be verified." });
+                    return;
+                default:
+                    return closure satisfies never;
+            }
+        };
+
+        const scheduleReconnect = (signal: AbortSignal, attempt: number) => {
+            if (attempt > MAX_RECONNECT_ATTEMPTS) {
+                setPhase({ kind: "failed", message: "Clayton could not reach this terminal." });
+                return;
+            }
+            if (attempt > 0) {
+                setPhase({ kind: "reconnecting", attempt });
+            }
+            const delay =
+                RECONNECT_DELAYS_MILLISECONDS[Math.min(attempt, RECONNECT_DELAYS_MILLISECONDS.length - 1)] ?? 10_000;
+            reconnectTimer = setTimeout(() => {
+                reconnectTimer = null;
+                void connect(signal, attempt);
+            }, delay);
+        };
+
+        const start = async (signal: AbortSignal) => {
+            const grant = parseSharingGrant(application.location.takeFragment());
+            const stored = application.deviceAccess.read(computerId);
+            if (grant !== null) {
+                try {
+                    const joined = await application.api.joinDevice(computerId, grant.ticket, signal);
+                    access = {
+                        deviceCredential: joined.deviceCredential,
+                        encryptionSecret: grant.encryptionSecret,
+                        accessExpiresAt: joined.accessExpiresAt,
+                    };
+                    application.deviceAccess.write(computerId, access);
+                } catch (error) {
+                    if (signal.aborted) {
+                        return;
+                    }
+                    if (
+                        error instanceof ClaytonApiError &&
+                        (error.code === "sharing_link_invalid" || error.code === "not_found")
+                    ) {
+                        if (stored === null) {
+                            setPhase({ kind: "link-invalid" });
+                            return;
+                        }
+                    } else {
+                        setPhase({ kind: "failed", message: "Clayton could not open this sharing link." });
+                        return;
+                    }
+                }
+            }
+            if (access === null) {
+                if (stored === null) {
+                    setPhase({ kind: "no-access" });
+                    return;
+                }
+                if (stored.accessExpiresAt <= Date.now()) {
+                    endAccess();
+                    return;
+                }
+                access = stored;
+            }
+            setPhase({ kind: "connecting" });
+            await connect(signal, 0);
+        };
+
+        const stop = () => {
+            lifetime?.abort();
+            lifetime = null;
+            if (reconnectTimer !== null) {
+                clearTimeout(reconnectTimer);
+                reconnectTimer = null;
+            }
+            connection?.close();
+            connection = null;
+        };
+
+        return {
+            computerId,
+            phase: { kind: "opening" },
+            open: () => {
+                stop();
+                lifetime = new AbortController();
+                void start(lifetime.signal);
+            },
+            retry: () => {
+                stop();
+                lifetime = new AbortController();
+                setPhase({ kind: "connecting" });
+                void connect(lifetime.signal, 0);
+            },
+            close: stop,
+            input: (data) => connection?.sendInput(data),
+            viewportSize: (size) => {
+                if (viewport?.cols === size.cols && viewport.rows === size.rows) {
+                    return;
+                }
+                viewport = size;
+                connection?.resize(size);
+            },
+            bindSink: (bound) => {
+                sink = bound;
+                bound.reset(screen.size, screen.data);
+                return () => {
+                    if (sink === bound) {
+                        sink = null;
+                    }
+                };
+            },
+        };
+    });
+}

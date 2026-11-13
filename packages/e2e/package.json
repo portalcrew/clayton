@@ -1,0 +1,16 @@
+{
+    "name": "@clayton/e2e",
+    "version": "0.0.0",
+    "license": "Apache-2.0",
+    "private": true,
+    "type": "module",
+    "scripts": {
+        "typecheck": "tsc --project tsconfig.json",
+        "test": "playwright test --config playwright.config.ts"
+    },
+    "devDependencies": {
+        "@clayton/test-support": "workspace:*",
+        "@playwright/test": "catalog:",
+        "@types/node": "catalog:"
+    }
+}

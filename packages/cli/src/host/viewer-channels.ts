@@ -1,0 +1,151 @@
+import {
+    type ChannelCipher,
+    createChannelCipher,
+    generateEncryptionSecret,
+    type HostMessage,
+    type HostToRelayFrame,
+    type SealedFrame,
+    type TerminalKey,
+    viewerMessageSchema,
+} from "@clayton/client";
+import * as v from "valibot";
+import type { TerminalSession } from "./terminal-session.ts";
+
+type Channel =
+    | { readonly kind: "awaiting-hello"; readonly cipher: ChannelCipher }
+    | { readonly kind: "challenged"; readonly cipher: ChannelCipher; readonly challenge: string; readonly size: Size }
+    | { readonly kind: "attached"; readonly cipher: ChannelCipher };
+type Size = { readonly cols: number; readonly rows: number };
+
+export interface ViewerChannels {
+    readonly receive: (channel: string, frame: SealedFrame) => void;
+    readonly left: (channel: string) => void;
+    /** Delivers a host message to one viewer. */
+    readonly send: (channel: string, message: HostMessage) => void;
+    /** Forgets every channel, for example after the relay connection dropped. */
+    readonly reset: () => void;
+}
+
+/**
+ * The host's side of every viewer's encrypted channel. A channel must open with `hello`, answer a fresh challenge
+ * with `ready`, and only then may it send input. Any failure rejects the channel; a channel identifier is never
+ * accepted twice by the same process.
+ */
+export function createViewerChannels(
+    key: TerminalKey,
+    terminal: () => TerminalSession | null,
+    sendFrame: (frame: HostToRelayFrame) => void,
+): ViewerChannels {
+    const channels = new Map<string, Channel>();
+    const used = new Set<string>();
+
+    const reject = (channel: string) => {
+        channels.get(channel)?.cipher.close();
+        channels.delete(channel);
+        terminal()?.detachViewer(channel);
+        sendFrame({ type: "channel.reject", channel });
+    };
+
+    const send = (channel: string, message: HostMessage) => {
+        const state = channels.get(channel);
+        if (state === undefined) {
+            return;
+        }
+        state.cipher.seal(message).then(
+            (sealed) => {
+                if (channels.get(channel) === state) {
+                    sendFrame({ type: "frame", channel, ...sealed });
+                }
+            },
+            () => reject(channel),
+        );
+    };
+
+    const handle = (channel: string, plaintext: unknown) => {
+        const state = channels.get(channel);
+        const parsed = v.safeParse(viewerMessageSchema, plaintext);
+        if (state === undefined) {
+            return;
+        }
+        if (!parsed.success) {
+            reject(channel);
+            return;
+        }
+        const message = parsed.output;
+        switch (state.kind) {
+            case "awaiting-hello": {
+                if (message.kind !== "hello") {
+                    reject(channel);
+                    return;
+                }
+                const challenge = generateEncryptionSecret();
+                channels.set(channel, { kind: "challenged", cipher: state.cipher, challenge, size: message.size });
+                send(channel, { kind: "challenge", challenge });
+                return;
+            }
+            case "challenged": {
+                if (message.kind !== "ready" || message.challenge !== state.challenge) {
+                    reject(channel);
+                    return;
+                }
+                const session = terminal();
+                if (session === null) {
+                    reject(channel);
+                    return;
+                }
+                channels.set(channel, { kind: "attached", cipher: state.cipher });
+                session.attachViewer(channel, state.size);
+                return;
+            }
+            case "attached":
+                switch (message.kind) {
+                    case "input":
+                        terminal()?.inputFromViewer(channel, message.data);
+                        return;
+                    case "resize":
+                        terminal()?.resizeFromViewer(channel, message.size);
+                        return;
+                    case "hello":
+                    case "ready":
+                        reject(channel);
+                        return;
+                    default:
+                        return message satisfies never;
+                }
+            default:
+                return state satisfies never;
+        }
+    };
+
+    return {
+        receive: (channel, frame) => {
+            let state = channels.get(channel);
+            if (state === undefined) {
+                if (used.has(channel)) {
+                    sendFrame({ type: "channel.reject", channel });
+                    return;
+                }
+                used.add(channel);
+                state = { kind: "awaiting-hello", cipher: createChannelCipher(key, channel, "host") };
+                channels.set(channel, state);
+            }
+            state.cipher.open(frame).then(
+                (plaintext) => handle(channel, plaintext),
+                () => reject(channel),
+            );
+        },
+        left: (channel) => {
+            channels.get(channel)?.cipher.close();
+            channels.delete(channel);
+            terminal()?.detachViewer(channel);
+        },
+        send,
+        reset: () => {
+            for (const state of channels.values()) {
+                state.cipher.close();
+            }
+            channels.clear();
+            terminal()?.detachAllViewers();
+        },
+    };
+}

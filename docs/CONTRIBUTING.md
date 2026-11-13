@@ -1,0 +1,62 @@
+# Contributing to Clayton
+
+This guide is for developing Clayton itself. To share a terminal, start with the [README](../README.md) and the
+[usage guide](GUIDE.md). Use the [glossary](GLOSSARY.md) for Clayton's terminology, [AGENTS.md](../AGENTS.md) for
+engineering rules and [TESTING.md](TESTING.md) for verification.
+
+## Issues and pull requests
+
+Pull requests can currently be opened only by repository collaborators with write access. Everyone else is welcome to
+open an issue describing the problem or the outcome they need; the maintainers decide whether and how to implement it.
+
+- Write issues, pull requests, commit messages and code comments in English.
+- Format pull request titles as Conventional Commits: `<type>(<optional-scope>): <imperative summary>`, for example
+  `feat(cli): share the terminal title` or `chore: update dependencies`.
+- In issues, describe the problem, the expected behavior and the smallest reproduction. For feature requests, describe
+  the user need and the desired outcome.
+- In pull requests, explain the change, link related issues, and include the verification you actually ran and any
+  limitations. Fill in the compatibility section for any change to an API, WebSocket frame, encrypted message, stored
+  record or CLI state file.
+- Compatibility is mandatory unless the human user or maintainer explicitly requires the particular breaking change.
+  Follow [CODE_REVIEW.md](CODE_REVIEW.md).
+- Report vulnerabilities privately as described in [SECURITY.md](../SECURITY.md), never in an issue.
+
+## Local development
+
+Install Git, a C/C++ toolchain and Python (for the `node-pty` native addon if no prebuilt binary matches), and the Node
+version in [.nvmrc](../.nvmrc). Use Corepack to select the pnpm version pinned in [package.json](../package.json):
+
+```sh
+corepack enable
+pnpm install --frozen-lockfile
+```
+
+Run the browser application and the Worker together with Vite. The Worker and its Durable Object run in a local
+`workerd`; no Cloudflare account or production secret is needed:
+
+```sh
+pnpm dev
+```
+
+In another terminal, share a shell with that local relay and open the printed link:
+
+```sh
+node --conditions=clayton-source packages/cli/src/cli/entrypoint.ts share --relay http://localhost:5173
+```
+
+Build the distributable CLI with `pnpm build:cli`; the bundle is `packages/cli/dist/cli.js`.
+
+### Database migrations
+
+The relay's Durable Object schema lives in `packages/worker/src/terminal-relay/schema/terminal-relay-do`. After changing
+it, generate a migration with the pinned Drizzle CLI and commit the generated files:
+
+```sh
+pnpm db:generate:terminal-relay-do --name <what-changed>
+```
+
+## Before proposing a change
+
+Run `pnpm lint`, `pnpm typecheck` and the test suites related to your change (see [TESTING.md](TESTING.md)). New
+behavior starts with a failing acceptance scenario through a supported product boundary. Follow the
+[Code of Conduct](../CODE_OF_CONDUCT.md); use [Support](../SUPPORT.md) to choose the right channel for questions.

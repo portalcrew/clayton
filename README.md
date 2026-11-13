@@ -1,35 +1,83 @@
-# clayton
+<div align="center">
 
-Remote access to Linux terminal TUIs from any browser, relayed through a Cloudflare Durable Object.
+# Clayton
 
-## What it is
+**English** · [简体中文](README.zh-CN.md)
 
-Clayton is to the terminal what [Morty](https://github.com/portalcrew/morty) is to agent
-conversations. Morty puts Codex, Claude Code, and Pi conversations in your browser. Clayton
-streams the terminal itself: you see the full-screen TUI exactly as it is drawn on the Linux
-machine, and you can type into it, from your phone, tablet, or another computer.
+### Keep your Linux terminal within reach.
 
-The main use case is coding agents that run in the terminal, such as the Claude Code TUI.
-Start a session on a Linux machine, step away, and keep watching and steering it from wherever
-you are.
+Open a Claude Code session, or any terminal program, from your phone or another computer.
 
-## Goals
+</div>
 
-- **The real terminal, not a re-rendering.** Stream the PTY output of a Linux terminal session
-  to the browser and render it with a terminal emulator, so any TUI (Claude Code, vim, htop,
-  tmux, ...) looks and behaves as it does locally.
-- **Full interaction.** Send keystrokes, control keys, paste, and resize events back to the
-  session, with input that works on mobile keyboards.
-- **One live session, many screens.** Several browsers can attach to the same session at once.
-  Leaving and reconnecting does not stop the program running in the terminal.
-- **No inbound ports.** The Linux machine and the browser both connect out to a relay on a
-  Cloudflare Durable Object, so it works behind NAT and firewalls without port forwarding.
-- **Access you control.** Pair a machine, share access when you want someone else to join,
-  and revoke it when you're done.
+Your coding agent is working in a terminal on your Linux machine. Clayton puts that exact terminal in your browser, so
+you can check in, answer a prompt and give the next instruction wherever you are, then pick up at your desk where you
+left off.
+
+Clayton is to the terminal what [Morty](https://github.com/portalcrew/morty) is to agent conversations. Morty
+re-renders a conversation as a chat; Clayton streams the terminal itself. Any full-screen terminal program works:
+Claude Code, Codex, vim, htop, a plain shell.
+
+## How it works
+
+```sh
+clayton share --relay https://<your-clayton-origin> -- claude
+```
+
+1. `clayton share` runs the command in a terminal on your machine and prints a link and a QR code.
+2. Open the link on your phone or another computer. You see the same terminal, live, and can type into it.
+3. Keep using it from either screen. The terminal follows the size of whichever screen you used last.
+
+See the [usage guide](docs/GUIDE.md) for access terms, revocation and known limitations.
+
+## What it does
+
+- **The real terminal, not a re-rendering.** The browser draws the terminal's own output with xterm.js, so colors,
+  cursor movement and full-screen programs look the way they do locally.
+- **Full interaction.** Type, paste, and use a key bar for Esc, Tab, Shift+Tab, Ctrl-C and the arrow keys that phone
+  keyboards lack.
+- **One live terminal, many screens.** Several devices can watch and type at once. A device that joins later starts
+  from the current screen. Dropped connections reconnect on their own.
+- **No inbound ports.** Your machine and your browser both connect out to a relay on a Cloudflare Durable Object, so it
+  works behind NAT and firewalls.
+- **Access you control.** A sharing link works once, on one device, within 10 minutes. Devices keep access for a term
+  you choose, and `clayton revoke-all-access` ends all of it at once.
+
+## Your data
+
+- **Terminal contents are end-to-end encrypted.** Your machine and your browsers hold the key. The relay forwards
+  ciphertext and keeps no copy. It still sees routing metadata, such as when devices connect and how much data flows.
+- **Your machine's identity stays on your machine,** in a file only your account can read.
+- **Treat a sharing link like a password.** Whoever opens it can type into your terminal.
+
+See [SECURITY.md](SECURITY.md) for the full trust model.
 
 ## Non-goals
 
-- macOS or Windows desktop or terminal sharing.
-- Graphical desktop (GUI) remote access. Clayton is terminal only.
-- A cloud sandbox. Clayton is a window into a terminal running on your own Linux machine; when
-  that machine is off or offline, the session is unavailable.
+- Graphical desktop sharing, and macOS or Windows terminals.
+- A cloud sandbox. Clayton is a window into a terminal on your own machine; when the machine is off or offline, there
+  is nothing to open.
+
+## Repository
+
+Clayton's CLI, browser application and relay live in this pnpm workspace:
+
+| Package | Role |
+| --- | --- |
+| `packages/cli` | `clayton` command: runs the shared terminal on Linux |
+| `packages/web` | Clayton Web: the browser terminal |
+| `packages/worker` | Cloudflare Worker and the per-computer relay Durable Object |
+| `packages/client` | Protocol contracts, end-to-end encryption and the viewer client |
+| `packages/e2e` | Browser journeys with Playwright |
+
+[Contributing](docs/CONTRIBUTING.md) · [Testing](docs/TESTING.md) · [Usage guide](docs/GUIDE.md) ·
+[Glossary](docs/GLOSSARY.md) · [Security](SECURITY.md)
+
+## Security
+
+Found a vulnerability? Please report it privately; see [SECURITY.md](SECURITY.md). Don't open a public issue for a
+security problem.
+
+## License
+
+[Apache License 2.0](LICENSE).

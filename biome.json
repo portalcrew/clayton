@@ -1,0 +1,134 @@
+{
+    "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+    "vcs": {
+        "enabled": true,
+        "clientKind": "git",
+        "defaultBranch": "main",
+        "useIgnoreFile": true
+    },
+    "files": {
+        "includes": [
+            "**",
+            "!!**/dist",
+            "!!**/.wrangler",
+            "!!**/test-results",
+            "!!**/playwright-report",
+            "!!**/worker-configuration.d.ts",
+            "!!**/generated"
+        ]
+    },
+    "linter": {
+        "enabled": true,
+        "domains": {
+            "project": "recommended",
+            "react": "recommended",
+            "types": "recommended",
+            "test": "recommended"
+        },
+        "rules": {
+            "preset": "recommended",
+            "complexity": {
+                "useLiteralKeys": "off"
+            },
+            "style": {
+                "useBlockStatements": "error"
+            },
+            "nursery": {
+                "noFloatingPromises": "error",
+                "noMisusedPromises": "error",
+                "useExhaustiveSwitchCases": "error"
+            }
+        }
+    },
+    "formatter": {
+        "enabled": true,
+        "indentStyle": "space",
+        "indentWidth": 4,
+        "lineWidth": 120
+    },
+    "css": {
+        "parser": {
+            "tailwindDirectives": true
+        }
+    },
+    "markdown": {
+        "formatter": {
+            "enabled": false
+        }
+    },
+    "yaml": {
+        "formatter": {
+            "enabled": false
+        }
+    },
+    "overrides": [
+        {
+            "includes": [
+                "**",
+                "!!packages/web/src/components/**",
+                "!!packages/web/tests/**",
+                "!!**/*.test.ts",
+                "!!**/*.test.tsx",
+                "!!**/tests/**"
+            ],
+            "linter": {
+                "rules": {
+                    "style": {
+                        "noRestrictedImports": {
+                            "level": "error",
+                            "options": {
+                                "paths": {
+                                    "react": {
+                                        "message": "React hooks are only allowed in packages/web/src/components (useLayoutEffect further only in components/utils); views must subscribe to view-model stores and let components own DOM-ephemeral state.",
+                                        "importNames": [
+                                            "useState",
+                                            "useEffect",
+                                            "useRef",
+                                            "useReducer",
+                                            "useMemo",
+                                            "useCallback",
+                                            "useLayoutEffect",
+                                            "useInsertionEffect"
+                                        ]
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "includes": ["packages/web/src/components/**", "!!packages/web/src/components/utils/**"],
+            "linter": {
+                "rules": {
+                    "style": {
+                        "noRestrictedImports": {
+                            "level": "error",
+                            "options": {
+                                "paths": {
+                                    "react": {
+                                        "message": "useLayoutEffect is only allowed in packages/web/src/components/utils; move the layout effect into a util there and compose it.",
+                                        "importNames": ["useLayoutEffect"]
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    ],
+    "plugins": [
+        {
+            "path": "./config/lint/no-type-assertions.grit",
+            "includes": [
+                "**/packages/*/src/**",
+                "**/packages/web/**",
+                "**/packages/worker/**",
+                "**/packages/e2e/**",
+                "**/scripts/**"
+            ]
+        }
+    ]
+}

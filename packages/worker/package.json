@@ -1,0 +1,28 @@
+{
+    "name": "@clayton/worker",
+    "version": "0.0.1",
+    "license": "Apache-2.0",
+    "private": true,
+    "type": "module",
+    "scripts": {
+        "db:codegen": "node ../../scripts/generate-sql-modules.ts",
+        "pretypecheck": "pnpm db:codegen",
+        "pretest": "pnpm db:codegen",
+        "typecheck": "tsc --project tsconfig.json && tsc --project tests/tsconfig.json",
+        "test": "vitest run --config vitest.config.ts"
+    },
+    "dependencies": {
+        "@clayton/client": "workspace:*",
+        "drizzle-orm": "catalog:",
+        "hono": "catalog:",
+        "valibot": "catalog:"
+    },
+    "devDependencies": {
+        "@clayton/test-support": "workspace:*",
+        "@cloudflare/workers-types": "catalog:",
+        "@types/node": "catalog:",
+        "@types/ws": "catalog:",
+        "vitest": "catalog:",
+        "ws": "catalog:"
+    }
+}

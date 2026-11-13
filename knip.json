@@ -1,0 +1,24 @@
+{
+    "$schema": "https://unpkg.com/knip@6/schema.json",
+    "workspaces": {
+        ".": {
+            "entry": ["drizzle/*.config.ts", "dependency-cruiser.config.cjs", "scripts/*.ts"]
+        },
+        "packages/web": {
+            "entry": ["tests/**/*.integration.test.tsx"]
+        },
+        "packages/worker": {
+            "entry": ["tests/**/*.integration.test.ts"]
+        },
+        "packages/cli": {
+            "entry": ["src/cli/entrypoint.ts", "tests/**/*.integration.test.ts"]
+        },
+        "packages/e2e": {
+            "entry": ["*.e2e.test.ts"]
+        },
+        "packages/client": {
+            "includeEntryExports": false
+        }
+    },
+    "ignoreBinaries": ["build"]
+}

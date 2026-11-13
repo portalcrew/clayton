@@ -1,0 +1,3 @@
+# Sources are LF on every platform, so Windows checkouts lint, hash and diff the same as Linux.
+* text=auto eol=lf
+*.png binary

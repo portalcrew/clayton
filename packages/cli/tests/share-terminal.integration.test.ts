@@ -5,6 +5,7 @@ import {
     runClayton,
     startLocalRelay,
     startSharedTerminal,
+    testShell,
 } from "@clayton/test-support";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { createIdentityStore } from "../src/state/identity-store.ts";
@@ -21,11 +22,11 @@ afterAll(async () => {
 });
 
 test("Given a shared shell, When a viewer opens the link and types a command, Then the viewer sees its output", async () => {
-    const shared = await startSharedTerminal(relay.origin, ["sh"]);
+    const shared = await startSharedTerminal(relay.origin, testShell.command);
     try {
         const viewer = await joinAsViewer(shared.link);
 
-        viewer.connection.sendInput("echo clayton-$((40 + 2))\r");
+        viewer.connection.sendInput(`${testShell.printSum("clayton", 40, 2)}\r`);
 
         await viewer.waitForScreen(/clayton-42/u);
     } finally {
@@ -34,10 +35,10 @@ test("Given a shared shell, When a viewer opens the link and types a command, Th
 });
 
 test("Given a viewer typing in a shared terminal, When a second viewer joins, Then it starts from the same screen", async () => {
-    const shared = await startSharedTerminal(relay.origin, ["sh"]);
+    const shared = await startSharedTerminal(relay.origin, testShell.command);
     try {
         const first = await joinAsViewer(shared.link);
-        first.connection.sendInput("echo before-$((1 + 1))\r");
+        first.connection.sendInput(`${testShell.printSum("before", 1, 1)}\r`);
         await first.waitForScreen(/before-2/u);
 
         const second = await joinAsViewer(await secondLink(relay.origin, shared.stateDirectory));
@@ -49,7 +50,7 @@ test("Given a viewer typing in a shared terminal, When a second viewer joins, Th
 });
 
 test("Given a sharing link that was used, When another device opens it, Then Clayton refuses it", async () => {
-    const shared = await startSharedTerminal(relay.origin, ["sh"]);
+    const shared = await startSharedTerminal(relay.origin, testShell.command);
     try {
         await joinAsViewer(shared.link);
 
@@ -60,10 +61,10 @@ test("Given a sharing link that was used, When another device opens it, Then Cla
 });
 
 test("Given a viewer of a shared terminal, When the owner revokes all access, Then the viewer and the sharing process lose access", async () => {
-    const shared = await startSharedTerminal(relay.origin, ["sh"]);
+    const shared = await startSharedTerminal(relay.origin, testShell.command);
     try {
         const viewer = await joinAsViewer(shared.link);
-        viewer.connection.sendInput("echo live-$((2 + 2))\r");
+        viewer.connection.sendInput(`${testShell.printSum("live", 2, 2)}\r`);
         await viewer.waitForScreen(/live-4/u);
 
         const revoke = await runClayton(["revoke-all-access"], shared.stateDirectory);

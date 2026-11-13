@@ -12,11 +12,11 @@ pull request. See [TESTING.md](./docs/TESTING.md) for delivery and testing guida
 
 ## Product boundary
 
-Clayton gives a browser a window into a terminal running on someone's own Linux machine. Whoever can type into that
+Clayton gives a browser a window into a terminal running on someone's own Linux or Windows machine. Whoever can type into that
 terminal can do anything its operating-system account can do. Every design decision starts from that fact.
 
 - Clayton is one product. The relay is an internal responsibility of the Clayton Worker, not a public platform.
-- Terminal contents belong to the Linux machine. The relay forwards ciphertext and keeps no copy of terminal input or
+- Terminal contents belong to the machine that runs them. The relay forwards ciphertext and keeps no copy of terminal input or
   output.
 - Production and isolated local development are the supported environments. Local development must work without
   production secrets or remote test environments.
@@ -52,6 +52,9 @@ Make illegal states unrepresentable.
 - Declare callbacks and port operations as function properties, such as
   `readonly send: (message: Message) => Promise<void>`, so `strictFunctionTypes` checks their parameter variance.
 - Protocol contracts live in `packages/client`. It must run unchanged in browsers, Node and Workers.
+- The CLI supports Linux and Windows. Keep platform decisions (shell, state directory, file protection, process
+  control) in small named functions that take the platform as an argument, and prove behavior with the integration
+  suites, which CI runs on both.
 
 ## Compatibility is mandatory by default
 

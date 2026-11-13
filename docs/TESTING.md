@@ -23,6 +23,9 @@ with a real pseudo-terminal.
 
 - **Worker** (`packages/worker/tests`): enter through the production HTTP and WebSocket endpoints. Cover authorization,
   sharing links, devices, connection tickets, revocation and origin checks.
+Integration suites run on Linux and Windows in CI; scenarios use `testShell` from `@clayton/test-support` (`sh` on
+Linux, PowerShell on Windows) so the same scenario proves the same behavior on both.
+
 - **CLI** (`packages/cli/tests`): run `clayton share` and `clayton revoke-all-access` as a person would, and connect as a
   viewer with the same client library Clayton Web uses. Cover terminal sharing, snapshots for late joiners, and access
   ending.
@@ -39,6 +42,6 @@ repository.
 
 ## Release acceptance
 
-Before publishing a CLI release, test the exact packed archive on the declared Linux and Node versions: install it, run
+Before publishing a CLI release, test the exact packed archive on the declared Linux and Windows versions and Node versions: install it, run
 `clayton share` against a real deployment, join from a desktop browser and a phone, type into the terminal, reconnect
 after a network interruption, and revoke all access.

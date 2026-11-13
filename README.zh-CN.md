@@ -4,13 +4,13 @@
 
 [English](README.md) · **简体中文**
 
-### 让 Linux 终端随时在手边。
+### 让终端随时在手边。
 
 在手机或另一台电脑上打开 Claude Code 会话,或者任何终端程序。
 
 </div>
 
-你的编码 Agent 正在 Linux 机器的终端里工作。Clayton 把这个终端原样放进浏览器,你在哪里都能查看进度、回答提示、给出下一步指令,回到桌前再接着用。
+你的编码 Agent 正在 Linux 或 Windows 机器的终端里工作。Clayton 把这个终端原样放进浏览器,你在哪里都能查看进度、回答提示、给出下一步指令,回到桌前再接着用。
 
 Clayton 之于终端,就像 [Morty](https://github.com/portalcrew/morty) 之于 Agent 对话。Morty 把对话重新渲染成聊天界面;Clayton 直接传输终端本身。任何全屏终端程序都能用:Claude Code、Codex、vim、htop、普通 shell。
 
@@ -44,7 +44,7 @@ clayton share --relay https://<你的-clayton-地址> -- claude
 
 ## 不做什么
 
-- 图形桌面共享,以及 macOS 或 Windows 终端。
+- 图形桌面共享,以及 macOS 终端。
 - 云端沙箱。Clayton 是通往你自己机器上终端的窗口;机器关机或离线时,没有东西可以打开。
 
 ## 安全

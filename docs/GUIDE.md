@@ -5,13 +5,13 @@ overview, see the [README](../README.md). To contribute, see [CONTRIBUTING.md](C
 
 ## Share a terminal
 
-On your Linux machine, run the program you want to reach from elsewhere through `clayton share`:
+On your Linux or Windows machine, run the program you want to reach from elsewhere through `clayton share`:
 
 ```sh
 clayton share --relay https://<your-clayton-origin> -- claude
 ```
 
-Without a command, Clayton shares your login shell. Set `CLAYTON_RELAY` to skip `--relay`.
+Without a command, Clayton shares your login shell on Linux and PowerShell on Windows. Set `CLAYTON_RELAY` to skip `--relay`.
 
 Clayton prints a QR code and a link, then waits for Enter so you have time to scan it. Open the link on your phone or
 another computer. The terminal keeps working in the place you started it: you can type in either place.
@@ -39,8 +39,9 @@ another computer. The terminal keeps working in the place you started it: you ca
 
 - Terminal contents are end-to-end encrypted between your machine and your browsers. The relay forwards ciphertext and
   keeps no copy.
-- Clayton's state is in `$CLAYTON_STATE_DIRECTORY` when set to an absolute path, otherwise in
-  `$XDG_STATE_HOME/clayton/v1` or `~/.local/state/clayton/v1`. It holds this machine's identity, readable only by you.
+- Clayton's state is in `$CLAYTON_STATE_DIRECTORY` when set to an absolute path. Otherwise it is in
+  `$XDG_STATE_HOME/clayton/v1` or `~/.local/state/clayton/v1` on Linux, and `%LOCALAPPDATA%\Clayton\v1` on Windows.
+  It holds this machine's identity, readable only by you.
 - Browsers keep each device's credential and the encryption secret in local storage for that Clayton origin.
 
 ## Command reference
@@ -58,4 +59,4 @@ Run `clayton <command> --help` for the authoritative options.
   first keeps running locally, unshared.
 - The shared terminal lives as long as the `clayton share` process. Closing it ends the program, as closing a terminal
   window would. Run Clayton inside `tmux` or `screen` if the program must outlive it.
-- Linux only, Node 24.
+- Linux and Windows 10 1809 or later (Windows uses ConPTY), with Node 24. macOS is not supported yet.

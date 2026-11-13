@@ -4,13 +4,15 @@ export function HomePage() {
             <div className="space-y-3">
                 <h1 className="text-3xl font-semibold text-zinc-50">Clayton</h1>
                 <p className="text-lg text-zinc-400">
-                    Keep your Linux terminal within reach. Open a Claude Code session, or any terminal program, from
-                    your phone or another computer.
+                    Keep your terminal within reach. Open a Claude Code session, or any terminal program, from your
+                    phone or another computer.
                 </p>
             </div>
             <ol className="space-y-4 text-sm leading-6">
                 <li>
-                    <span className="font-medium text-zinc-100">1. Share a terminal on your Linux machine.</span>
+                    <span className="font-medium text-zinc-100">
+                        1. Share a terminal on your Linux or Windows machine.
+                    </span>
                     <pre className="mt-2 overflow-x-auto rounded-lg bg-white/5 p-3 font-mono text-zinc-200">
                         clayton share --relay {window.location.origin} -- claude
                     </pre>

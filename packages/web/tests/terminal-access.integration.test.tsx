@@ -1,5 +1,11 @@
 import { createClaytonApi, generateIdentifier, parseSharingGrant } from "@clayton/client";
-import { computerIdFromLink, type LocalRelay, startLocalRelay, startSharedTerminal } from "@clayton/test-support";
+import {
+    computerIdFromLink,
+    type LocalRelay,
+    startLocalRelay,
+    startSharedTerminal,
+    testShell,
+} from "@clayton/test-support";
 import { cleanup, screen } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, expect, test } from "vitest";
 import { renderApplication, visit } from "./infra/test-app.tsx";
@@ -20,7 +26,7 @@ afterEach(() => {
 });
 
 test("Given a sharing link another device already used, When it is opened, Then the page says the link no longer works", async () => {
-    const shared = await startSharedTerminal(relay.origin, ["sh"]);
+    const shared = await startSharedTerminal(relay.origin, testShell.command);
     try {
         const grant = parseSharingGrant(shared.link.hash);
         visit(relay.origin);

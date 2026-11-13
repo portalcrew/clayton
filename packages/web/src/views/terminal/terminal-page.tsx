@@ -1,7 +1,8 @@
 import { useStore } from "zustand";
 import { KeyBar } from "../../components/terminal/key-bar.tsx";
 import { TerminalSurface, type TerminalSurfaceProps } from "../../components/terminal/terminal-surface.tsx";
-import { Button, Notice } from "../../components/ui/notice.tsx";
+import { Button } from "../../components/ui/button.tsx";
+import { Notice } from "../../components/ui/notice.tsx";
 import type { TerminalPhase, TerminalStore } from "../../view-models/terminal/terminal-store.ts";
 
 export function TerminalPage({ store }: { readonly store: TerminalStore }) {

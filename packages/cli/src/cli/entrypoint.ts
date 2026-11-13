@@ -1,11 +1,12 @@
 import { homedir } from "node:os";
 import { createInterface } from "node:readline/promises";
-import { type AccessTerm, accessTermSchema, ClaytonError, DEFAULT_ACCESS_TERM } from "@clayton/client";
+import { type AccessTerm, accessTermSchema, ClaytonApiError, ClaytonError, DEFAULT_ACCESS_TERM } from "@clayton/client";
 import { Command, InvalidArgumentError } from "commander";
 import QRCode from "qrcode";
 import * as v from "valibot";
 import { defaultShell } from "../host/default-shell.ts";
-import { isUnauthorized, revokeAllAccess, type ShareEvent, share } from "../host/share.ts";
+import { type ShareEvent, share } from "../host/share.ts";
+import { revokeAllAccess } from "../state/computer-identity.ts";
 import { createIdentityStore } from "../state/identity-store.ts";
 import { resolveStateDirectory } from "../state/state-directory.ts";
 
@@ -124,6 +125,11 @@ function parseOrigin(value: string | undefined): string {
         }
         throw new ClaytonError("invalid_relay", `${value} is not a valid URL`, { cause });
     }
+}
+
+/** The relay no longer recognizes this Computer's credential, for example after a revocation elsewhere. */
+function isUnauthorized(error: unknown): boolean {
+    return error instanceof ClaytonApiError && (error.code === "unauthorized" || error.code === "not_found");
 }
 
 function isLoopback(hostname: string): boolean {

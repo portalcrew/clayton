@@ -1,13 +1,13 @@
 import {
     type AccessTerm,
-    ClaytonApiError,
     createClaytonApi,
     type HostMessage,
     importTerminalKey,
     sharingLink,
     type TerminalSize,
 } from "@clayton/client";
-import { type ComputerIdentity, type IdentityStore, newIdentity } from "../state/identity-store.ts";
+import { ensureIdentity } from "../state/computer-identity.ts";
+import type { IdentityStore } from "../state/identity-store.ts";
 import { connectRelay, type RelayStatus, type SharingEnd } from "./relay-connection.ts";
 import { type LocalTerminal, startTerminalSession, type TerminalSession } from "./terminal-session.ts";
 import { createViewerChannels } from "./viewer-channels.ts";
@@ -38,7 +38,7 @@ const DEFAULT_SIZE: TerminalSize = { cols: 100, rows: 30 };
  * promise resolves with the command's exit code.
  */
 export async function share(options: ShareOptions): Promise<number> {
-    const identity = await ensureIdentity(options);
+    const identity = await ensureIdentity(options.identities, options.relayOrigin, options.signal);
     const api = createClaytonApi(identity.relayOrigin, fetch);
     const link = await api.createSharingLink(
         identity.computerId,
@@ -106,33 +106,4 @@ export async function share(options: ShareOptions): Promise<number> {
         sharing.abort();
         await connection.ended;
     }
-}
-
-async function ensureIdentity(options: ShareOptions): Promise<ComputerIdentity> {
-    const existing = await options.identities.read();
-    if (existing !== null && existing.relayOrigin === options.relayOrigin) {
-        return existing;
-    }
-    const api = createClaytonApi(options.relayOrigin, fetch);
-    const created = await api.createComputer(options.signal);
-    const identity = newIdentity(options.relayOrigin, created.computerId, created.computerCredential);
-    await options.identities.write(identity);
-    return identity;
-}
-
-/** Replaces the Computer credential and encryption secret, ending every device and sharing link. */
-export async function revokeAllAccess(identities: IdentityStore, signal: AbortSignal): Promise<boolean> {
-    const identity = await identities.read();
-    if (identity === null) {
-        return false;
-    }
-    const api = createClaytonApi(identity.relayOrigin, fetch);
-    const { computerCredential } = await api.revokeAllAccess(identity.computerId, identity.computerCredential, signal);
-    const replacement = newIdentity(identity.relayOrigin, identity.computerId, computerCredential);
-    await identities.write(replacement);
-    return true;
-}
-
-export function isUnauthorized(error: unknown): boolean {
-    return error instanceof ClaytonApiError && (error.code === "unauthorized" || error.code === "not_found");
 }

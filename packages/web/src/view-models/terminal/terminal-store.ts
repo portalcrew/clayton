@@ -21,7 +21,7 @@ export type TerminalPhase =
     | { readonly kind: "link-invalid" }
     | { readonly kind: "connecting" }
     | { readonly kind: "host-offline" }
-    | { readonly kind: "live"; readonly title: string; readonly size: TerminalSize; readonly exitCode: number | null }
+    | { readonly kind: "live"; readonly title: string; readonly exitCode: number | null }
     | { readonly kind: "reconnecting"; readonly attempt: number }
     | { readonly kind: "access-ended" }
     | { readonly kind: "failed"; readonly message: string };
@@ -94,7 +94,7 @@ export function createTerminalStore(application: ClaytonApplication, computerId:
                         onSnapshot: (snapshot) => {
                             screen = { size: snapshot.size, data: snapshot.data };
                             sink?.reset(snapshot.size, snapshot.data);
-                            setPhase({ kind: "live", title: snapshot.title, size: snapshot.size, exitCode: null });
+                            setPhase({ kind: "live", title: snapshot.title, exitCode: null });
                         },
                         onOutput: (data) => {
                             screen.data += data;
@@ -107,10 +107,6 @@ export function createTerminalStore(application: ClaytonApplication, computerId:
                         onResized: (size) => {
                             screen.size = size;
                             sink?.resize(size);
-                            const phase = get().phase;
-                            if (phase.kind === "live") {
-                                setPhase({ ...phase, size });
-                            }
                         },
                         onExited: (exitCode) => {
                             const phase = get().phase;
@@ -133,14 +129,8 @@ export function createTerminalStore(application: ClaytonApplication, computerId:
                 if (signal.aborted || error instanceof ClaytonCancellationError) {
                     return;
                 }
-                if (
-                    error instanceof ClaytonApiError &&
-                    (error.code === "access_ended" || error.code === "unauthorized")
-                ) {
-                    endAccess();
-                    return;
-                }
-                if (error instanceof ClaytonError && error.code === "access_ended") {
+                // The relay refuses an ended device both when issuing a ticket and when admitting the socket.
+                if (error instanceof ClaytonError && (error.code === "access_ended" || error.code === "unauthorized")) {
                     endAccess();
                     return;
                 }

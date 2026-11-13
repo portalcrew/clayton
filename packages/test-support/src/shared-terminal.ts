@@ -44,7 +44,7 @@ export async function startSharedTerminal(
     const exited = new Promise<number | null>((resolve) => child.once("exit", (code) => resolve(code)));
     const link = await new Promise<URL>((resolve, reject) => {
         const look = () => {
-            const match = /(http:\/\/\S+\/terminal\/\S+#\S+)/u.exec(output);
+            const match = /(https?:\/\/\S+\/terminal\/\S+#\S+)/u.exec(output);
             if (match?.[1] !== undefined) {
                 child.stdout.off("data", look);
                 resolve(new URL(match[1]));

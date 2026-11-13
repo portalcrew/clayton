@@ -25,6 +25,15 @@ test("Given a shared shell, When a person opens the link in a browser and types 
         await page.keyboard.press("Enter");
 
         await expect(page.getByTestId("terminal-surface")).toContainText("browser-42");
+        // The terminal follows this screen, so it fits without scrolling in either direction.
+        await expect
+            .poll(() =>
+                page.getByTestId("terminal-surface").evaluate((surface) => ({
+                    horizontal: surface.scrollWidth > surface.clientWidth,
+                    vertical: surface.scrollHeight > surface.clientHeight,
+                })),
+            )
+            .toEqual({ horizontal: false, vertical: false });
     } finally {
         await shared.stop();
     }

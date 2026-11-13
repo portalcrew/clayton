@@ -65,11 +65,11 @@ export function TerminalSurface({ bindSink, onInput, onViewportSize }: TerminalS
         };
     }, [bindSink]);
 
+    // xterm.js measures the element it is opened in, padding included, so the padding belongs to the outer scroll
+    // area. That area scrolls only when the host's terminal is larger than this screen.
     return (
-        <div
-            ref={container}
-            data-testid={dataTestId.terminalSurface}
-            className="h-full w-full overflow-auto bg-[#0b0d10] p-2"
-        />
+        <div data-testid={dataTestId.terminalSurface} className="h-full w-full overflow-auto bg-[#0b0d10] p-2">
+            <div ref={container} className="h-full w-full" />
+        </div>
     );
 }

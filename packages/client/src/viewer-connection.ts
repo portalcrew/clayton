@@ -27,7 +27,7 @@ export type ViewerClosure =
     | { readonly kind: "host-restarted" }
     | { readonly kind: "rejected"; readonly code: string };
 
-export interface ViewerEvents {
+interface ViewerEvents {
     readonly onHostOffline: () => void;
     readonly onSnapshot: (snapshot: {
         readonly size: TerminalSize;
@@ -46,7 +46,7 @@ export interface ViewerConnection {
     readonly close: () => void;
 }
 
-export interface ViewerConnectionOptions {
+interface ViewerConnectionOptions {
     readonly api: ClaytonApi;
     readonly origin: string;
     readonly computerId: string;
@@ -88,6 +88,12 @@ export async function connectViewer(options: ViewerConnectionOptions): Promise<V
         }
     };
 
+    const heartbeat = setInterval(() => {
+        socket.send(HEARTBEAT_REQUEST);
+        clearHeartbeatDeadline();
+        heartbeatDeadline = setTimeout(() => end({ kind: "connection-lost" }), HEARTBEAT_TIMEOUT_MILLISECONDS);
+    }, HEARTBEAT_INTERVAL_MILLISECONDS);
+
     const end = (closure: ViewerClosure, code = 1000) => {
         if (state.kind === "ended") {
             return;
@@ -113,12 +119,6 @@ export async function connectViewer(options: ViewerConnectionOptions): Promise<V
             (cause: unknown) => end({ kind: "rejected", code: cause instanceof E2EError ? cause.code : "e2e_failed" }),
         );
     };
-
-    const heartbeat = setInterval(() => {
-        socket.send(HEARTBEAT_REQUEST);
-        clearHeartbeatDeadline();
-        heartbeatDeadline = setTimeout(() => end({ kind: "connection-lost" }), HEARTBEAT_TIMEOUT_MILLISECONDS);
-    }, HEARTBEAT_INTERVAL_MILLISECONDS);
 
     socket.addEventListener("close", (event) => {
         end(event.code === closeCodes.accessEnded ? { kind: "access-ended" } : closureFor(event.code));

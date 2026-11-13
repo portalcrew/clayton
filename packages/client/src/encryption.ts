@@ -2,7 +2,7 @@ import { decodeBase64Url, encodeBase64Url } from "./encoding.ts";
 import { ClaytonError } from "./errors.ts";
 import { MAX_BOX_LENGTH } from "./relay-frames.ts";
 
-export type E2EErrorCode =
+type E2EErrorCode =
     | "e2e_invalid_secret"
     | "e2e_invalid_box"
     | "e2e_out_of_order"
@@ -43,7 +43,7 @@ export async function importTerminalKey(encryptionSecret: string, computerId: st
     return { computerId, key };
 }
 
-export type ChannelRole = "host" | "viewer";
+type ChannelRole = "host" | "viewer";
 
 export interface SealedFrame {
     readonly seq: number;

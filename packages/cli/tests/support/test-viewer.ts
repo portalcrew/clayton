@@ -8,10 +8,7 @@ import {
     type ViewerClosure,
     type ViewerConnection,
 } from "@clayton/client";
-
-export function viewerComputerId(link: URL): string {
-    return decodeURIComponent(link.pathname.split("/").at(-1) ?? "");
-}
+import { computerIdFromLink } from "@clayton/test-support";
 
 /** A browser-equivalent viewer: it redeems the link, then opens the encrypted channel with the production client. */
 export interface TestViewer {
@@ -25,7 +22,7 @@ export interface TestViewer {
 
 export async function joinAsViewer(link: URL, size: TerminalSize = { cols: 80, rows: 24 }): Promise<TestViewer> {
     const grant = parseSharingGrant(link.hash);
-    const computerId = viewerComputerId(link);
+    const computerId = computerIdFromLink(link);
     if (grant === null) {
         throw new Error(`No sharing grant in ${link.href}`);
     }
@@ -40,7 +37,7 @@ async function connectAsDevice(
     encryptionSecret: string,
     size: TerminalSize = { cols: 80, rows: 24 },
 ): Promise<TestViewer> {
-    const computerId = viewerComputerId(link);
+    const computerId = computerIdFromLink(link);
     const api = createClaytonApi(link.origin, fetch);
     let screen = "";
     const watchers = new Set<() => void>();

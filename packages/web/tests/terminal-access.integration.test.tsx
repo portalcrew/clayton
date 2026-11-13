@@ -1,5 +1,5 @@
 import { createClaytonApi, generateIdentifier, parseSharingGrant } from "@clayton/client";
-import { type LocalRelay, startLocalRelay, startSharedTerminal } from "@clayton/test-support";
+import { computerIdFromLink, type LocalRelay, startLocalRelay, startSharedTerminal } from "@clayton/test-support";
 import { cleanup, screen } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, expect, test } from "vitest";
 import { renderApplication, visit } from "./infra/test-app.tsx";
@@ -23,10 +23,9 @@ test("Given a sharing link another device already used, When it is opened, Then 
     const shared = await startSharedTerminal(relay.origin, ["sh"]);
     try {
         const grant = parseSharingGrant(shared.link.hash);
-        const computerId = decodeURIComponent(shared.link.pathname.split("/").at(-1) ?? "");
         visit(relay.origin);
         await createClaytonApi(relay.origin, (request) => fetch(request)).joinDevice(
-            computerId,
+            computerIdFromLink(shared.link),
             grant?.ticket ?? "",
             AbortSignal.timeout(10_000),
         );

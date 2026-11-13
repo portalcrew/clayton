@@ -1,4 +1,5 @@
 import * as v from "valibot";
+import type { TerminalRelay } from "../terminal-relay/terminal-relay.ts";
 import { RelayError } from "./relay-error.ts";
 
 /** Bindings are configuration, and configuration is untrusted until validated. */
@@ -18,7 +19,7 @@ function hasMethods(value: unknown, methods: readonly string[]): boolean {
 }
 
 export interface RelayBindings {
-    readonly TERMINAL_RELAY: DurableObjectNamespace<import("../terminal-relay/terminal-relay.ts").TerminalRelay>;
+    readonly TERMINAL_RELAY: DurableObjectNamespace<TerminalRelay>;
     readonly COMPUTER_CREATION_LIMITER: RateLimit;
     readonly APP_ORIGIN: string;
 }

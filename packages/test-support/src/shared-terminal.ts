@@ -25,7 +25,7 @@ export async function startSharedTerminal(
     const stateDirectory = options.stateDirectory ?? (await mkdtemp(join(tmpdir(), "clayton-state-")));
     const child: ChildProcessByStdio<Writable, Readable, Readable> = spawn(
         process.execPath,
-        ["--conditions=clayton-source", entrypoint, "share", "--relay", relayOrigin, "--no-wait", "--", ...command],
+        [entrypoint, "share", "--relay", relayOrigin, "--no-wait", "--", ...command],
         {
             env: { ...process.env, CLAYTON_STATE_DIRECTORY: stateDirectory, CLAYTON_RELAY: "" },
             stdio: ["pipe", "pipe", "pipe"],
@@ -88,7 +88,7 @@ export async function runClayton(
     args: readonly string[],
     stateDirectory: string,
 ): Promise<{ readonly code: number | null; readonly stdout: string; readonly stderr: string }> {
-    const child = spawn(process.execPath, ["--conditions=clayton-source", entrypoint, ...args], {
+    const child = spawn(process.execPath, [entrypoint, ...args], {
         env: { ...process.env, CLAYTON_STATE_DIRECTORY: stateDirectory },
         stdio: ["ignore", "pipe", "pipe"],
     });
@@ -102,4 +102,9 @@ export async function runClayton(
     });
     const code = await new Promise<number | null>((resolve) => child.once("exit", resolve));
     return { code, stdout, stderr };
+}
+
+/** The Computer a sharing link opens, read from its `/terminal/<computerId>` path. */
+export function computerIdFromLink(link: URL): string {
+    return decodeURIComponent(link.pathname.split("/").at(-1) ?? "");
 }

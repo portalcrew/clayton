@@ -10,7 +10,6 @@ await build({
     format: "esm",
     sourcemap: true,
     external: ["node-pty"],
-    conditions: ["clayton-source"],
     banner: {
         js: "#!/usr/bin/env node\nimport { createRequire as __claytonRequire } from 'node:module';\nconst require = __claytonRequire(import.meta.url);",
     },

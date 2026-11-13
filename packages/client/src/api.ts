@@ -3,7 +3,7 @@ import { identifierSchema, secretSchema } from "./identifiers.ts";
 import { accessTermSchema } from "./sharing.ts";
 
 /** HTTP and WebSocket contracts between the Clayton Worker, the CLI and Clayton Web. */
-export const API_PREFIX = "/api/v1";
+const API_PREFIX = "/api/v1";
 
 export const apiPaths = {
     computers: () => `${API_PREFIX}/computers`,
@@ -23,7 +23,6 @@ export const createComputerResponseSchema = v.object({
 export type CreateComputerResponse = v.InferOutput<typeof createComputerResponseSchema>;
 
 export const createSharingLinkRequestSchema = v.object({ term: accessTermSchema });
-export type CreateSharingLinkRequest = v.InferOutput<typeof createSharingLinkRequestSchema>;
 
 export const createSharingLinkResponseSchema = v.object({
     ticket: secretSchema("sharingTicket"),
@@ -32,7 +31,6 @@ export const createSharingLinkResponseSchema = v.object({
 export type CreateSharingLinkResponse = v.InferOutput<typeof createSharingLinkResponseSchema>;
 
 export const joinDeviceRequestSchema = v.object({ ticket: secretSchema("sharingTicket") });
-export type JoinDeviceRequest = v.InferOutput<typeof joinDeviceRequestSchema>;
 
 export const joinDeviceResponseSchema = v.object({
     deviceId: identifierSchema,
@@ -52,7 +50,7 @@ export const revocationResponseSchema = v.object({
 });
 export type RevocationResponse = v.InferOutput<typeof revocationResponseSchema>;
 
-export const apiErrorCodes = [
+const apiErrorCodes = [
     "invalid_request",
     "unauthorized",
     "forbidden_origin",
@@ -67,4 +65,3 @@ export type ApiErrorCode = (typeof apiErrorCodes)[number];
 export const apiErrorBodySchema = v.object({
     error: v.object({ code: v.string(), message: v.string() }),
 });
-export type ApiErrorBody = { readonly error: { readonly code: ApiErrorCode; readonly message: string } };

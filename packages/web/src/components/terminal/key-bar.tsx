@@ -1,4 +1,4 @@
-import { cn } from "../../lib-class-names.ts";
+import { cn } from "../utils/class-names.ts";
 
 /** Keys a phone keyboard lacks but terminal programs such as Claude Code rely on. */
 const KEYS = [

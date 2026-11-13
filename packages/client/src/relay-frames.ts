@@ -6,7 +6,7 @@ import { identifierSchema } from "./identifiers.ts";
  * to each other travels inside `box`; the relay sees only the channel, sequence numbers, sizes and timing.
  */
 export const MAX_BOX_LENGTH = 1024 * 1024;
-export const MAX_RELAY_FRAME_BYTES = MAX_BOX_LENGTH + 1024;
+const MAX_RELAY_FRAME_BYTES = MAX_BOX_LENGTH + 1024;
 
 /** Text heartbeat answered by the relay without waking the Durable Object. */
 export const HEARTBEAT_REQUEST = "ping";
@@ -34,7 +34,6 @@ export const viewerToRelayFrameSchema = v.object({
     seq: sequenceSchema,
     box: boxSchema,
 });
-export type ViewerToRelayFrame = v.InferOutput<typeof viewerToRelayFrameSchema>;
 
 export const relayToViewerFrameSchema = v.variant("type", [
     v.object({ type: v.literal("frame"), seq: sequenceSchema, box: boxSchema }),

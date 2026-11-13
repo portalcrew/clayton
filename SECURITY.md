@@ -1,6 +1,6 @@
 # Security Policy
 
-Clayton gives a browser a window into a terminal running on someone's own Linux machine. A terminal is a shell: anyone
+Clayton gives a browser a window into a terminal running on someone's own Linux or Windows machine. A terminal is a shell: anyone
 who can type into it can do whatever its operating-system account can do. Pairing, sharing links, revocation and the
 encrypted channel are the parts of that path most worth scrutiny, and we would rather hear about a problem from you
 than from an incident.
@@ -40,9 +40,10 @@ vulnerability from intended behavior.
 - **A sharing link works once.** It admits one device, once, within 10 minutes. The link's fragment carries the
   one-time ticket and the encryption secret; browsers do not send fragments to servers. After opening a link, Clayton
   Web removes the fragment from the address bar.
-- **The computer's credential stays on the computer.** `clayton share` stores this computer's identity in
+- **The computer's credential stays on the computer.** On Linux, `clayton share` stores this computer's identity in
   `$XDG_STATE_HOME/clayton/v1/identity.json` (or `~/.local/state/clayton/v1`), in a directory readable only by the
-  account that created it, with the file mode `0600`. The relay stores only digests of credentials and tickets.
+  account that created it, with the file mode `0600`, and refuses a file another account could read. On Windows it is
+  in `%LOCALAPPDATA%\Clayton\v1`, protected by that per-user directory's access control list. The relay stores only digests of credentials and tickets.
 - **Terminal contents are end-to-end encrypted.** The CLI and authorized browsers derive an AES-256-GCM key from a
   per-computer secret that never reaches the relay. Each viewer has its own channel; every box is bound to the
   computer, channel, direction and sequence number, and a fresh challenge from the host must be answered before the host
@@ -71,7 +72,7 @@ In scope:
 
 Generally out of scope:
 
-- findings that require an already-compromised Linux machine, or an attacker who already controls the account that ran
+- findings that require an already-compromised machine, or an attacker who already controls the account that ran
   `clayton share`
 - a person choosing to share a link with someone else
 - missing hardening with no demonstrated impact, and automated scanner output without a working exploitation path

@@ -4,13 +4,14 @@ import { type AccessTerm, accessTermSchema, ClaytonError, DEFAULT_ACCESS_TERM } 
 import { Command, InvalidArgumentError } from "commander";
 import QRCode from "qrcode";
 import * as v from "valibot";
+import { defaultShell } from "../host/default-shell.ts";
 import { isUnauthorized, revokeAllAccess, type ShareEvent, share } from "../host/share.ts";
 import { createIdentityStore } from "../state/identity-store.ts";
 import { resolveStateDirectory } from "../state/state-directory.ts";
 
 const program = new Command()
     .name("clayton")
-    .description("Share a Linux terminal, such as a Claude Code session, with your browser.")
+    .description("Share a terminal, such as a Claude Code session, with your browser.")
     .showHelpAfterError();
 
 program
@@ -22,7 +23,7 @@ program
     .option("--no-wait", "start the command immediately instead of waiting for Enter")
     .action(async (commandLine: string[], flags: { relay?: string; term?: AccessTerm; wait: boolean }) => {
         const relayOrigin = parseOrigin(flags.relay);
-        const [command = process.env["SHELL"] ?? "/bin/sh", ...args] = commandLine;
+        const [command = defaultShell(process.env, process.platform), ...args] = commandLine;
         const interactive = process.stdin.isTTY && process.stdout.isTTY;
         const signal = shutdownSignal();
         const exitCode = await share({
@@ -32,7 +33,7 @@ program
             args,
             cwd: process.cwd(),
             env: process.env,
-            identities: createIdentityStore(resolveStateDirectory(process.env, homedir())),
+            identities: createIdentityStore(resolveStateDirectory(process.env, homedir(), process.platform)),
             local: interactive ? { input: process.stdin, output: process.stdout } : null,
             presentLink: async (link, expiresAt) => {
                 const minutes = Math.round((expiresAt - Date.now()) / 60_000);
@@ -58,7 +59,7 @@ program
     .description("End every device and sharing link of this computer and replace its credentials")
     .action(async () => {
         const revoked = await revokeAllAccess(
-            createIdentityStore(resolveStateDirectory(process.env, homedir())),
+            createIdentityStore(resolveStateDirectory(process.env, homedir(), process.platform)),
             shutdownSignal(),
         );
         process.stdout.write(

@@ -40,7 +40,7 @@ export function createIdentityStore(stateDirectory: string): IdentityStore {
             if (metadata === null) {
                 return null;
             }
-            if (!metadata.isFile() || (metadata.mode & 0o077) !== 0 || metadata.uid !== process.getuid?.()) {
+            if (!metadata.isFile() || !isPrivate(metadata)) {
                 throw new ClaytonError(
                     "unsafe_state_file",
                     `${path} must be a regular file owned by you and readable only by you`,
@@ -82,6 +82,15 @@ export function createIdentityStore(stateDirectory: string): IdentityStore {
 
 export function newIdentity(relayOrigin: string, computerId: string, computerCredential: string): ComputerIdentity {
     return { version: 1, relayOrigin, computerId, computerCredential, encryptionSecret: generateEncryptionSecret() };
+}
+
+/**
+ * On Linux the file must belong to this account and grant nothing to anyone else. Windows has no POSIX permission
+ * bits; there the per-user `%LOCALAPPDATA%` directory's access control list protects the file.
+ */
+function isPrivate(metadata: { readonly mode: number; readonly uid: number }): boolean {
+    const uid = process.getuid?.();
+    return uid === undefined || ((metadata.mode & 0o077) === 0 && metadata.uid === uid);
 }
 
 function isMissing(error: unknown): boolean {

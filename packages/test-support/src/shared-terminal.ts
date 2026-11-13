@@ -1,4 +1,4 @@
-import { type ChildProcessByStdio, spawn } from "node:child_process";
+import { type ChildProcess, type ChildProcessByStdio, spawn, spawnSync } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -74,7 +74,7 @@ export async function startSharedTerminal(
             }),
         exited,
         stop: async () => {
-            child.kill("SIGTERM");
+            stopProcess(child);
             await exited;
             if (options.stateDirectory === undefined) {
                 await rm(stateDirectory, { recursive: true, force: true });
@@ -108,3 +108,36 @@ export async function runClayton(
 export function computerIdFromLink(link: URL): string {
     return decodeURIComponent(link.pathname.split("/").at(-1) ?? "");
 }
+
+/**
+ * Stops `clayton share` the way a person would. On Linux that is SIGTERM, which it handles by ending the shared
+ * program. Windows cannot deliver SIGTERM to a console process, so the process tree is ended instead.
+ */
+function stopProcess(child: ChildProcess): void {
+    if (process.platform === "win32" && child.pid !== undefined) {
+        spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
+        return;
+    }
+    child.kill("SIGTERM");
+}
+
+/** A shell available on this platform, and a command line that makes it print `<label>-<a + b>`. */
+export interface TestShell {
+    readonly command: readonly string[];
+    readonly printSum: (label: string, a: number, b: number) => string;
+}
+
+/**
+ * The typed input never contains the printed result, so seeing `<label>-<sum>` proves the shell ran the command
+ * rather than merely echoing keystrokes.
+ */
+export const testShell: TestShell =
+    process.platform === "win32"
+        ? {
+              command: ["powershell.exe", "-NoLogo", "-NoProfile"],
+              printSum: (label, a, b) => `Write-Output ("${label}-" + (${a} + ${b}))`,
+          }
+        : {
+              command: ["sh"],
+              printSum: (label, a, b) => `echo ${label}-$((${a} + ${b}))`,
+          };

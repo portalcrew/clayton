@@ -228,13 +228,14 @@ test("Given a program that never stops redrawing, When an agent presses a key wi
     }
 });
 
-test("Given a program that never stops redrawing, When an agent quits it, Then the call returns with the exit code", async () => {
+test("Given a program that never stops redrawing, When an agent quits it and waits for the exit, Then the call returns with the exit code", async () => {
     const shared = await startSharedTerminal(relay.origin, redrawingTuiCommand);
     try {
         const access = await helper.joinTerminal({ link: shared.link.href });
 
-        const result = await helper.interact({ access, text: "q" });
+        const result = await helper.interact({ access, text: "q", waitFor: { exit: true } });
 
+        expect(result.waited).toBe("program-exited");
         expect(result.exitCode).toBe(0);
     } finally {
         await shared.stop();

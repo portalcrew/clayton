@@ -43,6 +43,8 @@ interface ViewerEvents {
 export interface ViewerConnection {
     readonly sendInput: (data: string) => void;
     readonly resize: (size: TerminalSize) => void;
+    /** Resolves once everything sent so far is encrypted and handed to the socket, so closing next loses nothing. */
+    readonly drain: () => Promise<void>;
     readonly close: () => void;
 }
 
@@ -111,8 +113,10 @@ export async function connectViewer(options: ViewerConnectionOptions): Promise<V
     const abort = () => end({ kind: "closed" });
     signal.addEventListener("abort", abort, { once: true });
 
+    // Encryption is asynchronous; these are the messages not yet handed to the socket.
+    const sealing = new Set<Promise<void>>();
     const send = (message: ViewerMessage) => {
-        cipher.seal(message).then(
+        const sealed = cipher.seal(message).then(
             (frame) => {
                 if (state.kind !== "ended") {
                     socket.send(JSON.stringify({ type: "frame", ...frame }));
@@ -120,6 +124,8 @@ export async function connectViewer(options: ViewerConnectionOptions): Promise<V
             },
             (cause: unknown) => end({ kind: "rejected", code: cause instanceof E2EError ? cause.code : "e2e_failed" }),
         );
+        sealing.add(sealed);
+        void sealed.finally(() => sealing.delete(sealed));
     };
 
     socket.addEventListener("close", (event) => {
@@ -215,6 +221,9 @@ export async function connectViewer(options: ViewerConnectionOptions): Promise<V
             if (state.kind === "live") {
                 send({ kind: "resize", size: next });
             }
+        },
+        drain: async () => {
+            await Promise.all(sealing);
         },
         close: () => end({ kind: "closed" }),
     };

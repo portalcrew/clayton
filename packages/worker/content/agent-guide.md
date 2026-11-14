@@ -81,8 +81,8 @@ await interact({ access, keys: ["escape"], waitFor: "nothing" });
 `interact` returns `{ screen, waited, exitCode }`:
 
 - `screen` is `{ title, cols, rows, cursor: { row, col }, lines }`: one string per visible row, without trailing
-  spaces.
-- `waited` is `text-appeared`, `output-settled` (quiet for the settle time, or the program exited),
+  spaces, taken between two redraws so a program that keeps redrawing shows a whole frame.
+- `waited` is `text-appeared`, `program-exited`, `output-settled` (quiet for the settle time),
   `output-continuing` (still changing after five seconds), `timed-out`, or `not-waited`. None of them is an error;
   read the screen and decide.
 - `exitCode` is the shared program's exit code once it has exited, otherwise `null`.
@@ -90,7 +90,9 @@ await interact({ access, keys: ["escape"], waitFor: "nothing" });
 Options: `text` is typed as is; `keys` are pressed after it, from `enter`, `tab`, `shift-tab`, `escape`, `backspace`,
 `up`, `down`, `left`, `right`, `ctrl-c`, `ctrl-d`, `ctrl-z`. Without `waitFor`, a call that types waits until output is
 quiet for one second (`waitFor.settleMilliseconds` changes that), and a call that only reads does not wait.
-`waitFor: "nothing"` returns as soon as the input is sent.
+`waitFor: "nothing"` returns as soon as the input is sent. `waitFor: { exit: true }` waits until the shared program
+exits, for example after quitting it, and reports `program-exited` with its `exitCode`; the program exiting ends any
+other wait too.
 How `waitFor.text` works: the helper looks for the text in the rendered screen, rows joined by newlines, each time
 output arrives. After input it waits for your input's effect, so the text must appear more often than it did before
 the call; a marker an earlier command left on screen does not count. Without input it waits for a state, so text

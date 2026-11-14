@@ -12,6 +12,9 @@ import {
 } from "@clayton/client";
 import { computerIdFromLink } from "@clayton/test-support";
 
+/** Shorter than a scenario's timeout, so a wait that fails reports what the viewer saw. */
+const WAIT_MILLISECONDS = 15_000;
+
 /** A browser-equivalent viewer: it redeems the link, then opens the encrypted channel with the production client. */
 export interface TestViewer {
     readonly connection: ViewerConnection;
@@ -96,6 +99,31 @@ async function connectAsDevice(
     const closed = new Promise<ViewerClosure>((resolve) => {
         resolveClosed = resolve;
     });
+    /** Resolves with what `find` finds once it finds something; fails with what the viewer saw if it never does. */
+    const waitUntil = <T>(find: () => T | undefined, awaited: string) =>
+        new Promise<T>((resolve, reject) => {
+            const fail = (reason: string) => {
+                watchers.delete(check);
+                clearTimeout(deadline);
+                reject(
+                    new Error(
+                        `${reason} before ${awaited}; statuses: ${JSON.stringify(statuses)}; screen:\n${JSON.stringify(screen)}`,
+                    ),
+                );
+            };
+            const check = () => {
+                const found = find();
+                if (found !== undefined) {
+                    watchers.delete(check);
+                    clearTimeout(deadline);
+                    resolve(found);
+                }
+            };
+            const deadline = setTimeout(() => fail("Timed out"), WAIT_MILLISECONDS);
+            watchers.add(check);
+            void closed.then((closure) => fail(`Viewer closed (${closure.kind})`));
+            check();
+        });
     const connection = await connectViewer({
         api,
         origin: link.origin,
@@ -138,38 +166,9 @@ async function connectAsDevice(
         size: () => hostSize,
         programStatuses: () => statuses,
         closed,
-        waitForProgramStatus: (matches) =>
-            new Promise((resolve, reject) => {
-                const check = () => {
-                    const found = statuses.find(matches);
-                    if (found !== undefined) {
-                        watchers.delete(check);
-                        resolve(found);
-                    }
-                };
-                watchers.add(check);
-                void closed.then((closure) => {
-                    watchers.delete(check);
-                    reject(
-                        new Error(`Viewer closed (${closure.kind}) before the status; got ${JSON.stringify(statuses)}`),
-                    );
-                });
-                check();
-            }),
-        waitForScreen: (pattern) =>
-            new Promise((resolve, reject) => {
-                const check = () => {
-                    if (pattern.test(screen)) {
-                        watchers.delete(check);
-                        resolve();
-                    }
-                };
-                watchers.add(check);
-                void closed.then((closure) => {
-                    watchers.delete(check);
-                    reject(new Error(`Viewer closed (${closure.kind}) before ${pattern}; screen:\n${screen}`));
-                });
-                check();
-            }),
+        waitForProgramStatus: (matches) => waitUntil(() => statuses.find(matches), "the program status"),
+        waitForScreen: async (pattern) => {
+            await waitUntil(() => (pattern.test(screen) ? true : undefined), String(pattern));
+        },
     };
 }

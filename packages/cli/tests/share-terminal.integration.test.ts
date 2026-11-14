@@ -88,6 +88,7 @@ test("Given a program that reports its status like Claude Code, When it asks for
 test("Given a program waiting for permission, When a viewer joins, Then it starts from that status", async () => {
     await using shared = await startSharedTerminal(relay.origin, statusReportingTuiCommand);
     const first = await joinAsViewer(shared.link);
+    await first.waitForScreen(/Ready/u);
     first.connection.sendInput("g");
     await first.waitForProgramStatus((status) => status.state === "blocked");
 

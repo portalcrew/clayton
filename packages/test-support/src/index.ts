@@ -3,8 +3,10 @@ export {
     computerIdFromLink,
     runClayton,
     type SharedTerminal,
+    type StateDirectory,
     startSharedTerminal,
     type TestShell,
+    temporaryStateDirectory,
     testShell,
     testShells,
 } from "./shared-terminal.ts";

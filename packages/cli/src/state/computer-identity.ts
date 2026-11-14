@@ -36,13 +36,14 @@ export async function revokeAllAccess(identities: IdentityStore, signal: AbortSi
             await identities.replace(newIdentity(identity.relayOrigin, identity.computerId, computerCredential));
         }),
     );
-    const failed = stored.filter((_identity, index) => results[index]?.status === "rejected");
-    if (failed.length > 0) {
-        const cause = results.find((result) => result.status === "rejected")?.reason;
+    const failures = results.flatMap((result, index) =>
+        result.status === "rejected" ? [{ relayOrigin: stored[index]?.relayOrigin, cause: result.reason }] : [],
+    );
+    if (failures.length > 0) {
         throw new ClaytonError(
             "revocation_incomplete",
-            `Could not revoke access on ${failed.map((identity) => identity.relayOrigin).join(", ")}. Run the command again.`,
-            { cause },
+            `Could not revoke access on ${failures.map((failure) => failure.relayOrigin).join(", ")}. Run the command again.`,
+            { cause: failures[0]?.cause },
         );
     }
     return stored.length;

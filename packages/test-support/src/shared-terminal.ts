@@ -22,7 +22,9 @@ export async function startSharedTerminal(
     command: readonly string[],
     options: { readonly stateDirectory?: string } = {},
 ): Promise<SharedTerminal> {
-    const stateDirectory = options.stateDirectory ?? (await mkdtemp(join(tmpdir(), "clayton-state-")));
+    // A scenario that passes no state directory gets its own, removed when the terminal stops.
+    const owned = options.stateDirectory === undefined ? await temporaryStateDirectory() : null;
+    const stateDirectory = options.stateDirectory ?? owned?.path ?? "";
     const child: ChildProcessByStdio<Writable, Readable, Readable> = spawn(
         process.execPath,
         [entrypoint, "share", "--relay", relayOrigin, "--no-wait", "--", ...command],
@@ -76,9 +78,7 @@ export async function startSharedTerminal(
         stop: async () => {
             stopProcess(child);
             await exited;
-            if (options.stateDirectory === undefined) {
-                await rm(stateDirectory, { recursive: true, force: true });
-            }
+            await owned?.[Symbol.asyncDispose]();
         },
     };
 }
@@ -158,3 +158,13 @@ export const testShells: readonly [TestShell, ...TestShell[]] =
 
 /** The shell for scenarios whose subject is not the shell itself. */
 export const testShell: TestShell = testShells[0];
+
+/** A private, empty Clayton state directory that `await using` removes when the scenario ends. */
+export interface StateDirectory extends AsyncDisposable {
+    readonly path: string;
+}
+
+export async function temporaryStateDirectory(): Promise<StateDirectory> {
+    const path = await mkdtemp(join(tmpdir(), "clayton-state-"));
+    return { path, [Symbol.asyncDispose]: () => rm(path, { recursive: true, force: true }) };
+}

@@ -3,6 +3,7 @@ import {
     connectViewer,
     createClaytonApi,
     importTerminalKey,
+    type ProgramStatus,
     type TerminalSize,
     type ViewerConnection,
 } from "@clayton/client";
@@ -39,7 +40,9 @@ export interface OpenTerminal {
     readonly readFrame: () => Promise<TerminalScreen>;
     readonly sendInput: (input: string) => void;
     readonly exitCode: () => number | null;
-    /** Calls `listener` after each output is rendered, and when the program exits; returns how to stop. */
+    /** The program's latest status report, and how many reports have arrived since the terminal opened. */
+    readonly programStatus: () => { readonly status: ProgramStatus; readonly reports: number };
+    /** Calls `listener` after each output is rendered, on each status report, and on exit; returns how to stop. */
     readonly onChange: (listener: () => void) => () => void;
     /** Sends whatever input is still being encrypted, then closes the channel. */
     readonly close: () => Promise<void>;
@@ -76,6 +79,10 @@ export async function openTerminal(
     let title = "";
     let lastOutputAt = 0;
     let exitCode: number | null = null;
+    let programStatus: ProgramStatus = { state: "none" };
+    let statusReports = 0;
+    // The host sends the current status right after the snapshot; reports count only after that.
+    let statusAwaited = false;
     let hostOffline = false;
     let connection: ViewerConnection | null = null;
     const release = () => {
@@ -102,6 +109,7 @@ export async function openTerminal(
                         },
                         onSnapshot: (snapshot) => {
                             title = snapshot.title;
+                            statusAwaited = true;
                             screen.reset();
                             screen.resize(snapshot.size.cols, snapshot.size.rows);
                             void written(snapshot.data).then(() => resolve());
@@ -114,6 +122,16 @@ export async function openTerminal(
                         onExited: (code) => {
                             exitCode = code;
                             announce();
+                        },
+                        onProgramStatus: (status) => {
+                            programStatus = status;
+                            if (statusAwaited) {
+                                statusAwaited = false;
+                            } else {
+                                statusReports += 1;
+                            }
+                            // Output before the report may still be rendering; announce once it has.
+                            void written("").then(announce);
                         },
                         onClosed: (closure) => {
                             if (closure.kind === "access-ended") {
@@ -161,6 +179,7 @@ export async function openTerminal(
         },
         sendInput: (input) => connection?.sendInput(input),
         exitCode: () => exitCode,
+        programStatus: () => ({ status: programStatus, reports: statusReports }),
         onChange: (listener) => {
             listeners.add(listener);
             return () => listeners.delete(listener);

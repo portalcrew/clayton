@@ -19,6 +19,7 @@ const unmount = mountClayton(
         location: createPageLocation(window),
         clipboard: createClipboard(window.navigator),
         deviceLabel: describeBrowser(window.navigator.userAgent),
+        prefersComposer: window.matchMedia("(pointer: coarse)").matches,
     }),
 );
 window.addEventListener("pagehide", (event) => {

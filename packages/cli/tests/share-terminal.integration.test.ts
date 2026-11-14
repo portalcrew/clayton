@@ -7,6 +7,7 @@ import {
     runClayton,
     startLocalRelay,
     startSharedTerminal,
+    statusReportingTuiCommand,
     temporaryStateDirectory,
     testShell,
     testShells,
@@ -64,6 +65,51 @@ test("Given a person viewing a shared terminal, When an observer such as an AI a
 
     expect(observer.size()).toEqual({ cols: 80, rows: 24 });
     expect(person.size()).toEqual({ cols: 80, rows: 24 });
+});
+
+test("Given a program that reports its status like Claude Code, When it asks for permission and gets it, Then a viewer follows each status", async () => {
+    await using shared = await startSharedTerminal(relay.origin, statusReportingTuiCommand);
+    const viewer = await joinAsViewer(shared.link);
+    await viewer.waitForScreen(/Program status: supported/u);
+    await viewer.waitForProgramStatus((status) => status.state === "idle");
+
+    viewer.connection.sendInput("g");
+
+    expect(await viewer.waitForProgramStatus((status) => status.state === "blocked")).toEqual({
+        state: "blocked",
+        kind: "permission",
+        app: "status-tui",
+        message: "Allow writing notes.txt?",
+    });
+    viewer.connection.sendInput("y");
+    await viewer.waitForProgramStatus((status) => status.state === "done");
+});
+
+test("Given a program waiting for permission, When a viewer joins, Then it starts from that status", async () => {
+    await using shared = await startSharedTerminal(relay.origin, statusReportingTuiCommand);
+    const first = await joinAsViewer(shared.link);
+    first.connection.sendInput("g");
+    await first.waitForProgramStatus((status) => status.state === "blocked");
+
+    const second = await joinAsViewer(await secondLink(relay.origin, shared.stateDirectory));
+
+    await second.waitForProgramStatus((status) => status.state === "blocked");
+    expect(second.programStatuses()).toEqual([expect.objectContaining({ state: "blocked", kind: "permission" })]);
+});
+
+test("Given a viewer that predates program status, When the program reports its status, Then the viewer gets only the terminal", async () => {
+    await using shared = await startSharedTerminal(relay.origin, statusReportingTuiCommand);
+    const current = await joinAsViewer(shared.link);
+    const earlier = await joinAsViewer(await secondLink(relay.origin, shared.stateDirectory), undefined, {
+        followProgramStatus: false,
+    });
+    await earlier.waitForScreen(/Ready/u);
+
+    earlier.connection.sendInput("g");
+
+    await current.waitForProgramStatus((status) => status.state === "blocked");
+    await earlier.waitForScreen(/Allow writing notes\.txt\?/u);
+    expect(earlier.programStatuses()).toEqual([]);
 });
 
 test.runIf(process.platform === "win32")(

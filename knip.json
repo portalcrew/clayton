@@ -24,7 +24,7 @@
             "includeEntryExports": false
         },
         "packages/test-support": {
-            "entry": ["src/redrawing-tui.mjs"]
+            "entry": ["src/redrawing-tui.mjs", "src/status-reporting-tui.mjs"]
         }
     },
     "ignoreBinaries": ["build"]

@@ -10,6 +10,7 @@ import {
     type StateDirectory,
     startLocalRelay,
     startSharedTerminal,
+    statusReportingTuiCommand,
     temporaryStateDirectory,
     testShell,
 } from "@clayton/test-support";
@@ -236,4 +237,34 @@ test("Given a program that never stops redrawing, When an agent presses a key wi
 
     expect(pressed.waited).toBe("not-waited");
     expect(after.waited).toBe("text-appeared");
+});
+
+test("Given a program that reports its status like Claude Code, When an agent starts a task and waits until it is idle or blocked, Then it learns the program needs permission", async () => {
+    await using shared = await startSharedTerminal(relay.origin, statusReportingTuiCommand);
+    const access = await helper.joinTerminal({ link: shared.link.href });
+    const ready = await helper.interact({ access, waitFor: { programStatus: ["idle"] } });
+
+    const started = await helper.interact({ access, text: "g", waitFor: { programStatus: ["idle", "blocked"] } });
+
+    expect(ready.waited).toBe("status-reported");
+    expect(started.waited).toBe("status-reported");
+    expect(started.programStatus).toEqual({
+        state: "blocked",
+        kind: "permission",
+        app: "status-tui",
+        message: "Allow writing notes.txt?",
+    });
+    expect(started.screen.lines.join("\n")).toContain("Allow writing notes.txt? (y/n)");
+});
+
+test("Given a program waiting for permission, When an agent grants it and waits until it is idle, Then the call waits for a report after the input", async () => {
+    await using shared = await startSharedTerminal(relay.origin, statusReportingTuiCommand);
+    const access = await helper.joinTerminal({ link: shared.link.href });
+    await helper.interact({ access, text: "g", waitFor: { programStatus: ["blocked"] } });
+
+    const granted = await helper.interact({ access, text: "y", waitFor: { programStatus: ["idle"] } });
+
+    expect(granted.waited).toBe("status-reported");
+    expect(granted.programStatus.state).toBe("idle");
+    expect(granted.screen.lines.join("\n")).toContain("Task done.");
 });

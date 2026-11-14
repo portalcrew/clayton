@@ -1,10 +1,11 @@
-import { ClaytonError, createClaytonApi } from "@clayton/client";
+import { ClaytonError, createClaytonApi, type ProgramStatus } from "@clayton/client";
 import { parseAccess, type TerminalAccess } from "./access.ts";
 import { type Key, keySequences } from "./keys.ts";
 import { parseLink } from "./link.ts";
 import { openTerminal, type TerminalScreen } from "./terminal.ts";
 import { planWait, type WaitFor, type WaitOutcome, waitForOutput } from "./wait.ts";
 
+export type { ProgramState, ProgramStatus } from "@clayton/client";
 export { loadAccess, saveAccess, type TerminalAccess } from "./access.ts";
 export type { Key } from "./keys.ts";
 export type { TerminalScreen } from "./terminal.ts";
@@ -15,6 +16,11 @@ export interface InteractResult {
     readonly waited: WaitOutcome;
     /** The shared program's exit code once it has exited, otherwise null. */
     readonly exitCode: number | null;
+    /**
+     * What the program last reported about itself, for programs that report their status as Claude Code does:
+     * `blocked` with kind `permission` means it waits for a person to allow something. `none` when it reports nothing.
+     */
+    readonly programStatus: ProgramStatus;
 }
 
 const DEFAULT_TIMEOUT_MILLISECONDS = 30_000;
@@ -74,7 +80,12 @@ export async function interact(options: {
             terminal.sendInput(input);
         }
         const waited = plan === null ? "not-waited" : await waitForOutput(terminal, plan);
-        return { screen: await terminal.readFrame(), waited, exitCode: terminal.exitCode() };
+        return {
+            screen: await terminal.readFrame(),
+            waited,
+            exitCode: terminal.exitCode(),
+            programStatus: terminal.programStatus().status,
+        };
     } finally {
         await terminal.close();
     }

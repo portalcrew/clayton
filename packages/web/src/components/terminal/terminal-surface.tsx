@@ -54,6 +54,7 @@ export function TerminalSurface({ bindSink, onInput, onViewportSize }: TerminalS
             },
             write: (data) => terminal.write(data),
             resize: (size) => terminal.resize(size.cols, size.rows),
+            acceptsPaste: () => terminal.modes.bracketedPasteMode,
         });
         measure();
         terminal.focus();

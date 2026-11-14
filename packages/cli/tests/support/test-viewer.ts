@@ -4,6 +4,7 @@ import {
     connectViewer,
     createClaytonApi,
     importTerminalKey,
+    type ProgramStatus,
     parseSharingGrant,
     type TerminalSize,
     type ViewerClosure,
@@ -19,6 +20,9 @@ export interface TestViewer {
     readonly screen: () => string;
     /** The terminal size the host last announced to this viewer. */
     readonly size: () => TerminalSize | null;
+    /** Every program status the host sent, in order. */
+    readonly programStatuses: () => readonly ProgramStatus[];
+    readonly waitForProgramStatus: (matches: (status: ProgramStatus) => boolean) => Promise<ProgramStatus>;
     readonly waitForScreen: (pattern: RegExp) => Promise<void>;
     readonly closed: Promise<ViewerClosure>;
 }
@@ -58,7 +62,7 @@ export async function joinDevice(link: URL): Promise<JoinedDevice> {
 export async function joinAsViewer(
     link: URL,
     size: TerminalSize = { cols: 80, rows: 24 },
-    options: { readonly passive?: boolean } = {},
+    options: { readonly passive?: boolean; readonly followProgramStatus?: boolean } = {},
 ): Promise<TestViewer> {
     const grant = parseSharingGrant(link.hash);
     const computerId = computerIdFromLink(link);
@@ -67,7 +71,7 @@ export async function joinAsViewer(
     }
     const api = createClaytonApi(link.origin, fetch);
     const device = await api.joinDevice(computerId, { ticket: grant.ticket }, AbortSignal.timeout(10_000));
-    return await connectAsDevice(link, device.deviceCredential, grant.encryptionSecret, size, options.passive ?? false);
+    return await connectAsDevice(link, device.deviceCredential, grant.encryptionSecret, size, options);
 }
 
 async function connectAsDevice(
@@ -75,12 +79,13 @@ async function connectAsDevice(
     deviceCredential: string,
     encryptionSecret: string,
     size: TerminalSize,
-    passive: boolean,
+    options: { readonly passive?: boolean; readonly followProgramStatus?: boolean },
 ): Promise<TestViewer> {
     const computerId = computerIdFromLink(link);
     const api = createClaytonApi(link.origin, fetch);
     let screen = "";
     let hostSize: TerminalSize | null = null;
+    const statuses: ProgramStatus[] = [];
     const watchers = new Set<() => void>();
     const changed = () => {
         for (const watcher of watchers) {
@@ -98,7 +103,7 @@ async function connectAsDevice(
         deviceCredential,
         key: await importTerminalKey(encryptionSecret, computerId),
         size,
-        passive,
+        ...options,
         events: {
             onHostOffline: () => undefined,
             onSnapshot: (snapshot) => {
@@ -114,6 +119,10 @@ async function connectAsDevice(
                 hostSize = resized;
             },
             onExited: () => undefined,
+            onProgramStatus: (status) => {
+                statuses.push(status);
+                changed();
+            },
             onClosed: (closure) => {
                 resolveClosed(closure);
                 changed();
@@ -127,7 +136,26 @@ async function connectAsDevice(
         deviceCredential,
         screen: () => screen,
         size: () => hostSize,
+        programStatuses: () => statuses,
         closed,
+        waitForProgramStatus: (matches) =>
+            new Promise((resolve, reject) => {
+                const check = () => {
+                    const found = statuses.find(matches);
+                    if (found !== undefined) {
+                        watchers.delete(check);
+                        resolve(found);
+                    }
+                };
+                watchers.add(check);
+                void closed.then((closure) => {
+                    watchers.delete(check);
+                    reject(
+                        new Error(`Viewer closed (${closure.kind}) before the status; got ${JSON.stringify(statuses)}`),
+                    );
+                });
+                check();
+            }),
         waitForScreen: (pattern) =>
             new Promise((resolve, reject) => {
                 const check = () => {

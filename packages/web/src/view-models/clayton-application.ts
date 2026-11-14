@@ -12,6 +12,8 @@ export interface ClaytonApplication {
     readonly clipboard: Clipboard;
     /** How this browser describes itself to the devices list, such as "Mac · Chrome". */
     readonly deviceLabel: string;
+    /** Touch screens open the compose box by default: their keyboards type poorly into a terminal. */
+    readonly prefersComposer: boolean;
 }
 
 export function createClaytonApplication(options: {
@@ -21,6 +23,7 @@ export function createClaytonApplication(options: {
     readonly location: PageLocation;
     readonly clipboard: Clipboard;
     readonly deviceLabel: string;
+    readonly prefersComposer: boolean;
 }): ClaytonApplication {
     return {
         origin: options.origin,
@@ -29,5 +32,6 @@ export function createClaytonApplication(options: {
         location: options.location,
         clipboard: options.clipboard,
         deviceLabel: options.deviceLabel,
+        prefersComposer: options.prefersComposer,
     };
 }

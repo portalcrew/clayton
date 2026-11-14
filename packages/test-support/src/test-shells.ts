@@ -52,3 +52,12 @@ export const redrawingTuiCommand: readonly string[] = [
     process.execPath,
     join(import.meta.dirname, "redrawing-tui.mjs"),
 ];
+
+/**
+ * A program that reports its status with OSC 7501, as Claude Code does, once the terminal answers its query: idle,
+ * working on "g", blocked on permission, then done and idle again on "y". It exits with code 0 on "q".
+ */
+export const statusReportingTuiCommand: readonly string[] = [
+    process.execPath,
+    join(import.meta.dirname, "status-reporting-tui.mjs"),
+];

@@ -35,7 +35,10 @@ See the [usage guide](docs/GUIDE.md) for access terms, revocation and known limi
 - **The real terminal, not a re-rendering.** The browser draws the terminal's own output with xterm.js, so colors,
   cursor movement and full-screen programs look the way they do locally.
 - **Full interaction.** Type, paste, and use a key bar for Esc, Tab, Shift+Tab, Ctrl-C and the arrow keys that phone
-  keyboards lack.
+  keyboards lack. A compose box lets you write with your phone's keyboard, input methods and voice, then send it in one
+  go.
+- **Know when you are needed.** Programs that report their status, such as Claude Code, show whether they are working,
+  done, or waiting for your permission.
 - **One live terminal, many screens.** Several devices can watch and type at once. A device that joins later starts
   from the current screen. Dropped connections reconnect on their own.
 - **No inbound ports.** Your machine and your browser both connect out to a relay on a Cloudflare Durable Object, so it

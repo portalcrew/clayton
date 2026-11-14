@@ -42,6 +42,10 @@ vulnerability from intended behavior.
   access ends. Any device with access can see every device that has access and disconnect any of them, including
   itself; disconnecting closes that device's terminal connections at once. Only `clayton revoke-all-access` on the
   computer ends all access.
+- **An AI agent is a device too.** Sharing with an AI agent produces the same one-time link, wrapped in instructions
+  that point the agent to `/doc/agent.md`. The agent joins as a device under the label it chooses, appears in the
+  device list, and can be disconnected like any other. It reads and types at the size the people using the terminal
+  chose, never changing it. Whatever the agent types runs as the account that ran `clayton share`.
 - **A sharing link works once.** It admits one device, once, within 10 minutes. The link's fragment carries the
   one-time ticket and the encryption secret; browsers do not send fragments to servers. After opening a link, Clayton
   Web removes the fragment from the address bar.
@@ -56,8 +60,8 @@ vulnerability from intended behavior.
   computer, channel, direction and sequence number, and a fresh challenge from the host must be answered before the host
   accepts input. The relay cannot read, alter, reorder, replay or redirect terminal traffic without detection.
 - **What E2EE does not protect.**
-  - **A relay that serves malicious code.** Clayton Web is served by the same Worker that relays traffic. A compromised
-    deployment could serve code that reads the secret from the browser.
+  - **A relay that serves malicious code.** Clayton Web, and the helper `/doc/agent.md` gives an AI agent, are served
+    by the same Worker that relays traffic. A compromised deployment could serve code that reads the secret.
   - **Exposure of the secret.** One secret per computer is shared by every authorized device. Someone who obtains it
     and can observe relay traffic can read terminal contents.
   - **Ending one device's access.** Access expiry or disconnecting a device stops the relay from serving it but does

@@ -153,3 +153,21 @@ test("Given a device with a day of access, When it opens the terminal, Then the 
 
     expect(screen.queryByText(/Access on this device ends/u)).toBeNull();
 });
+
+test("Given a sharing dialog, When the person shares with an AI agent, Then it shows instructions with the agent guide and the same one-time link", async () => {
+    const computer = await sharedComputer();
+    const { user } = await openTerminalPage(computer);
+    await user.click(screen.getByRole("button", { name: "Share" }));
+    const dialog = await screen.findByRole("dialog", { name: "Share this terminal" });
+    const link = (await within(dialog).findByRole("textbox", { name: "Sharing link" })).getAttribute("value") ?? "";
+
+    await user.click(within(dialog).getByRole("radio", { name: "An AI agent" }));
+
+    const instructions = within(dialog).getByRole("textbox", { name: /Instructions for the agent/u });
+    const text = instructions.textContent ?? "";
+    expect(text).toContain(`${relay.origin}/doc/agent.md`);
+    expect(text.split("\n").at(-1)).toBe(link);
+    expect(within(dialog).queryByRole("img", { name: "QR code for the sharing link" })).toBeNull();
+    await user.click(within(dialog).getByRole("radio", { name: "A person" }));
+    expect(within(dialog).getByRole("textbox", { name: "Sharing link" }).getAttribute("value")).toBe(link);
+});

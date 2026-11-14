@@ -7,6 +7,7 @@ pnpm lint
 pnpm typecheck
 pnpm test:worker
 pnpm test:cli
+pnpm test:agent
 pnpm test:web
 pnpm test:e2e
 ```
@@ -30,6 +31,8 @@ Windows. Scenarios whose subject is not the shell use the first one, `testShell`
 - **CLI** (`packages/cli/tests`): run `clayton share` and `clayton revoke-all-access` as a person would, and connect as a
   viewer with the same client library Clayton Web uses. Cover terminal sharing, snapshots for late joiners, and access
   ending.
+- **Agent** (`packages/agent/tests`): save the helper exactly as an AI agent would, from the guide the relay serves,
+  and use it against a real `clayton share`: join, type, wait for output, read the screen, and leave.
 - **Web** (`packages/web/tests`): render the complete application in happy-dom at a URL, against a real relay, and
   assert what a person sees. Cover every page state that does not need real terminal rendering.
 - **End-to-end** (`packages/e2e`): Playwright drives Chromium, at desktop and phone sizes, against the production build.

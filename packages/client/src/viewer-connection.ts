@@ -53,6 +53,8 @@ interface ViewerConnectionOptions {
     readonly deviceCredential: string;
     readonly key: TerminalKey;
     readonly size: TerminalSize;
+    /** Join as an observer that never changes the terminal's size. */
+    readonly passive?: boolean;
     readonly events: ViewerEvents;
     readonly signal: AbortSignal;
 }
@@ -137,7 +139,7 @@ export async function connectViewer(options: ViewerConnectionOptions): Promise<V
             case "host.online":
                 if (state.kind === "waiting-for-host") {
                     state = { kind: "handshaking" };
-                    send({ kind: "hello", size });
+                    send({ kind: "hello", size, ...(options.passive === true ? { passive: true } : {}) });
                 } else {
                     // A new host process has fresh channel state; this channel cannot continue with it.
                     end({ kind: "host-restarted" });

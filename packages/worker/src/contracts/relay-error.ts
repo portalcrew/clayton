@@ -2,6 +2,7 @@ import type { ApiErrorCode } from "@clayton/client";
 
 const STATUS: Readonly<Record<ApiErrorCode, number>> = {
     invalid_request: 400,
+    operation_not_found: 404,
     unauthorized: 401,
     forbidden_origin: 403,
     not_found: 404,
@@ -14,6 +15,7 @@ const STATUS: Readonly<Record<ApiErrorCode, number>> = {
 
 const MESSAGES: Readonly<Record<ApiErrorCode, string>> = {
     invalid_request: "The request is not valid.",
+    operation_not_found: "Clayton has no such operation.",
     unauthorized: "The credential is missing or not valid.",
     forbidden_origin: "Requests from this origin are not allowed.",
     not_found: "This Computer does not exist.",

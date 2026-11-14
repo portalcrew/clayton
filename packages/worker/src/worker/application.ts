@@ -4,6 +4,7 @@ import * as v from "valibot";
 import { type CloudBindings, type RelayBindings, relayBindings } from "../contracts/bindings.ts";
 import { CLIENT_LOCATION_HEADER, encodeClientLocation, locateRequest } from "../contracts/client-location.ts";
 import { errorResponse, RelayError } from "../contracts/relay-error.ts";
+import { agentGuide, asyncApiDocument, openApiDocument } from "./instructions/agent-documents.ts";
 
 type WorkerEnvironment = { readonly Bindings: CloudBindings; readonly Variables: { readonly relay: RelayBindings } };
 
@@ -27,6 +28,21 @@ export function createApplication() {
     });
 
     app.get("/api/v1/health", (context) => context.json({ status: "ok" }));
+
+    // Public documents for AI agents. They hold no secrets and may be cached briefly.
+    const documentHeaders = { "cache-control": "public, max-age=0, s-maxage=300" } as const;
+    app.get("/doc/agent.md", (context) =>
+        context.body(agentGuide(), 200, { ...documentHeaders, "content-type": "text/markdown; charset=utf-8" }),
+    );
+    app.get("/doc/api/openapi.json", (context) =>
+        context.json(openApiDocument(), 200, { ...documentHeaders, "access-control-allow-origin": "*" }),
+    );
+    app.get("/doc/api/asyncapi.json", (context) =>
+        context.json(asyncApiDocument(relayBindings(context.env).APP_ORIGIN), 200, {
+            ...documentHeaders,
+            "access-control-allow-origin": "*",
+        }),
+    );
 
     app.post(apiPaths.computers(), async (context) => {
         const relay = context.get("relay");
@@ -56,7 +72,7 @@ export function createApplication() {
         return await stub.fetch(forwarded);
     });
 
-    app.all("/api/*", () => errorResponse(new RelayError("invalid_request")));
+    app.all("/api/*", () => errorResponse(new RelayError("operation_not_found")));
 
     app.all("*", async (context) => {
         const assets = context.env.ASSETS;

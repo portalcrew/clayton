@@ -57,6 +57,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm test:worker
       - run: pnpm test:cli
+      - run: pnpm test:agent
       - run: pnpm test:web
 
   e2e:

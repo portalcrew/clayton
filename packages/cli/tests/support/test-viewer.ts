@@ -17,6 +17,8 @@ export interface TestViewer {
     readonly api: ClaytonApi;
     readonly deviceCredential: string;
     readonly screen: () => string;
+    /** The terminal size the host last announced to this viewer. */
+    readonly size: () => TerminalSize | null;
     readonly waitForScreen: (pattern: RegExp) => Promise<void>;
     readonly closed: Promise<ViewerClosure>;
 }
@@ -53,7 +55,11 @@ export async function joinDevice(link: URL): Promise<JoinedDevice> {
     };
 }
 
-export async function joinAsViewer(link: URL, size: TerminalSize = { cols: 80, rows: 24 }): Promise<TestViewer> {
+export async function joinAsViewer(
+    link: URL,
+    size: TerminalSize = { cols: 80, rows: 24 },
+    options: { readonly passive?: boolean } = {},
+): Promise<TestViewer> {
     const grant = parseSharingGrant(link.hash);
     const computerId = computerIdFromLink(link);
     if (grant === null) {
@@ -61,18 +67,20 @@ export async function joinAsViewer(link: URL, size: TerminalSize = { cols: 80, r
     }
     const api = createClaytonApi(link.origin, fetch);
     const device = await api.joinDevice(computerId, { ticket: grant.ticket }, AbortSignal.timeout(10_000));
-    return await connectAsDevice(link, device.deviceCredential, grant.encryptionSecret, size);
+    return await connectAsDevice(link, device.deviceCredential, grant.encryptionSecret, size, options.passive ?? false);
 }
 
 async function connectAsDevice(
     link: URL,
     deviceCredential: string,
     encryptionSecret: string,
-    size: TerminalSize = { cols: 80, rows: 24 },
+    size: TerminalSize,
+    passive: boolean,
 ): Promise<TestViewer> {
     const computerId = computerIdFromLink(link);
     const api = createClaytonApi(link.origin, fetch);
     let screen = "";
+    let hostSize: TerminalSize | null = null;
     const watchers = new Set<() => void>();
     const changed = () => {
         for (const watcher of watchers) {
@@ -90,17 +98,21 @@ async function connectAsDevice(
         deviceCredential,
         key: await importTerminalKey(encryptionSecret, computerId),
         size,
+        passive,
         events: {
             onHostOffline: () => undefined,
-            onSnapshot: ({ data }) => {
-                screen += data;
+            onSnapshot: (snapshot) => {
+                screen += snapshot.data;
+                hostSize = snapshot.size;
                 changed();
             },
             onOutput: (data) => {
                 screen += data;
                 changed();
             },
-            onResized: () => undefined,
+            onResized: (resized) => {
+                hostSize = resized;
+            },
             onExited: () => undefined,
             onClosed: (closure) => {
                 resolveClosed(closure);
@@ -114,6 +126,7 @@ async function connectAsDevice(
         api,
         deviceCredential,
         screen: () => screen,
+        size: () => hostSize,
         closed,
         waitForScreen: (pattern) =>
             new Promise((resolve, reject) => {

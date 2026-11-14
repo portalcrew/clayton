@@ -36,6 +36,10 @@ another computer. The terminal keeps working in the place you started it: you ca
 - **Share with another person from the browser.** **Share** shows a link and a QR code for one more device. Choose how
   long it keeps access; it never outlasts your own. Choosing another term replaces the link, and the previous one
   stops working.
+- **Share with an AI agent.** In **Share**, choose **An AI agent** and copy the instructions into the agent's chat.
+  They point it to the agent guide at `/doc/agent.md` and carry the same one-time link. The agent joins as a device,
+  shows up in **Devices** under the label it picks, and can be disconnected at any time. It never changes the
+  terminal's size.
 - **See and disconnect devices.** **Devices** lists every device with access, who added it, roughly where it joined
   from, and until when. **Disconnect** removes a device at once, along with any link it shared that no one opened.
   **Leave** ends access on the device you are using.

@@ -37,7 +37,7 @@ export interface TerminalSessionOptions {
 
 export interface TerminalSession {
     /** Sends the viewer a snapshot of the screen, then streams every later change to it. */
-    readonly attachViewer: (channel: string, size: TerminalSize) => void;
+    readonly attachViewer: (channel: string, participation: Participation) => void;
     readonly detachViewer: (channel: string) => void;
     readonly detachAllViewers: () => void;
     readonly inputFromViewer: (channel: string, data: string) => void;
@@ -47,14 +47,22 @@ export interface TerminalSession {
 }
 
 /** A viewer waits for its snapshot while later output is held back for it, then follows the terminal live. */
+/**
+ * A participant's screen size competes for the terminal's size; an observer, such as an AI agent, reads and types at
+ * whatever size the participants chose.
+ */
+export type Participation =
+    | { readonly kind: "participant"; readonly size: TerminalSize }
+    | { readonly kind: "observer" };
+
 type ViewerState =
     | {
           readonly kind: "catching-up";
           readonly attachment: number;
           readonly pending: readonly string[];
-          readonly size: TerminalSize;
+          readonly participation: Participation;
       }
-    | { readonly kind: "live"; readonly size: TerminalSize };
+    | { readonly kind: "live"; readonly participation: Participation };
 
 /**
  * Runs one command in a pseudo-terminal and shares it. The local terminal, when present, mirrors the PTY directly.
@@ -177,11 +185,13 @@ export function startTerminalSession(options: TerminalSessionOptions): TerminalS
     };
 
     return {
-        attachViewer: (channel, viewerSize) => {
+        attachViewer: (channel, participation) => {
             attachments += 1;
             const attachment = attachments;
-            viewers.set(channel, { kind: "catching-up", attachment, pending: [], size: viewerSize });
-            activate(channel, viewerSize);
+            viewers.set(channel, { kind: "catching-up", attachment, pending: [], participation });
+            if (participation.kind === "participant") {
+                activate(channel, participation.size);
+            }
             // Earlier output is already queued in the headless terminal; the snapshot is taken after it is parsed,
             // and output that arrives meanwhile is held back for this viewer until the snapshot is sent.
             screen.write("", () => {
@@ -197,7 +207,7 @@ export function startTerminalSession(options: TerminalSessionOptions): TerminalS
                 ]) {
                     send(channel, { kind: "output", data: chunk });
                 }
-                viewers.set(channel, { kind: "live", size: state.size });
+                viewers.set(channel, { kind: "live", participation: state.participation });
             });
         },
         detachViewer: (channel) => {
@@ -215,17 +225,17 @@ export function startTerminalSession(options: TerminalSessionOptions): TerminalS
             if (viewer === undefined) {
                 return;
             }
-            if (active !== channel) {
-                activate(channel, viewer.size);
+            if (viewer.participation.kind === "participant" && active !== channel) {
+                activate(channel, viewer.participation.size);
             }
             child.write(data);
         },
         resizeFromViewer: (channel, viewerSize) => {
             const viewer = viewers.get(channel);
-            if (viewer === undefined) {
+            if (viewer === undefined || viewer.participation.kind === "observer") {
                 return;
             }
-            viewers.set(channel, { ...viewer, size: viewerSize });
+            viewers.set(channel, { ...viewer, participation: { kind: "participant", size: viewerSize } });
             if (active === channel) {
                 resize(viewerSize);
             }

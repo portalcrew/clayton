@@ -6,13 +6,14 @@
     "type": "module",
     "scripts": {
         "db:codegen": "node ../../scripts/generate-sql-modules.ts",
-        "pretypecheck": "pnpm db:codegen",
-        "pretest": "pnpm db:codegen",
+        "pretypecheck": "pnpm db:codegen && pnpm --dir ../.. agent:codegen",
+        "pretest": "pnpm db:codegen && pnpm --dir ../.. agent:codegen",
         "typecheck": "tsc --project tsconfig.json && tsc --project tests/tsconfig.json",
         "test": "vitest run --config vitest.config.ts"
     },
     "dependencies": {
         "@clayton/client": "workspace:*",
+        "@valibot/to-json-schema": "catalog:",
         "drizzle-orm": "catalog:",
         "hono": "catalog:",
         "valibot": "catalog:"

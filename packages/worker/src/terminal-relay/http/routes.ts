@@ -102,7 +102,7 @@ export function createRelayRoutes(services: RelayRouteServices) {
         return await relay.acceptViewer(channel, admitted.deviceId, admitted.accessExpiresAt);
     });
 
-    app.notFound(() => errorResponse(new RelayError("invalid_request")));
+    app.notFound(() => errorResponse(new RelayError("operation_not_found")));
     app.onError((error) => {
         if (error instanceof RelayError) {
             return errorResponse(error);

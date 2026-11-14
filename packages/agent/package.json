@@ -1,0 +1,26 @@
+{
+    "name": "@clayton/agent",
+    "version": "0.0.0",
+    "description": "The helper an AI agent runs to use a shared Clayton terminal. The Worker serves it inline in /doc/agent.md.",
+    "license": "Apache-2.0",
+    "private": true,
+    "type": "module",
+    "exports": {
+        ".": "./src/index.ts"
+    },
+    "scripts": {
+        "typecheck": "tsc --project tsconfig.json",
+        "test": "vitest run --config vitest.config.ts",
+        "pretest": "pnpm --dir ../.. agent:codegen"
+    },
+    "dependencies": {
+        "@clayton/client": "workspace:*",
+        "@xterm/headless": "catalog:",
+        "valibot": "catalog:"
+    },
+    "devDependencies": {
+        "@clayton/test-support": "workspace:*",
+        "@types/node": "catalog:",
+        "vitest": "catalog:"
+    }
+}

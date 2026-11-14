@@ -6,11 +6,10 @@ import {
     type HostToRelayFrame,
     type SealedFrame,
     type TerminalKey,
-    type TerminalSize,
     viewerMessageSchema,
 } from "@clayton/client";
 import * as v from "valibot";
-import type { TerminalSession } from "./terminal-session.ts";
+import type { Participation, TerminalSession } from "./terminal-session.ts";
 
 type Channel =
     | { readonly kind: "awaiting-hello"; readonly cipher: ChannelCipher }
@@ -18,7 +17,7 @@ type Channel =
           readonly kind: "challenged";
           readonly cipher: ChannelCipher;
           readonly challenge: string;
-          readonly size: TerminalSize;
+          readonly participation: Participation;
       }
     | { readonly kind: "attached"; readonly cipher: ChannelCipher };
 
@@ -89,7 +88,9 @@ export function createViewerChannels(
                     return;
                 }
                 const challenge = generateEncryptionSecret();
-                channels.set(channel, { kind: "challenged", cipher: state.cipher, challenge, size: message.size });
+                const participation: Participation =
+                    message.passive === true ? { kind: "observer" } : { kind: "participant", size: message.size };
+                channels.set(channel, { kind: "challenged", cipher: state.cipher, challenge, participation });
                 send(channel, { kind: "challenge", challenge });
                 return;
             }
@@ -99,7 +100,7 @@ export function createViewerChannels(
                     return;
                 }
                 channels.set(channel, { kind: "attached", cipher: state.cipher });
-                terminal.attachViewer(channel, state.size);
+                terminal.attachViewer(channel, state.participation);
                 return;
             }
             case "attached":

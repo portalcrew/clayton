@@ -30,6 +30,11 @@ export function HomePage() {
                 Terminal contents are end-to-end encrypted between your machine and your browser. The relay forwards
                 ciphertext only.
             </p>
+            <p className="text-xs text-zinc-600">
+                <a href="/THIRD-PARTY-NOTICES.md" className="underline hover:text-zinc-400">
+                    Third-party licenses
+                </a>
+            </p>
         </main>
     );
 }

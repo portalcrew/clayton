@@ -4,7 +4,13 @@ import * as v from "valibot";
 import { type CloudBindings, type RelayBindings, relayBindings } from "../contracts/bindings.ts";
 import { CLIENT_LOCATION_HEADER, encodeClientLocation, locateRequest } from "../contracts/client-location.ts";
 import { errorResponse, RelayError } from "../contracts/relay-error.ts";
-import { agentGuide, agentHelperSource, asyncApiDocument, openApiDocument } from "./instructions/agent-documents.ts";
+import {
+    agentGuide,
+    agentHelperNotices,
+    agentHelperSource,
+    asyncApiDocument,
+    openApiDocument,
+} from "./instructions/agent-documents.ts";
 
 type WorkerEnvironment = { readonly Bindings: CloudBindings; readonly Variables: { readonly relay: RelayBindings } };
 
@@ -40,6 +46,9 @@ export function createApplication() {
             "content-type": "text/javascript; charset=utf-8",
             "x-content-type-options": "nosniff",
         }),
+    );
+    app.get("/doc/agent/THIRD-PARTY-NOTICES.txt", (context) =>
+        context.body(agentHelperNotices, 200, { ...documentHeaders, "content-type": "text/plain; charset=utf-8" }),
     );
     app.get("/doc/api/openapi.json", (context) =>
         context.json(openApiDocument(), 200, { ...documentHeaders, "access-control-allow-origin": "*" }),

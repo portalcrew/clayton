@@ -17,3 +17,7 @@ __screenshots__/
 packages/**/generated/*-migrations.ts
 # Generated from packages/agent and packages/worker/content by scripts/generate-agent-documents.ts.
 packages/worker/src/worker/instructions/generated/
+# Copied or generated into the CLI package by its build.
+packages/cli/LICENSE
+packages/cli/NOTICE
+packages/cli/THIRD-PARTY-NOTICES.txt

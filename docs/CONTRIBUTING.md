@@ -23,7 +23,7 @@ open an issue describing the problem or the outcome they need; the maintainers d
 
 ## Local development
 
-Install Git, a C/C++ toolchain and Python (for the `node-pty` native addon if no prebuilt binary matches), and the Node
+Install Git and the Node
 version in [.nvmrc](../.nvmrc). Use Corepack to select the pnpm version pinned in [package.json](../package.json):
 
 ```sh
@@ -55,6 +55,17 @@ The repository's `wrangler.jsonc` describes only local development. A deployment
 CLAYTON_WORKER_CONFIG=/path/to/wrangler.production.jsonc pnpm build
 npx wrangler deploy
 ```
+
+### Third-party licenses
+
+Everything Clayton distributes carries the license texts of the third-party code inside it: the CLI package's
+`THIRD-PARTY-NOTICES.txt`, the agent helper's `/doc/agent/THIRD-PARTY-NOTICES.txt`, and Clayton Web's
+`/THIRD-PARTY-NOTICES.md`. Builds collect them and fail when a bundled package ships no license text. If a package's
+npm tarball omits a license its repository carries, save that upstream license in `scripts/licenses/` and map the exact
+package version to it in `scripts/third-party-notices.ts`; an update to that package then needs the same check again.
+
+The CLI's only runtime dependency is the native PTY, `@lydell/node-pty`, pinned to an exact version: it ships prebuilt
+binaries for each platform and runs no install script. Everything else is bundled.
 
 ### Agent documents
 

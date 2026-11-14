@@ -15,7 +15,7 @@ import {
 import { type JsonSchema, toJsonSchema } from "@valibot/to-json-schema";
 import type * as v from "valibot";
 
-export { agentGuide, agentHelperSource } from "./generated/agent-documents.ts";
+export { agentGuide, agentHelperNotices, agentHelperSource } from "./generated/agent-documents.ts";
 
 function jsonSchema(schema: v.GenericSchema): JsonSchema {
     // Checks such as credential prefixes have no JSON Schema form; the description says what the relay enforces.

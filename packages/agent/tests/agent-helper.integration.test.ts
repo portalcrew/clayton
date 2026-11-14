@@ -6,6 +6,7 @@ import { createClaytonApi } from "@clayton/client";
 import {
     computerIdFromLink,
     type LocalRelay,
+    redrawingTuiCommand,
     type StateDirectory,
     startLocalRelay,
     startSharedTerminal,
@@ -180,6 +181,105 @@ test("Given an agent that already left, When it leaves again, Then leaving succe
         await helper.leaveTerminal({ access });
 
         await expect(helper.leaveTerminal({ access })).resolves.toBeUndefined();
+    } finally {
+        await shared.stop();
+    }
+});
+
+test("Given a program that never stops redrawing, When an agent reads the screen, Then it gets the current frame at once", async () => {
+    const shared = await startSharedTerminal(relay.origin, redrawingTuiCommand);
+    try {
+        const access = await helper.joinTerminal({ link: shared.link.href });
+
+        const result = await helper.interact({ access });
+
+        expect(result.waited).toBe("not-waited");
+        expect(result.screen.lines[0]).toMatch(/^Redrawing TUI . frame \d+$/u);
+    } finally {
+        await shared.stop();
+    }
+});
+
+test("Given a program that never stops redrawing, When an agent presses a key and waits for its effect, Then the text appears", async () => {
+    const shared = await startSharedTerminal(relay.origin, redrawingTuiCommand);
+    try {
+        const access = await helper.joinTerminal({ link: shared.link.href });
+
+        const result = await helper.interact({ access, text: "a", waitFor: { text: "Last key: a" } });
+
+        expect(result.waited).toBe("text-appeared");
+        expect(result.screen.lines).toContain("Last key: a");
+    } finally {
+        await shared.stop();
+    }
+});
+
+test("Given a program that never stops redrawing, When an agent presses a key without saying what to wait for, Then it is told the output keeps changing instead of waiting out the timeout", async () => {
+    const shared = await startSharedTerminal(relay.origin, redrawingTuiCommand);
+    try {
+        const access = await helper.joinTerminal({ link: shared.link.href });
+
+        const result = await helper.interact({ access, keys: ["down"] });
+
+        expect(result.waited).toBe("output-continuing");
+        expect(result.screen.lines).toContain("Last key: \\u001b[B");
+    } finally {
+        await shared.stop();
+    }
+});
+
+test("Given a program that never stops redrawing, When an agent quits it and waits for the exit, Then the call returns with the exit code", async () => {
+    const shared = await startSharedTerminal(relay.origin, redrawingTuiCommand);
+    try {
+        const access = await helper.joinTerminal({ link: shared.link.href });
+
+        const result = await helper.interact({ access, text: "q", waitFor: { exit: true } });
+
+        expect(result.waited).toBe("program-exited");
+        expect(result.exitCode).toBe(0);
+    } finally {
+        await shared.stop();
+    }
+});
+
+test("Given a marker still on screen from an earlier command, When the agent waits for the same marker from a new command, Then it waits for the new one", async () => {
+    const shared = await startSharedTerminal(relay.origin, testShell.command);
+    try {
+        const access = await helper.joinTerminal({ link: shared.link.href });
+        await helper.interact({
+            access,
+            text: testShell.printSum("again", 1, 1),
+            keys: ["enter"],
+            waitFor: { text: "again-2" },
+        });
+
+        const result = await helper.interact({
+            access,
+            // The shell echoes the command line at once and prints its results a second later.
+            text: `${testShell.pause}; ${testShell.printSum("between", 1, 2)}; ${testShell.printSum("again", 1, 1)}`,
+            keys: ["enter"],
+            waitFor: { text: "again-2" },
+        });
+
+        const screen = result.screen.lines.join("\n");
+        expect(result.waited).toBe("text-appeared");
+        expect(screen.indexOf("between-3")).toBeGreaterThan(screen.indexOf("again-2"));
+        expect(screen.lastIndexOf("again-2")).toBeGreaterThan(screen.indexOf("between-3"));
+    } finally {
+        await shared.stop();
+    }
+});
+
+test("Given a program that never stops redrawing, When an agent presses a key without waiting, Then the call returns at once and a later read shows the effect", async () => {
+    const shared = await startSharedTerminal(relay.origin, redrawingTuiCommand);
+    try {
+        const access = await helper.joinTerminal({ link: shared.link.href });
+
+        const pressed = await helper.interact({ access, text: "b", waitFor: "nothing" });
+        const after = await helper.interact({ access, waitFor: { text: "Last key: b" } });
+
+        expect(pressed.waited).toBe("not-waited");
+        expect(after.waited).toBe("text-appeared");
     } finally {
         await shared.stop();
     }

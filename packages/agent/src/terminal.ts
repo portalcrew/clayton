@@ -12,6 +12,13 @@ import type { TerminalAccess } from "./access.ts";
 // The package is CommonJS without statically detectable named exports; the default import is the module.
 const { Terminal } = xtermHeadless;
 
+/**
+ * Programs that redraw clear the screen and then draw it again, so a read can land between the two. The screen an
+ * agent gets is taken once output has paused this long, waiting at most `FRAME_WAIT_MILLISECONDS` for such a pause.
+ */
+const FRAME_GAP_MILLISECONDS = 25;
+const FRAME_WAIT_MILLISECONDS = 250;
+
 /** Only hosts that predate observers use this; current hosts keep the size the people chose. */
 const FALLBACK_SIZE: TerminalSize = { cols: 120, rows: 40 };
 
@@ -26,12 +33,16 @@ export interface TerminalScreen {
 
 /** A terminal this helper has open: its rendered screen, and the program's output as it arrives. */
 export interface OpenTerminal {
+    /** The screen as rendered so far, for checks while waiting. */
     readonly read: () => Promise<TerminalScreen>;
+    /** The screen between two redraws, for what the agent sees: see `FRAME_GAP_MILLISECONDS`. */
+    readonly readFrame: () => Promise<TerminalScreen>;
     readonly sendInput: (input: string) => void;
     readonly exitCode: () => number | null;
     /** Calls `listener` after each output is rendered, and when the program exits; returns how to stop. */
     readonly onChange: (listener: () => void) => () => void;
-    readonly close: () => void;
+    /** Sends whatever input is still being encrypted, then closes the channel. */
+    readonly close: () => Promise<void>;
 }
 
 /**
@@ -63,10 +74,11 @@ export async function openTerminal(
             screen.write(data, resolve);
         });
     let title = "";
+    let lastOutputAt = 0;
     let exitCode: number | null = null;
     let hostOffline = false;
     let connection: ViewerConnection | null = null;
-    const close = () => {
+    const release = () => {
         connection?.close();
         lifetime.abort();
         screen.dispose();
@@ -95,6 +107,7 @@ export async function openTerminal(
                             void written(snapshot.data).then(() => resolve());
                         },
                         onOutput: (data) => {
+                            lastOutputAt = Date.now();
                             void written(data).then(announce);
                         },
                         onResized: (size) => screen.resize(size.cols, size.rows),
@@ -129,11 +142,20 @@ export async function openTerminal(
                 : new ClaytonError("operation_timed_out", "Timed out waiting for the terminal."),
         );
     } catch (error) {
-        close();
+        release();
         throw error;
     }
     return {
         read: async () => {
+            await written("");
+            return readScreen(screen, title);
+        },
+        readFrame: async () => {
+            const deadline = Date.now() + FRAME_WAIT_MILLISECONDS;
+            for (let quiet = Date.now() - lastOutputAt; quiet < FRAME_GAP_MILLISECONDS && Date.now() < deadline; ) {
+                await new Promise((resolve) => setTimeout(resolve, FRAME_GAP_MILLISECONDS - quiet));
+                quiet = Date.now() - lastOutputAt;
+            }
             await written("");
             return readScreen(screen, title);
         },
@@ -143,7 +165,13 @@ export async function openTerminal(
             listeners.add(listener);
             return () => listeners.delete(listener);
         },
-        close,
+        close: async () => {
+            try {
+                await connection?.drain();
+            } finally {
+                release();
+            }
+        },
     };
 }
 

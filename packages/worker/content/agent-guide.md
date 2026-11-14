@@ -75,24 +75,48 @@ const done = await interact({
 
 // Answer a full-screen program such as Claude Code: move, confirm, or interrupt.
 await interact({ access, keys: ["down", "enter"] });
-await interact({ access, keys: ["escape"] });
+await interact({ access, keys: ["escape"], waitFor: "nothing" });
 ```
 
 `interact` returns `{ screen, waited, exitCode }`:
 
 - `screen` is `{ title, cols, rows, cursor: { row, col }, lines }`: one string per visible row, without trailing
-  spaces.
-- `waited` is `text-appeared`, `output-settled`, `timed-out`, or `not-waited`. A timeout is not an error; read the
-  screen and decide.
+  spaces, taken between two redraws so a program that keeps redrawing shows a whole frame.
+- `waited` is `text-appeared`, `program-exited`, `output-settled` (quiet for the settle time),
+  `output-continuing` (still changing after five seconds), `timed-out`, or `not-waited`. None of them is an error;
+  read the screen and decide.
 - `exitCode` is the shared program's exit code once it has exited, otherwise `null`.
 
 Options: `text` is typed as is; `keys` are pressed after it, from `enter`, `tab`, `shift-tab`, `escape`, `backspace`,
 `up`, `down`, `left`, `right`, `ctrl-c`, `ctrl-d`, `ctrl-z`. Without `waitFor`, a call that types waits until output is
 quiet for one second (`waitFor.settleMilliseconds` changes that), and a call that only reads does not wait.
-`waitFor.text` is looked for in the rendered screen, rows joined by newlines, each time output arrives after your
-input; that output includes the terminal echoing what you typed, so wait for text the typed line does not contain, and
-keep it short so it does not wrap. Quiet output only means the program paused: to know a command finished, and how,
-use a marker. `timeoutMilliseconds` bounds both waiting for the
+`waitFor: "nothing"` returns as soon as the input is sent. `waitFor: { exit: true }` waits until the shared program
+exits, for example after quitting it, and reports `program-exited` with its `exitCode`; the program exiting ends any
+other wait too.
+How `waitFor.text` works: the helper looks for the text in the rendered screen, rows joined by newlines, each time
+output arrives. After input it waits for your input's effect, so the text must appear more often than it did before
+the call; a marker an earlier command left on screen does not count. Without input it waits for a state, so text
+already on screen ends the wait at once. The terminal echoes what you type, so wait for text the typed line does not
+contain, and keep it short so it does not wrap. With both `text` and `settleMilliseconds`, whichever happens first
+ends the wait. Quiet output only means the program paused: to know a command finished, and how, use a marker. The
+shell's next prompt may be drawn a moment after the marker; read again if you need to see it. After quitting a
+program with a key such as `q` or `ctrl-c`, the exit status reflects how it handles that key, not whether its work
+succeeded.
+
+Programs that keep redrawing, such as `top`, `watch`, progress bars, or a coding agent's working indicator, never go
+quiet. Waiting for quiet then stops after five seconds with `output-continuing` and the current screen, so you are not
+held for the whole timeout. To drive such a program:
+
+- After starting one, wait for text its first frame shows (for example `Tasks:` for `top`); a program takes a moment
+  to draw.
+- Read the screen whenever you need it; a call without input returns at once.
+- Press keys with `waitFor: "nothing"` to return as soon as they are sent, then read the screen, or wait for the text
+  their effect shows when there is one. Some changes show no new text (sorting `top` only reorders rows); check the
+  screen itself for those.
+- Programs that do not use the alternate screen, such as `top`, leave their last frame above the shell prompt when
+  they exit. Use a done marker, as above, to know you are back at the prompt.
+
+`timeoutMilliseconds` bounds both waiting for the
 terminal and waiting for output: 30 seconds by default, at most 120. You never change the terminal's size: you see it
 at the size the people using it chose.
 

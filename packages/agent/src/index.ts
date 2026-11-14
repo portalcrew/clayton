@@ -3,12 +3,12 @@ import { parseAccess, type TerminalAccess } from "./access.ts";
 import { type Key, keySequences } from "./keys.ts";
 import { parseLink } from "./link.ts";
 import { openTerminal, type TerminalScreen } from "./terminal.ts";
-import { type WaitOutcome, waitForOutput } from "./wait.ts";
+import { planWait, type WaitFor, type WaitOutcome, waitForOutput } from "./wait.ts";
 
 export { loadAccess, saveAccess, type TerminalAccess } from "./access.ts";
 export type { Key } from "./keys.ts";
 export type { TerminalScreen } from "./terminal.ts";
-export type { WaitOutcome } from "./wait.ts";
+export type { WaitFor, WaitOutcome } from "./wait.ts";
 
 export interface InteractResult {
     readonly screen: TerminalScreen;
@@ -18,7 +18,6 @@ export interface InteractResult {
 }
 
 const DEFAULT_TIMEOUT_MILLISECONDS = 30_000;
-const DEFAULT_SETTLE_MILLISECONDS = 1_000;
 const MAX_TIMEOUT_MILLISECONDS = 120_000;
 
 /**
@@ -52,14 +51,14 @@ export async function joinTerminal(options: {
 
 /**
  * Opens the terminal, optionally types `text` and presses `keys`, waits, and returns the screen. With input it waits
- * by default until output settles for a second; `waitFor.text` waits until that text is on screen after the input.
+ * by default until output settles for a second; `waitFor` can wait for text, for the program to exit, or for nothing.
  * It never changes the terminal's size: it reads at the size the people using the terminal chose.
  */
 export async function interact(options: {
     readonly access: TerminalAccess;
     readonly text?: string;
     readonly keys?: readonly Key[];
-    readonly waitFor?: { readonly text?: string; readonly settleMilliseconds?: number };
+    readonly waitFor?: WaitFor;
     /** How long to wait for the terminal and for output: 30 seconds by default, at most 120. */
     readonly timeoutMilliseconds?: number;
     readonly signal?: AbortSignal;
@@ -67,23 +66,17 @@ export async function interact(options: {
     const access = parseAccess(options.access);
     const timeout = Math.min(options.timeoutMilliseconds ?? DEFAULT_TIMEOUT_MILLISECONDS, MAX_TIMEOUT_MILLISECONDS);
     const input = (options.text ?? "") + keySequences(options.keys ?? []);
-    const waitText = options.waitFor?.text;
-    const settle =
-        options.waitFor?.settleMilliseconds ??
-        (input.length > 0 && waitText === undefined ? DEFAULT_SETTLE_MILLISECONDS : null);
+    const plan = planWait(options.waitFor, input.length > 0, timeout);
 
     const terminal = await openTerminal(access, timeout, options.signal);
     try {
         if (input.length > 0) {
             terminal.sendInput(input);
         }
-        const waited =
-            waitText === undefined && settle === null
-                ? "not-waited"
-                : await waitForOutput(terminal, { text: waitText, settle, timeout });
-        return { screen: await terminal.read(), waited, exitCode: terminal.exitCode() };
+        const waited = plan === null ? "not-waited" : await waitForOutput(terminal, plan);
+        return { screen: await terminal.readFrame(), waited, exitCode: terminal.exitCode() };
     } finally {
-        terminal.close();
+        await terminal.close();
     }
 }
 

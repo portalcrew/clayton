@@ -7,6 +7,8 @@ import {
     importTerminalKey,
     parseSharingGrant,
     secretSchema,
+    TERMINAL_KEYS,
+    type TerminalKeyName,
     type TerminalSize,
     type ViewerConnection,
 } from "@clayton/client";
@@ -41,21 +43,7 @@ export interface TerminalScreen {
 }
 
 /** Keys an agent can press besides typing text. */
-export const KEYS = {
-    enter: "\r",
-    tab: "\t",
-    "shift-tab": "\u001b[Z",
-    escape: "\u001b",
-    backspace: "\u007f",
-    up: "\u001b[A",
-    down: "\u001b[B",
-    right: "\u001b[C",
-    left: "\u001b[D",
-    "ctrl-c": "\u0003",
-    "ctrl-d": "\u0004",
-    "ctrl-z": "\u001a",
-} as const;
-export type Key = keyof typeof KEYS;
+export type Key = TerminalKeyName;
 
 /** Why `interact` returned: what it waited for happened, it timed out, or it did not wait. */
 export type WaitOutcome = "text-appeared" | "output-settled" | "timed-out" | "not-waited";
@@ -117,153 +105,210 @@ export async function interact(options: {
 }): Promise<InteractResult> {
     const access = parseAccess(options.access);
     const timeout = Math.min(options.timeoutMilliseconds ?? DEFAULT_TIMEOUT_MILLISECONDS, MAX_TIMEOUT_MILLISECONDS);
-    const lifetime = new AbortController();
-    const signal = AbortSignal.any([
-        lifetime.signal,
-        AbortSignal.timeout(timeout + 15_000),
-        ...optional(options.signal),
-    ]);
-    const keys = options.keys ?? [];
-    for (const key of keys) {
-        if (!Object.hasOwn(KEYS, key)) {
-            throw new ClaytonError("invalid_key", `Unknown key "${key}". Use one of: ${Object.keys(KEYS).join(", ")}`);
-        }
-    }
-    const input = (options.text ?? "") + keys.map((key) => KEYS[key]).join("");
+    const input = (options.text ?? "") + keySequences(options.keys ?? []);
     const waitText = options.waitFor?.text;
     const settle =
         options.waitFor?.settleMilliseconds ??
         (input.length > 0 && waitText === undefined ? DEFAULT_SETTLE_MILLISECONDS : null);
 
+    const terminal = await openTerminal(access, timeout, options.signal);
+    try {
+        if (input.length > 0) {
+            terminal.sendInput(input);
+        }
+        const waited =
+            waitText === undefined && settle === null
+                ? "not-waited"
+                : await waitForOutput(terminal, { text: waitText, settle, timeout });
+        return { screen: await terminal.read(), waited, exitCode: terminal.exitCode() };
+    } finally {
+        terminal.close();
+    }
+}
+
+function keySequences(keys: readonly Key[]): string {
+    return keys
+        .map((key) => {
+            if (!Object.hasOwn(TERMINAL_KEYS, key)) {
+                throw new ClaytonError(
+                    "invalid_key",
+                    `Unknown key "${key}". Use one of: ${Object.keys(TERMINAL_KEYS).join(", ")}`,
+                );
+            }
+            return TERMINAL_KEYS[key];
+        })
+        .join("");
+}
+
+/** A terminal this helper has open: its rendered screen, and the program's output as it arrives. */
+interface OpenTerminal {
+    readonly read: () => Promise<TerminalScreen>;
+    readonly sendInput: (input: string) => void;
+    readonly exitCode: () => number | null;
+    /** Calls `listener` after each output is rendered, and when the program exits; returns how to stop. */
+    readonly onChange: (listener: () => void) => () => void;
+    readonly close: () => void;
+}
+
+/**
+ * Opens an encrypted channel as an observer and renders the screen from the host's snapshot and later output. The
+ * person may have just run `clayton share`, whose connection can follow the link by a moment, so an offline host is
+ * awaited until the timeout.
+ */
+async function openTerminal(
+    access: TerminalAccess,
+    timeout: number,
+    outer: AbortSignal | undefined,
+): Promise<OpenTerminal> {
+    const lifetime = new AbortController();
+    const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(timeout + 15_000), ...optional(outer)]);
     const screen = new Terminal({
         cols: FALLBACK_SIZE.cols,
         rows: FALLBACK_SIZE.rows,
         scrollback: 0,
         allowProposedApi: true,
     });
-    let title = "";
-    let exitCode: number | null = null;
-    // Assigned from a callback, so held in an object the compiler does not narrow.
-    const opened: { connection: ViewerConnection | null } = { connection: null };
-    const changes = new Set<() => void>();
+    const listeners = new Set<() => void>();
+    const announce = () => {
+        for (const listener of listeners) {
+            listener();
+        }
+    };
     const written = (data: string) =>
         new Promise<void>((resolve) => {
             screen.write(data, resolve);
         });
-    const announce = () => {
-        for (const change of changes) {
-            change();
-        }
+    let title = "";
+    let exitCode: number | null = null;
+    let hostOffline = false;
+    let connection: ViewerConnection | null = null;
+    const close = () => {
+        connection?.close();
+        lifetime.abort();
+        screen.dispose();
     };
 
-    // The person may have just run `clayton share`; its connection can follow the link by a moment. Wait for it.
-    let hostOffline = false;
-    try {
-        const ready = new Promise<void>((resolve, reject) => {
-            const fail = (error: ClaytonError) => reject(error);
-            void importTerminalKey(access.encryptionSecret, access.computerId)
-                .then((key) =>
-                    connectViewer({
-                        api: createClaytonApi(access.origin, fetch),
-                        origin: access.origin,
-                        computerId: access.computerId,
-                        deviceCredential: access.deviceCredential,
-                        key,
-                        size: FALLBACK_SIZE,
-                        passive: true,
-                        signal,
-                        events: {
-                            onHostOffline: () => {
-                                hostOffline = true;
-                            },
-                            onSnapshot: (snapshot) => {
-                                title = snapshot.title;
-                                screen.reset();
-                                screen.resize(snapshot.size.cols, snapshot.size.rows);
-                                void written(snapshot.data).then(() => resolve());
-                            },
-                            onOutput: (data) => {
-                                void written(data).then(announce);
-                            },
-                            onResized: (size) => screen.resize(size.cols, size.rows),
-                            onExited: (code) => {
-                                exitCode = code;
-                                announce();
-                            },
-                            onClosed: (closure) => {
-                                if (closure.kind === "access-ended") {
-                                    fail(new ClaytonError("access_ended", "This agent no longer has access."));
-                                } else if (closure.kind !== "closed") {
-                                    fail(
-                                        new ClaytonError(
-                                            "connection_lost",
-                                            `The terminal connection ended (${closure.kind}).`,
-                                        ),
-                                    );
-                                }
-                                announce();
-                            },
+    const ready = new Promise<void>((resolve, reject) => {
+        void importTerminalKey(access.encryptionSecret, access.computerId)
+            .then((key) =>
+                connectViewer({
+                    api: createClaytonApi(access.origin, fetch),
+                    origin: access.origin,
+                    computerId: access.computerId,
+                    deviceCredential: access.deviceCredential,
+                    key,
+                    size: FALLBACK_SIZE,
+                    passive: true,
+                    signal,
+                    events: {
+                        onHostOffline: () => {
+                            hostOffline = true;
                         },
-                    }),
-                )
-                .then((connection) => {
-                    opened.connection = connection;
-                }, reject);
-        });
+                        onSnapshot: (snapshot) => {
+                            title = snapshot.title;
+                            screen.reset();
+                            screen.resize(snapshot.size.cols, snapshot.size.rows);
+                            void written(snapshot.data).then(() => resolve());
+                        },
+                        onOutput: (data) => {
+                            void written(data).then(announce);
+                        },
+                        onResized: (size) => screen.resize(size.cols, size.rows),
+                        onExited: (code) => {
+                            exitCode = code;
+                            announce();
+                        },
+                        onClosed: (closure) => {
+                            if (closure.kind === "access-ended") {
+                                reject(new ClaytonError("access_ended", "This agent no longer has access."));
+                            } else if (closure.kind !== "closed") {
+                                reject(
+                                    new ClaytonError(
+                                        "connection_lost",
+                                        `The terminal connection ended (${closure.kind}).`,
+                                    ),
+                                );
+                            }
+                            announce();
+                        },
+                    },
+                }),
+            )
+            .then((opened) => {
+                connection = opened;
+            }, reject);
+    });
+    try {
         await withTimeout(ready, timeout, () =>
             hostOffline
                 ? new ClaytonError("host_offline", "The terminal is not shared right now.")
                 : new ClaytonError("operation_timed_out", "Timed out waiting for the terminal."),
         );
-
-        if (input.length > 0) {
-            opened.connection?.sendInput(input);
-        }
-        let waited: WaitOutcome = "not-waited";
-        if (waitText !== undefined || settle !== null) {
-            waited = await new Promise<WaitOutcome>((resolve) => {
-                let settleTimer: ReturnType<typeof setTimeout> | null = null;
-                const finish = (outcome: WaitOutcome) => {
-                    changes.delete(check);
-                    clearTimeout(deadline);
-                    if (settleTimer !== null) {
-                        clearTimeout(settleTimer);
-                    }
-                    resolve(outcome);
-                };
-                const restartSettle = () => {
-                    if (settle === null) {
-                        return;
-                    }
-                    if (settleTimer !== null) {
-                        clearTimeout(settleTimer);
-                    }
-                    settleTimer = setTimeout(() => finish("output-settled"), settle);
-                };
-                // Only output after the input counts, so text already on screen does not end the wait early.
-                const check = () => {
-                    if (waitText !== undefined && readScreen(screen, title).lines.join("\n").includes(waitText)) {
-                        finish("text-appeared");
-                        return;
-                    }
-                    if (exitCode !== null) {
-                        finish("output-settled");
-                        return;
-                    }
-                    restartSettle();
-                };
-                const deadline = setTimeout(() => finish("timed-out"), timeout);
-                changes.add(check);
-                restartSettle();
-            });
-        }
-        await written("");
-        return { screen: readScreen(screen, title), waited, exitCode };
-    } finally {
-        opened.connection?.close();
-        lifetime.abort();
-        screen.dispose();
+    } catch (error) {
+        close();
+        throw error;
     }
+    return {
+        read: async () => {
+            await written("");
+            return readScreen(screen, title);
+        },
+        sendInput: (input) => connection?.sendInput(input),
+        exitCode: () => exitCode,
+        onChange: (listener) => {
+            listeners.add(listener);
+            return () => listeners.delete(listener);
+        },
+        close,
+    };
+}
+
+/**
+ * Resolves when `text` is on screen, when output has been quiet for `settle` milliseconds or the program exited, or
+ * when the timeout passes. Only output after the call counts, so text already on screen does not end it early.
+ */
+function waitForOutput(
+    terminal: OpenTerminal,
+    wait: { readonly text: string | undefined; readonly settle: number | null; readonly timeout: number },
+): Promise<WaitOutcome> {
+    return new Promise((resolve) => {
+        let settleTimer: ReturnType<typeof setTimeout> | null = null;
+        const restartSettle = () => {
+            if (wait.settle === null) {
+                return;
+            }
+            if (settleTimer !== null) {
+                clearTimeout(settleTimer);
+            }
+            settleTimer = setTimeout(() => finish("output-settled"), wait.settle);
+        };
+        const stop = terminal.onChange(() => {
+            void terminal.read().then((screen) => {
+                if (wait.text !== undefined && screen.lines.join("\n").includes(wait.text)) {
+                    finish("text-appeared");
+                } else if (terminal.exitCode() !== null) {
+                    finish("output-settled");
+                } else {
+                    restartSettle();
+                }
+            });
+        });
+        const deadline = setTimeout(() => finish("timed-out"), wait.timeout);
+        let finished = false;
+        function finish(outcome: WaitOutcome) {
+            if (finished) {
+                return;
+            }
+            finished = true;
+            stop();
+            clearTimeout(deadline);
+            if (settleTimer !== null) {
+                clearTimeout(settleTimer);
+            }
+            resolve(outcome);
+        }
+        restartSettle();
+    });
 }
 
 /** Ends this agent's access. The people using the terminal see it leave the device list. */

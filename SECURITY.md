@@ -37,6 +37,11 @@ vulnerability from intended behavior.
   through one, can read the shared terminal and type into it for the access term chosen when sharing (1 hour to 30 days;
   a day by default). If the shared program is a shell or a coding agent, that means running commands as the account
   that ran `clayton share`.
+- **A device with access can share it.** From the browser, a device can create a sharing link for another person.
+  The new device's access never outlasts the sharer's, and a link a device shared stops working once that device's
+  access ends. Any device with access can see every device that has access and disconnect any of them, including
+  itself; disconnecting closes that device's terminal connections at once. Only `clayton revoke-all-access` on the
+  computer ends all access.
 - **A sharing link works once.** It admits one device, once, within 10 minutes. The link's fragment carries the
   one-time ticket and the encryption secret; browsers do not send fragments to servers. After opening a link, Clayton
   Web removes the fragment from the address bar.
@@ -55,11 +60,12 @@ vulnerability from intended behavior.
     deployment could serve code that reads the secret from the browser.
   - **Exposure of the secret.** One secret per computer is shared by every authorized device. Someone who obtains it
     and can observe relay traffic can read terminal contents.
-  - **Ending one device's access.** Access expiry stops the relay from serving a device but does not change the
-    secret. `clayton revoke-all-access` replaces the computer's credential and encryption secret, ends every device and
+  - **Ending one device's access.** Access expiry or disconnecting a device stops the relay from serving it but does
+    not change the secret. `clayton revoke-all-access` replaces the computer's credential and encryption secret, ends every device and
     unused sharing link, and disconnects every viewer at once.
   - **Metadata.** The relay sees which computer and channel traffic belongs to, frame sizes and timing, and when devices
-    join.
+    join. For the device list it keeps the label each browser gives itself (such as "Mac · Chrome"; any browser can
+    claim any label) and the city and country Cloudflare locates it in when it joins. It never stores IP addresses.
 
 A path that gives someone access to a terminal they were never given, or keeps access after it was revoked or expired,
 is in scope. Using access that was given, including running commands in the shared terminal, is not.

@@ -1,4 +1,4 @@
-import { and, eq, gt, isNull, lte } from "drizzle-orm";
+import { and, asc, eq, gt, isNull, lte } from "drizzle-orm";
 import type { RelayDatabase } from "../infra/database.ts";
 import { computer, connectionTicket, device, sharingLink } from "../schema/terminal-relay-do/index.ts";
 
@@ -12,6 +12,11 @@ export interface AccessStorage {
     readonly insertDevice: (row: typeof device.$inferInsert) => void;
     readonly readDeviceByCredential: (credentialHash: string) => typeof device.$inferSelect | undefined;
     readonly readDevice: (deviceId: string) => typeof device.$inferSelect | undefined;
+    /** Devices whose access has not ended or expired, oldest first. */
+    readonly readActiveDevices: (now: number) => readonly (typeof device.$inferSelect)[];
+    readonly endDevice: (deviceId: string, now: number) => void;
+    /** Cancels a link if it is still unused and was shared by the given sharer (null for the Computer). */
+    readonly cancelUnusedLink: (linkId: string, sharedByDeviceId: string | null, now: number) => void;
     readonly insertConnectionTicket: (row: typeof connectionTicket.$inferInsert) => void;
     /** Removes a connection ticket and returns it, so each ticket admits at most one socket. */
     readonly takeConnectionTicket: (ticketHash: string) => typeof connectionTicket.$inferSelect | undefined;
@@ -50,6 +55,34 @@ export function createAccessStorage(db: RelayDatabase, storage: DurableObjectSto
         readDeviceByCredential: (credentialHash) =>
             db.select().from(device).where(eq(device.credentialHash, credentialHash)).get(),
         readDevice: (deviceId) => db.select().from(device).where(eq(device.id, deviceId)).get(),
+        readActiveDevices: (now) =>
+            db
+                .select()
+                .from(device)
+                .where(and(isNull(device.endedAt), gt(device.accessExpiresAt, now)))
+                .orderBy(asc(device.joinedAt), asc(device.id))
+                .all(),
+        endDevice: (deviceId, now) => {
+            db.update(device)
+                .set({ endedAt: now })
+                .where(and(eq(device.id, deviceId), isNull(device.endedAt)))
+                .run();
+        },
+        cancelUnusedLink: (linkId, sharedByDeviceId, now) => {
+            db.update(sharingLink)
+                .set({ cancelledAt: now })
+                .where(
+                    and(
+                        eq(sharingLink.id, linkId),
+                        sharedByDeviceId === null
+                            ? isNull(sharingLink.sharedByDeviceId)
+                            : eq(sharingLink.sharedByDeviceId, sharedByDeviceId),
+                        isNull(sharingLink.redeemedAt),
+                        isNull(sharingLink.cancelledAt),
+                    ),
+                )
+                .run();
+        },
         insertConnectionTicket: (row) => {
             db.insert(connectionTicket).values(row).run();
         },

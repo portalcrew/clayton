@@ -1,22 +1,47 @@
+import { MonitorSmartphone, Share2 } from "lucide-react";
+import type { ReactNode } from "react";
 import { useStore } from "zustand";
 import { KeyBar } from "../../components/terminal/key-bar.tsx";
 import { TerminalSurface, type TerminalSurfaceProps } from "../../components/terminal/terminal-surface.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import { Notice } from "../../components/ui/notice.tsx";
-import type { TerminalPhase, TerminalStore } from "../../view-models/terminal/terminal-store.ts";
+import { formatMoment } from "../../components/utils/time.ts";
+import type {
+    DeviceAccessView,
+    TerminalPanel,
+    TerminalPhase,
+    TerminalStore,
+} from "../../view-models/terminal/terminal-store.ts";
+import { DevicesDialog } from "./devices-dialog.tsx";
+import { SharingDialog } from "./sharing-dialog.tsx";
 
 export function TerminalPage({ store }: { readonly store: TerminalStore }) {
     const phase = useStore(store, (state) => state.phase);
-    // Actions are stable for the store's lifetime; only the phase drives rendering.
-    const { input, retry, bindSink, viewportSize } = store.getState();
+    const access = useStore(store, (state) => state.access);
+    const panel = useStore(store, (state) => state.panel);
+    // Actions are stable for the store's lifetime; only state drives rendering.
+    const { input, retry, bindSink, viewportSize, openSharing, openDevices, closePanel } = store.getState();
     return (
         <div className="flex h-dvh flex-col bg-[#0b0d10] text-zinc-200">
             <header className="flex items-center justify-between gap-3 border-b border-white/10 px-3 py-2 text-sm">
-                <span className="truncate font-medium">
+                <span className="min-w-0 truncate font-medium">
                     {phase.kind === "live" && phase.title !== "" ? phase.title : "Clayton"}
                 </span>
-                <StatusBadge phase={phase} />
+                <div className="flex shrink-0 items-center gap-1">
+                    <StatusBadge phase={phase} />
+                    {access.kind === "held" ? (
+                        <>
+                            <HeaderButton label="Share" onClick={openSharing}>
+                                <Share2 aria-hidden="true" className="size-4" />
+                            </HeaderButton>
+                            <HeaderButton label="Devices" onClick={openDevices}>
+                                <MonitorSmartphone aria-hidden="true" className="size-4" />
+                            </HeaderButton>
+                        </>
+                    ) : null}
+                </div>
             </header>
+            <AccessReminder access={access} />
             <main className="min-h-0 flex-1">
                 <PhaseContent
                     phase={phase}
@@ -27,8 +52,54 @@ export function TerminalPage({ store }: { readonly store: TerminalStore }) {
             {phase.kind === "live" && phase.exitCode === null ? (
                 <KeyBar onKey={input} className="border-t border-white/10" />
             ) : null}
+            <PanelDialog panel={panel} onClose={closePanel} />
         </div>
     );
+}
+
+function HeaderButton({
+    label,
+    onClick,
+    children,
+}: {
+    readonly label: string;
+    readonly onClick: () => void;
+    readonly children: ReactNode;
+}) {
+    return (
+        <button
+            type="button"
+            onClick={onClick}
+            className="ml-1 inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-zinc-300 hover:bg-white/10 hover:text-zinc-50"
+        >
+            {children}
+            <span className="max-sm:sr-only">{label}</span>
+        </button>
+    );
+}
+
+function AccessReminder({ access }: { readonly access: DeviceAccessView }) {
+    if (access.kind !== "held" || !access.ending) {
+        return null;
+    }
+    return (
+        <p role="status" className="border-b border-amber-400/20 bg-amber-400/10 px-3 py-2 text-sm text-amber-200">
+            Access on this device ends {formatMoment(access.until)}. To keep using this terminal, ask for a new link.
+        </p>
+    );
+}
+
+function PanelDialog({ panel, onClose }: { readonly panel: TerminalPanel; readonly onClose: () => void }) {
+    switch (panel.kind) {
+        case "none":
+            return null;
+        case "sharing":
+            return <SharingDialog store={panel.store} onClose={onClose} />;
+        case "devices":
+            return <DevicesDialog store={panel.store} onClose={onClose} />;
+        default:
+            return panel satisfies never;
+    }
 }
 
 function PhaseContent({

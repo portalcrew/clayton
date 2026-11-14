@@ -3,6 +3,7 @@ import {
     type AccessTerm,
     type ConnectionTicketResponse,
     type CreateSharingLinkResponse,
+    type DeviceSummary,
     generateIdentifier,
     generateSecret,
     type JoinDeviceResponse,
@@ -10,10 +11,16 @@ import {
     SHARING_LINK_LIFETIME_SECONDS,
     sha256Hex,
 } from "@clayton/client";
+import type { ClientLocation } from "../../contracts/client-location.ts";
 import { RelayError } from "../../contracts/relay-error.ts";
 import type { AccessStorage } from "../storage/access-storage.ts";
 
 const CONNECTION_TICKET_LIFETIME_MILLISECONDS = 60_000;
+
+/** Who is asking: the Computer itself, or a device that holds access now. */
+type Actor =
+    | { readonly kind: "computer" }
+    | { readonly kind: "device"; readonly deviceId: string; readonly accessExpiresAt: number };
 
 /** A device admitted for one viewer socket. */
 export interface AdmittedViewer {
@@ -22,8 +29,16 @@ export interface AdmittedViewer {
 }
 
 /**
- * Decides who may do what for one Computer. The Computer credential controls sharing and revocation; a sharing link
- * admits one device once; a device credential buys short-lived, single-use connection tickets for viewer sockets.
+ * Decides who may do what for one Computer.
+ *
+ * - The Computer credential and every device with access may share links, list devices and disconnect any device.
+ * - Only the Computer credential may revoke all access.
+ * - A sharing link admits one device, once. A link shared by a device stops working when that device's access ends,
+ *   and never grants access beyond the sharer's own: a device cannot extend its access by adding another.
+ * - A device credential buys short-lived, single-use connection tickets for viewer sockets.
+ *
+ * Every check runs synchronously in the same transaction as the change it authorizes, after all digests are
+ * computed, so a revocation or disconnection cannot interleave.
  */
 export class AccessService {
     readonly #storage: AccessStorage;
@@ -69,26 +84,63 @@ export class AccessService {
         this.#requireComputerCredential(await sha256Hex(credential));
     };
 
-    readonly createSharingLink = async (credential: string, term: AccessTerm): Promise<CreateSharingLinkResponse> => {
+    /** Identifies the Computer or a device with access from a credential digest. Synchronous by design. */
+    readonly #requireActor = (credentialHash: string, now: number): Actor => {
+        const stored = this.#storage.readComputer();
+        if (stored === undefined) {
+            throw new RelayError("not_found");
+        }
+        if (credentialHash === stored.credentialHash) {
+            return { kind: "computer" };
+        }
+        const holder = this.#storage.readDeviceByCredential(credentialHash);
+        if (holder === undefined) {
+            throw new RelayError("unauthorized");
+        }
+        if (!holdsAccess(holder, now)) {
+            throw new RelayError("access_ended");
+        }
+        return { kind: "device", deviceId: holder.id, accessExpiresAt: holder.accessExpiresAt };
+    };
+
+    readonly createSharingLink = async (
+        credential: string,
+        request: { readonly term: AccessTerm; readonly replaces?: string | undefined },
+    ): Promise<CreateSharingLinkResponse> => {
         const credentialHash = await sha256Hex(credential);
         const ticket = generateSecret("sharingTicket");
         const ticketHash = await sha256Hex(ticket);
+        const linkId = generateIdentifier();
         const now = this.#now();
-        const expiresAt = now + SHARING_LINK_LIFETIME_SECONDS * 1000;
-        this.#storage.transaction(() => {
-            this.#requireComputerCredential(credentialHash);
+        return this.#storage.transaction(() => {
+            const actor = this.#requireActor(credentialHash, now);
+            const sharerLimit = actor.kind === "device" ? actor.accessExpiresAt : Number.POSITIVE_INFINITY;
+            const chosen = now + ACCESS_TERMS[request.term] * 1000;
+            const accessExpiresAt = Math.min(chosen, sharerLimit);
+            const expiresAt = Math.min(now + SHARING_LINK_LIFETIME_SECONDS * 1000, sharerLimit);
+            const sharedByDeviceId = actor.kind === "device" ? actor.deviceId : null;
+            if (request.replaces !== undefined) {
+                this.#storage.cancelUnusedLink(request.replaces, sharedByDeviceId, now);
+            }
             this.#storage.insertSharingLink({
-                id: generateIdentifier(),
+                id: linkId,
                 ticketHash,
-                accessTermSeconds: ACCESS_TERMS[term],
+                accessTermSeconds: ACCESS_TERMS[request.term],
+                accessExpiresAt,
+                sharedByDeviceId,
                 createdAt: now,
                 expiresAt,
             });
+            // A sharer who holds the same term ends a moment sooner; only a cut longer than a link's life is news.
+            const accessLimitedBySharer = chosen - sharerLimit > SHARING_LINK_LIFETIME_SECONDS * 1000;
+            return { ticket, expiresAt, linkId, accessExpiresAt, accessLimitedBySharer };
         });
-        return { ticket, expiresAt };
     };
 
-    readonly joinDevice = async (ticket: string): Promise<JoinDeviceResponse> => {
+    readonly joinDevice = async (
+        ticket: string,
+        details: { readonly label: string | null; readonly location: ClientLocation | null },
+    ): Promise<JoinDeviceResponse> => {
         const ticketHash = await sha256Hex(ticket);
         const deviceCredential = generateSecret("deviceCredential");
         const credentialHash = await sha256Hex(deviceCredential);
@@ -99,17 +151,74 @@ export class AccessService {
             if (link === undefined) {
                 throw new RelayError("sharing_link_invalid");
             }
-            const expiresAt = now + link.accessTermSeconds * 1000;
+            if (link.sharedByDeviceId !== null) {
+                const sharer = this.#storage.readDevice(link.sharedByDeviceId);
+                if (sharer === undefined || !holdsAccess(sharer, now)) {
+                    throw new RelayError("sharing_link_invalid");
+                }
+            }
+            // Links issued before terms were fixed at sharing time count their term from joining.
+            const expiresAt = link.accessExpiresAt ?? now + link.accessTermSeconds * 1000;
             this.#storage.insertDevice({
                 id: deviceId,
                 credentialHash,
                 joinedThroughLinkId: link.id,
+                label: details.label,
+                joinedCity: details.location?.city ?? null,
+                joinedCountry: details.location?.country ?? null,
+                addedByDeviceId: link.sharedByDeviceId,
                 joinedAt: now,
                 accessExpiresAt: expiresAt,
             });
             return expiresAt;
         });
         return { deviceId, deviceCredential, accessExpiresAt };
+    };
+
+    readonly listDevices = async (credential: string): Promise<readonly DeviceSummary[]> => {
+        const credentialHash = await sha256Hex(credential);
+        const now = this.#now();
+        return this.#storage.transaction(() => {
+            const actor = this.#requireActor(credentialHash, now);
+            const active = this.#storage.readActiveDevices(now);
+            const labels = new Map(active.map((device) => [device.id, device.label]));
+            return active.map(
+                (device): DeviceSummary => ({
+                    id: device.id,
+                    label: device.label,
+                    joinedAt: device.joinedAt,
+                    accessExpiresAt: device.accessExpiresAt,
+                    location:
+                        device.joinedCountry === null
+                            ? null
+                            : { city: device.joinedCity, country: device.joinedCountry },
+                    addedBy:
+                        device.addedByDeviceId === null
+                            ? { kind: "computer" }
+                            : {
+                                  kind: "device",
+                                  label:
+                                      labels.get(device.addedByDeviceId) ??
+                                      this.#storage.readDevice(device.addedByDeviceId)?.label ??
+                                      null,
+                              },
+                    current: actor.kind === "device" && actor.deviceId === device.id,
+                }),
+            );
+        });
+    };
+
+    /** Ends a device's access. Any holder of access may end any device's, including its own. */
+    readonly endDevice = async (credential: string, deviceId: string): Promise<void> => {
+        const credentialHash = await sha256Hex(credential);
+        const now = this.#now();
+        this.#storage.transaction(() => {
+            this.#requireActor(credentialHash, now);
+            if (this.#storage.readDevice(deviceId) === undefined) {
+                throw new RelayError("device_not_found");
+            }
+            this.#storage.endDevice(deviceId, now);
+        });
     };
 
     readonly createConnectionTicket = async (deviceCredential: string): Promise<ConnectionTicketResponse> => {
@@ -123,7 +232,7 @@ export class AccessService {
             if (stored === undefined) {
                 throw new RelayError("unauthorized");
             }
-            if (stored.endedAt !== null || stored.accessExpiresAt <= now) {
+            if (!holdsAccess(stored, now)) {
                 throw new RelayError("access_ended");
             }
             this.#storage.deleteExpiredConnectionTickets(now);
@@ -141,7 +250,7 @@ export class AccessService {
                 throw new RelayError("unauthorized");
             }
             const stored = this.#storage.readDevice(ticket.deviceId);
-            if (stored === undefined || stored.endedAt !== null || stored.accessExpiresAt <= now) {
+            if (stored === undefined || !holdsAccess(stored, now)) {
                 throw new RelayError("access_ended");
             }
             return { deviceId: stored.id, accessExpiresAt: stored.accessExpiresAt };
@@ -161,4 +270,11 @@ export class AccessService {
         });
         return { computerCredential };
     };
+}
+
+function holdsAccess(
+    device: { readonly endedAt: number | null; readonly accessExpiresAt: number },
+    now: number,
+): boolean {
+    return device.endedAt === null && device.accessExpiresAt > now;
 }

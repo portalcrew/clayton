@@ -8,8 +8,11 @@ import {
     connectionTicketResponseSchema,
     createComputerResponseSchema,
     createSharingLinkResponseSchema,
+    type DeviceSummary,
+    endDeviceResponseSchema,
     type JoinDeviceResponse,
     joinDeviceResponseSchema,
+    listDevicesResponseSchema,
     type RevocationResponse,
     revocationResponseSchema,
 } from "./api.ts";
@@ -23,13 +26,30 @@ export type Fetch = (request: Request) => Promise<Response>;
 /** Typed client for the Clayton Worker's HTTP API, shared by the CLI and Clayton Web. */
 export interface ClaytonApi {
     readonly createComputer: (signal: AbortSignal) => Promise<CreateComputerResponse>;
+    /** The credential is the Computer's or a device's; either may share access. */
     readonly createSharingLink: (
         computerId: string,
-        computerCredential: string,
-        term: AccessTerm,
+        credential: string,
+        request: { readonly term: AccessTerm; readonly replaces?: string },
         signal: AbortSignal,
     ) => Promise<CreateSharingLinkResponse>;
-    readonly joinDevice: (computerId: string, ticket: string, signal: AbortSignal) => Promise<JoinDeviceResponse>;
+    readonly joinDevice: (
+        computerId: string,
+        request: { readonly ticket: string; readonly label?: string },
+        signal: AbortSignal,
+    ) => Promise<JoinDeviceResponse>;
+    readonly listDevices: (
+        computerId: string,
+        credential: string,
+        signal: AbortSignal,
+    ) => Promise<readonly DeviceSummary[]>;
+    /** Ends a device's access, including the asking device's own. Ending an ended device succeeds again. */
+    readonly endDevice: (
+        computerId: string,
+        credential: string,
+        deviceId: string,
+        signal: AbortSignal,
+    ) => Promise<void>;
     readonly createConnectionTicket: (
         computerId: string,
         deviceCredential: string,
@@ -46,7 +66,7 @@ export function createClaytonApi(origin: string, fetch: Fetch): ClaytonApi {
     const call = async <const TSchema extends v.GenericSchema>(
         operation: string,
         path: string,
-        options: { readonly credential?: string; readonly body?: unknown },
+        options: { readonly method?: "GET" | "POST" | "DELETE"; readonly credential?: string; readonly body?: unknown },
         schema: TSchema,
         signal: AbortSignal,
     ): Promise<v.InferOutput<TSchema>> => {
@@ -64,7 +84,7 @@ export function createClaytonApi(origin: string, fetch: Fetch): ClaytonApi {
         try {
             response = await fetch(
                 new Request(new URL(path, origin), {
-                    method: "POST",
+                    method: options.method ?? "POST",
                     headers,
                     signal: AbortSignal.any([signal, timeout]),
                     ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
@@ -100,16 +120,35 @@ export function createClaytonApi(origin: string, fetch: Fetch): ClaytonApi {
     return {
         createComputer: (signal) =>
             call("computer creation", apiPaths.computers(), {}, createComputerResponseSchema, signal),
-        createSharingLink: (computerId, computerCredential, term, signal) =>
+        createSharingLink: (computerId, credential, request, signal) =>
             call(
                 "sharing link",
                 apiPaths.sharingLinks(computerId),
-                { credential: computerCredential, body: { term } },
+                { credential, body: request },
                 createSharingLinkResponseSchema,
                 signal,
             ),
-        joinDevice: (computerId, ticket, signal) =>
-            call("device join", apiPaths.devices(computerId), { body: { ticket } }, joinDeviceResponseSchema, signal),
+        joinDevice: (computerId, request, signal) =>
+            call("device join", apiPaths.devices(computerId), { body: request }, joinDeviceResponseSchema, signal),
+        listDevices: async (computerId, credential, signal) =>
+            (
+                await call(
+                    "device list",
+                    apiPaths.devices(computerId),
+                    { method: "GET", credential },
+                    listDevicesResponseSchema,
+                    signal,
+                )
+            ).devices,
+        endDevice: async (computerId, credential, deviceId, signal) => {
+            await call(
+                "device disconnection",
+                apiPaths.device(computerId, deviceId),
+                { method: "DELETE", credential },
+                endDeviceResponseSchema,
+                signal,
+            );
+        },
         createConnectionTicket: (computerId, deviceCredential, signal) =>
             call(
                 "connection ticket",

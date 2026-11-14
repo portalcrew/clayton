@@ -9,6 +9,8 @@ export const apiPaths = {
     computers: () => `${API_PREFIX}/computers`,
     sharingLinks: (computerId: string) => `${API_PREFIX}/computers/${encodeURIComponent(computerId)}/sharing-links`,
     devices: (computerId: string) => `${API_PREFIX}/computers/${encodeURIComponent(computerId)}/devices`,
+    device: (computerId: string, deviceId: string) =>
+        `${API_PREFIX}/computers/${encodeURIComponent(computerId)}/devices/${encodeURIComponent(deviceId)}`,
     connectionTickets: (computerId: string) =>
         `${API_PREFIX}/computers/${encodeURIComponent(computerId)}/connection-tickets`,
     revocations: (computerId: string) => `${API_PREFIX}/computers/${encodeURIComponent(computerId)}/revocations`,
@@ -22,15 +24,39 @@ export const createComputerResponseSchema = v.object({
 });
 export type CreateComputerResponse = v.InferOutput<typeof createComputerResponseSchema>;
 
-export const createSharingLinkRequestSchema = v.object({ term: accessTermSchema });
+const timestampSchema = v.pipe(v.number(), v.integer());
 
+/**
+ * The Computer or a device with access may share. `replaces` names an unused link the same sharer issued earlier,
+ * for example before choosing another term; it stops working when the new one is issued.
+ */
+export const createSharingLinkRequestSchema = v.object({
+    term: accessTermSchema,
+    replaces: v.optional(identifierSchema),
+});
+
+/**
+ * `ticket` and `expiresAt` are what every relay returns. The rest arrived with sharing from the browser; a reader that
+ * needs them must handle their absence when it may talk to an older relay.
+ */
 export const createSharingLinkResponseSchema = v.object({
     ticket: secretSchema("sharingTicket"),
-    expiresAt: v.pipe(v.number(), v.integer()),
+    expiresAt: timestampSchema,
+    linkId: v.optional(identifierSchema),
+    /** When the device that opens the link loses access. */
+    accessExpiresAt: v.optional(timestampSchema),
+    /** The sharer's own access ends before the chosen term, so the new device's access ends then too. */
+    accessLimitedBySharer: v.optional(v.boolean()),
 });
 export type CreateSharingLinkResponse = v.InferOutput<typeof createSharingLinkResponseSchema>;
 
-export const joinDeviceRequestSchema = v.object({ ticket: secretSchema("sharingTicket") });
+/** How a browser describes itself, such as "Mac · Chrome". Any browser can claim any label; it is only a hint. */
+const deviceLabelSchema = v.pipe(v.string(), v.trim(), v.regex(/^[^\p{C}]{1,80}$/u));
+
+export const joinDeviceRequestSchema = v.object({
+    ticket: secretSchema("sharingTicket"),
+    label: v.optional(deviceLabelSchema),
+});
 
 export const joinDeviceResponseSchema = v.object({
     deviceId: identifierSchema,
@@ -38,6 +64,26 @@ export const joinDeviceResponseSchema = v.object({
     accessExpiresAt: v.pipe(v.number(), v.integer()),
 });
 export type JoinDeviceResponse = v.InferOutput<typeof joinDeviceResponseSchema>;
+
+/** A device that holds access now. `current` marks the device that asked. */
+const deviceSummarySchema = v.object({
+    id: identifierSchema,
+    label: v.nullable(v.string()),
+    joinedAt: timestampSchema,
+    accessExpiresAt: timestampSchema,
+    /** Where Cloudflare located the device when it joined. Clayton never stores IP addresses. */
+    location: v.nullable(v.object({ city: v.nullable(v.string()), country: v.string() })),
+    addedBy: v.variant("kind", [
+        v.object({ kind: v.literal("computer") }),
+        v.object({ kind: v.literal("device"), label: v.nullable(v.string()) }),
+    ]),
+    current: v.boolean(),
+});
+export type DeviceSummary = v.InferOutput<typeof deviceSummarySchema>;
+
+export const listDevicesResponseSchema = v.object({ devices: v.array(deviceSummarySchema) });
+
+export const endDeviceResponseSchema = v.object({ status: v.literal("ended") });
 
 export const connectionTicketResponseSchema = v.object({
     connectionTicket: secretSchema("connectionTicket"),
@@ -56,6 +102,7 @@ const apiErrorCodes = [
     "forbidden_origin",
     "not_found",
     "sharing_link_invalid",
+    "device_not_found",
     "access_ended",
     "rate_limited",
     "internal_error",

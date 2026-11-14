@@ -43,7 +43,7 @@ export async function share(options: ShareOptions): Promise<number> {
     const link = await api.createSharingLink(
         identity.computerId,
         identity.computerCredential,
-        options.term,
+        { term: options.term },
         options.signal,
     );
     await options.presentLink(

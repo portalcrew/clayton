@@ -32,7 +32,7 @@ test("Given a sharing link another device already used, When it is opened, Then 
         visit(relay.origin);
         await createClaytonApi(relay.origin, (request) => fetch(request)).joinDevice(
             computerIdFromLink(shared.link),
-            grant?.ticket ?? "",
+            { ticket: grant?.ticket ?? "" },
             AbortSignal.timeout(10_000),
         );
 

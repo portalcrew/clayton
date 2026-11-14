@@ -72,3 +72,31 @@ test("Given a shared shell, When its program exits, Then the page keeps the fina
         await shared.stop();
     }
 });
+
+test("Given a person using a shared terminal, When they share it from the browser with another person, Then that person can use the same terminal", async ({
+    page,
+    browser,
+}) => {
+    const shared = await startSharedTerminal(relay.origin, testShell.command);
+    const guest = await browser.newContext();
+    try {
+        await page.goto(shared.link.href);
+        await expect(page.getByText("Live", { exact: true })).toBeVisible();
+        await page.getByRole("button", { name: "Share" }).click();
+        const link = await page.getByRole("textbox", { name: "Sharing link" }).inputValue();
+
+        const guestPage = await guest.newPage();
+        await guestPage.goto(link);
+        await expect(guestPage.getByText("Live", { exact: true })).toBeVisible();
+        await guestPage.getByTestId("terminal-surface").click();
+        await guestPage.keyboard.type(testShell.printSum("guest", 20, 22));
+        await guestPage.keyboard.press("Enter");
+
+        await expect(guestPage.getByTestId("terminal-surface")).toContainText("guest-42");
+        await page.keyboard.press("Escape");
+        await expect(page.getByTestId("terminal-surface")).toContainText("guest-42");
+    } finally {
+        await guest.close();
+        await shared.stop();
+    }
+});

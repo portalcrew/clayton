@@ -34,7 +34,11 @@ export async function joinDevice(link: URL): Promise<JoinedDevice> {
     }
     const computerId = computerIdFromLink(link);
     const api = createClaytonApi(link.origin, fetch);
-    const { deviceCredential } = await api.joinDevice(computerId, grant.ticket, AbortSignal.timeout(10_000));
+    const { deviceCredential } = await api.joinDevice(
+        computerId,
+        { ticket: grant.ticket },
+        AbortSignal.timeout(10_000),
+    );
     return {
         canConnect: () =>
             api.createConnectionTicket(computerId, deviceCredential, AbortSignal.timeout(10_000)).then(
@@ -56,7 +60,7 @@ export async function joinAsViewer(link: URL, size: TerminalSize = { cols: 80, r
         throw new Error(`No sharing grant in ${link.href}`);
     }
     const api = createClaytonApi(link.origin, fetch);
-    const device = await api.joinDevice(computerId, grant.ticket, AbortSignal.timeout(10_000));
+    const device = await api.joinDevice(computerId, { ticket: grant.ticket }, AbortSignal.timeout(10_000));
     return await connectAsDevice(link, device.deviceCredential, grant.encryptionSecret, size);
 }
 

@@ -28,8 +28,9 @@
         "test:e2e": "pnpm --filter @clayton/e2e test",
         "check:static": "pnpm typecheck && pnpm build && pnpm lint && pnpm knip",
         "ci:check": "pnpm check:static && pnpm test:worker && pnpm test:cli && pnpm test:web",
-        "db:generate:terminal-relay-do": "drizzle-kit generate --config drizzle/drizzle.terminal-relay-do.config.ts && node scripts/generate-sql-modules.ts",
-        "postinstall": "node scripts/generate-sql-modules.ts && simple-git-hooks"
+        "db:generate:terminal-relay-do": "drizzle-kit generate --config drizzle/drizzle.terminal-relay-do.config.ts",
+        "postinstall": "node scripts/generate-sql-modules.ts && simple-git-hooks",
+        "postdb:generate:terminal-relay-do": "node scripts/generate-sql-modules.ts"
     },
     "simple-git-hooks": {
         "pre-commit": "pnpm typecheck && pnpm check:no-chinese && pnpm check:view-hooks && pnpm biome check --error-on-warnings --staged --files-ignore-unknown=true --no-errors-on-unmatched && pnpm check:architecture"

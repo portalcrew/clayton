@@ -6,6 +6,7 @@ import {
 } from "@clayton/client";
 import { Hono } from "hono";
 import * as v from "valibot";
+import { CLIENT_LOCATION_HEADER, decodeClientLocation } from "../../contracts/client-location.ts";
 import { errorResponse, RelayError } from "../../contracts/relay-error.ts";
 import { bearerCredential, isWebSocketUpgrade, readJsonBody } from "../../http/request.ts";
 import type { AccessService } from "../service/access-service.ts";
@@ -19,6 +20,8 @@ export interface RelayRouteServices {
 const connectionTicketSchema = secretSchema("connectionTicket");
 const computerCredentialSchema = secretSchema("computerCredential");
 const deviceCredentialSchema = secretSchema("deviceCredential");
+/** Credentials that hold access: the Computer's own, or a device's. */
+const accessCredentialSchema = v.union([computerCredentialSchema, deviceCredentialSchema]);
 
 function validated<const TSchema extends v.GenericSchema>(
     schema: TSchema,
@@ -43,14 +46,28 @@ export function createRelayRoutes(services: RelayRouteServices) {
     });
 
     app.post("/sharing-links", async (context) => {
-        const credential = validated(computerCredentialSchema, bearerCredential(context.req.raw), "unauthorized");
+        const credential = validated(accessCredentialSchema, bearerCredential(context.req.raw), "unauthorized");
         const body = await readJsonBody(context.req.raw, createSharingLinkRequestSchema);
-        return context.json(await access.createSharingLink(credential, body.term), 201);
+        return context.json(await access.createSharingLink(credential, body), 201);
     });
 
     app.post("/devices", async (context) => {
         const body = await readJsonBody(context.req.raw, joinDeviceRequestSchema);
-        return context.json(await access.joinDevice(body.ticket), 201);
+        const location = decodeClientLocation(context.req.header(CLIENT_LOCATION_HEADER) ?? null);
+        return context.json(await access.joinDevice(body.ticket, { label: body.label ?? null, location }), 201);
+    });
+
+    app.get("/devices", async (context) => {
+        const credential = validated(accessCredentialSchema, bearerCredential(context.req.raw), "unauthorized");
+        return context.json({ devices: await access.listDevices(credential) });
+    });
+
+    app.delete("/devices/:deviceId", async (context) => {
+        const credential = validated(accessCredentialSchema, bearerCredential(context.req.raw), "unauthorized");
+        const deviceId = validated(identifierSchema, context.req.param("deviceId"), "invalid_request");
+        await access.endDevice(credential, deviceId);
+        relay.endDevice(deviceId);
+        return context.json({ status: "ended" });
     });
 
     app.post("/connection-tickets", async (context) => {

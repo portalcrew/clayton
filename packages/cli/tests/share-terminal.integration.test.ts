@@ -164,7 +164,7 @@ test("Given an installation that saved its identity before identities were kept 
     const { ticket } = await api.createSharingLink(
         computer.computerId,
         computer.computerCredential,
-        "1h",
+        { term: "1h" },
         AbortSignal.timeout(10_000),
     );
     const earlierDevice = await joinDevice(
@@ -192,7 +192,7 @@ async function secondLink(relayOrigin: string, stateDirectory: string): Promise<
     const { ticket } = await createClaytonApi(relayOrigin, fetch).createSharingLink(
         identity.computerId,
         identity.computerCredential,
-        "1h",
+        { term: "1h" },
         AbortSignal.timeout(10_000),
     );
     return new URL(

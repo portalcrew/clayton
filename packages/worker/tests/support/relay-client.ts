@@ -18,10 +18,10 @@ export async function joinDevice(computer: RegisteredComputer): Promise<string> 
     const { ticket } = await computer.api.createSharingLink(
         computer.computerId,
         computer.computerCredential,
-        "1h",
+        { term: "1h" },
         AbortSignal.timeout(10_000),
     );
-    const device = await computer.api.joinDevice(computer.computerId, ticket, AbortSignal.timeout(10_000));
+    const device = await computer.api.joinDevice(computer.computerId, { ticket }, AbortSignal.timeout(10_000));
     return device.deviceCredential;
 }
 

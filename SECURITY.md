@@ -55,6 +55,8 @@ vulnerability from intended behavior.
   file mode `0600`, and refuses a file another account could read. Concurrent first starts settle on one identity per
   relay, so revocation always reaches every shared terminal. On Windows it is
   in `%LOCALAPPDATA%\Clayton\v1`, protected by that per-user directory's access control list. The relay stores only digests of credentials and tickets.
+- **Viewers learn promptly when the terminal is gone.** The host sends a heartbeat every 20 seconds; the relay
+  closes a host connection it has not heard from for 35 seconds and tells every viewer the terminal is offline.
 - **Terminal contents are end-to-end encrypted.** The CLI and authorized browsers derive an AES-256-GCM key from a
   per-computer secret that never reaches the relay. Each viewer has its own channel; every box is bound to the
   computer, channel, direction and sequence number, and a fresh challenge from the host must be answered before the host
@@ -66,7 +68,9 @@ vulnerability from intended behavior.
     and can observe relay traffic can read terminal contents.
   - **Ending one device's access.** Access expiry or disconnecting a device stops the relay from serving it but does
     not change the secret. `clayton revoke-all-access` replaces the computer's credential and encryption secret, ends every device and
-    unused sharing link, and disconnects every viewer at once.
+    unused sharing link, and disconnects every viewer at once. It saves the next credential before
+    asking the relay, so a revocation interrupted at any point is finished by running it again (or by the next
+    `clayton share`), and the computer never loses its own access.
   - **Metadata.** The relay sees which computer and channel traffic belongs to, frame sizes and timing, and when devices
     join. For the device list it keeps the label each browser gives itself (such as "Mac · Chrome"; any browser can
     claim any label) and the city and country Cloudflare locates it in when it joins. It never stores IP addresses.

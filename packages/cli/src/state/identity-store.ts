@@ -11,6 +11,13 @@ const identitySchema = v.object({
     computerId: computerIdSchema,
     computerCredential: secretSchema("computerCredential"),
     encryptionSecret: encryptionSecretSchema,
+    /**
+     * A revocation in progress: the credential and encryption secret the Computer switches to, saved before the relay
+     * is asked, so an interrupted revocation can be finished. Older CLIs ignore the field.
+     */
+    pendingRevocation: v.optional(
+        v.object({ computerCredential: secretSchema("computerCredential"), encryptionSecret: encryptionSecretSchema }),
+    ),
 });
 export type ComputerIdentity = v.InferOutput<typeof identitySchema>;
 

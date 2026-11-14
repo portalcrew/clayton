@@ -58,6 +58,7 @@ export interface ClaytonApi {
     readonly revokeAllAccess: (
         computerId: string,
         computerCredential: string,
+        request: { readonly successor?: string },
         signal: AbortSignal,
     ) => Promise<RevocationResponse>;
 }
@@ -157,11 +158,11 @@ export function createClaytonApi(origin: string, fetch: Fetch): ClaytonApi {
                 connectionTicketResponseSchema,
                 signal,
             ),
-        revokeAllAccess: (computerId, computerCredential, signal) =>
+        revokeAllAccess: (computerId, computerCredential, request, signal) =>
             call(
                 "access revocation",
                 apiPaths.revocations(computerId),
-                { credential: computerCredential },
+                { credential: computerCredential, body: request },
                 revocationResponseSchema,
                 signal,
             ),

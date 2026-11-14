@@ -16,7 +16,7 @@ export class TerminalRelay extends DurableObject<RelayBindings> {
         super(ctx, env);
         const now = () => Date.now();
         this.#access = new AccessService(createAccessStorage(openRelayDatabase(ctx.storage), ctx.storage), now);
-        this.#relay = new RelayService(ctx, now);
+        this.#relay = new RelayService(ctx, now, hostSilenceLimit(env));
         this.#routes = createRelayRoutes({ access: this.#access, relay: this.#relay });
     }
 
@@ -48,6 +48,12 @@ export class TerminalRelay extends DurableObject<RelayBindings> {
     }
 
     override async alarm(): Promise<void> {
-        await this.#relay.expireViewers();
+        await this.#relay.checkConnections();
     }
+}
+
+/** Production allows 35 seconds, nearly two missed 20-second heartbeats; tests may configure a shorter limit. */
+function hostSilenceLimit(env: RelayBindings): number {
+    const configured = Number(env.HOST_SILENCE_LIMIT_MILLISECONDS ?? "");
+    return Number.isInteger(configured) && configured > 0 ? configured : 35_000;
 }

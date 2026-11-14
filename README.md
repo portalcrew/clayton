@@ -41,7 +41,8 @@ See the [usage guide](docs/GUIDE.md) for access terms, revocation and known limi
 - **No inbound ports.** Your machine and your browser both connect out to a relay on a Cloudflare Durable Object, so it
   works behind NAT and firewalls.
 - **Access you control.** A sharing link works once, on one device, within 10 minutes. Devices keep access for a term
-  you choose, and `clayton revoke-all-access` ends all of it at once.
+  you choose. Share with another person right from the browser, see every device with access, and disconnect any of
+  them; `clayton revoke-all-access` ends all of it at once.
 
 ## Your data
 

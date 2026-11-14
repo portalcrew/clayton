@@ -1,7 +1,9 @@
 import { render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { StrictMode } from "react";
+import { createClipboard } from "../../src/services/clipboard.ts";
 import { createDeviceAccessStorage } from "../../src/services/device-access-storage.ts";
+import { describeBrowser } from "../../src/services/device-label.ts";
 import { createPageLocation } from "../../src/services/page-location.ts";
 import { createClaytonApplication } from "../../src/view-models/clayton-application.ts";
 import { assembleClayton } from "../../src/views/bootstrap.tsx";
@@ -17,6 +19,8 @@ export function renderApplication(url: string) {
         fetch: (request) => fetch(request),
         deviceAccess: createDeviceAccessStorage(window.localStorage),
         location: createPageLocation(window),
+        clipboard: createClipboard(window.navigator),
+        deviceLabel: describeBrowser(window.navigator.userAgent),
     });
     const rendered = render(<StrictMode>{assembleClayton(application)}</StrictMode>);
     return { ...rendered, user: userEvent.setup() };

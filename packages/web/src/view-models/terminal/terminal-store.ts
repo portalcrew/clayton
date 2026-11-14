@@ -13,6 +13,8 @@ import {
 import { createStore, type StoreApi } from "zustand/vanilla";
 import type { DeviceAccess } from "../../services/device-access-storage.ts";
 import type { ClaytonApplication } from "../clayton-application.ts";
+import { createDevicesStore, type DevicesStore } from "./devices-store.ts";
+import { createSharingStore, type SharingStore } from "./sharing-store.ts";
 
 /** Where the page is in reaching the shared terminal. */
 export type TerminalPhase =
@@ -33,9 +35,26 @@ export interface TerminalSink {
     readonly resize: (size: TerminalSize) => void;
 }
 
+/** This device's access, as far as the page knows. */
+export type DeviceAccessView =
+    | { readonly kind: "none" }
+    /** `ending` turns true an hour before access ends, so the page can say so in time. */
+    | { readonly kind: "held"; readonly until: number; readonly ending: boolean };
+
+/** The dialog over the terminal, with the store that runs it. */
+export type TerminalPanel =
+    | { readonly kind: "none" }
+    | { readonly kind: "sharing"; readonly store: SharingStore }
+    | { readonly kind: "devices"; readonly store: DevicesStore };
+
 interface TerminalState {
     readonly computerId: string;
     readonly phase: TerminalPhase;
+    readonly access: DeviceAccessView;
+    readonly panel: TerminalPanel;
+    readonly openSharing: () => void;
+    readonly openDevices: () => void;
+    readonly closePanel: () => void;
     readonly open: () => void;
     readonly retry: () => void;
     readonly close: () => void;
@@ -52,6 +71,7 @@ const MAX_RECONNECT_ATTEMPTS = 8;
 const DEFAULT_SIZE: TerminalSize = { cols: 80, rows: 24 };
 /** Past this much replay text, a fresh snapshot from the host is cheaper than keeping the stream. */
 const MAX_REPLAY_LENGTH = 2 * 1024 * 1024;
+const ACCESS_REMINDER_LEAD_MILLISECONDS = 60 * 60 * 1000;
 
 /** One page's connection to a Computer's shared terminal. Construction is pure; `open` starts the lifetime. */
 export function createTerminalStore(application: ClaytonApplication, computerId: string): TerminalStore {
@@ -64,14 +84,49 @@ export function createTerminalStore(application: ClaytonApplication, computerId:
     let access: DeviceAccess | null = null;
     let key: TerminalKey | null = null;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let reminderTimer: ReturnType<typeof setTimeout> | null = null;
 
     return createStore<TerminalState>()((set, get) => {
         const setPhase = (phase: TerminalPhase) => set({ phase });
+
+        const closePanel = () => {
+            const panel = get().panel;
+            if (panel.kind !== "none") {
+                panel.store.getState().close();
+                set({ panel: { kind: "none" } });
+            }
+        };
+
+        const clearReminder = () => {
+            if (reminderTimer !== null) {
+                clearTimeout(reminderTimer);
+                reminderTimer = null;
+            }
+        };
+
+        /** Records the access this page holds and reminds the person an hour before it ends. */
+        const holdAccess = (held: DeviceAccess) => {
+            access = held;
+            clearReminder();
+            const remindAt = held.accessExpiresAt - ACCESS_REMINDER_LEAD_MILLISECONDS;
+            const ending = remindAt <= Date.now();
+            set({ access: { kind: "held", until: held.accessExpiresAt, ending } });
+            if (!ending) {
+                reminderTimer = setTimeout(() => {
+                    reminderTimer = null;
+                    set({ access: { kind: "held", until: held.accessExpiresAt, ending: true } });
+                }, remindAt - Date.now());
+            }
+        };
 
         const endAccess = () => {
             application.deviceAccess.remove(computerId);
             access = null;
             key = null;
+            clearReminder();
+            closePanel();
+            stopConnection();
+            set({ access: { kind: "none" } });
             setPhase({ kind: "access-ended" });
         };
 
@@ -190,13 +245,18 @@ export function createTerminalStore(application: ClaytonApplication, computerId:
             const stored = application.deviceAccess.read(computerId);
             if (grant !== null) {
                 try {
-                    const joined = await application.api.joinDevice(computerId, grant.ticket, signal);
-                    access = {
+                    const joined = await application.api.joinDevice(
+                        computerId,
+                        { ticket: grant.ticket, label: application.deviceLabel },
+                        signal,
+                    );
+                    const joinedAccess = {
                         deviceCredential: joined.deviceCredential,
                         encryptionSecret: grant.encryptionSecret,
                         accessExpiresAt: joined.accessExpiresAt,
                     };
-                    application.deviceAccess.write(computerId, access);
+                    application.deviceAccess.write(computerId, joinedAccess);
+                    holdAccess(joinedAccess);
                 } catch (error) {
                     if (signal.aborted) {
                         return;
@@ -224,13 +284,13 @@ export function createTerminalStore(application: ClaytonApplication, computerId:
                     endAccess();
                     return;
                 }
-                access = stored;
+                holdAccess(stored);
             }
             setPhase({ kind: "connecting" });
             await connect(signal, 0);
         };
 
-        const stop = () => {
+        function stopConnection() {
             lifetime?.abort();
             lifetime = null;
             if (reconnectTimer !== null) {
@@ -239,11 +299,32 @@ export function createTerminalStore(application: ClaytonApplication, computerId:
             }
             connection?.close();
             connection = null;
+        }
+
+        const stop = () => {
+            stopConnection();
+            clearReminder();
+            closePanel();
         };
 
         return {
             computerId,
             phase: { kind: "opening" },
+            access: { kind: "none" },
+            panel: { kind: "none" },
+            openSharing: () => {
+                closePanel();
+                const store = createSharingStore(application, computerId, endAccess);
+                set({ panel: { kind: "sharing", store } });
+                store.getState().start();
+            },
+            openDevices: () => {
+                closePanel();
+                const store = createDevicesStore(application, computerId, endAccess);
+                set({ panel: { kind: "devices", store } });
+                store.getState().load();
+            },
+            closePanel,
             open: () => {
                 stop();
                 lifetime = new AbortController();

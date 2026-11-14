@@ -1,0 +1,155 @@
+import {
+    type ClaytonApi,
+    createClaytonApi,
+    generateEncryptionSecret,
+    parseSharingGrant,
+    sharingLink,
+} from "@clayton/client";
+import { type LocalRelay, startLocalRelay } from "@clayton/test-support";
+import { cleanup, screen, within } from "@testing-library/react";
+import { afterAll, afterEach, beforeAll, expect, test } from "vitest";
+import { renderApplication, visit } from "./infra/test-app.tsx";
+
+let relay: LocalRelay;
+
+beforeAll(async () => {
+    relay = await startLocalRelay();
+});
+
+afterAll(async () => {
+    await relay.close();
+});
+
+afterEach(() => {
+    cleanup();
+    window.localStorage.clear();
+});
+
+const signal = () => AbortSignal.timeout(10_000);
+
+interface SharedComputer {
+    readonly api: ClaytonApi;
+    readonly computerId: string;
+    readonly computerCredential: string;
+    readonly encryptionSecret: string;
+    /** A fresh link from the computer, as `clayton share` prints it. */
+    readonly link: (term?: "1h" | "1d") => Promise<URL>;
+}
+
+/** A computer whose terminal is not running right now; access and devices work without it. */
+async function sharedComputer(): Promise<SharedComputer> {
+    visit(relay.origin);
+    const api = createClaytonApi(relay.origin, (request) => fetch(request));
+    const { computerId, computerCredential } = await api.createComputer(signal());
+    const encryptionSecret = generateEncryptionSecret();
+    return {
+        api,
+        computerId,
+        computerCredential,
+        encryptionSecret,
+        link: async (term = "1d") => {
+            const { ticket } = await api.createSharingLink(computerId, computerCredential, { term }, signal());
+            return new URL(sharingLink(relay.origin, computerId, { ticket, encryptionSecret }));
+        },
+    };
+}
+
+async function openTerminalPage(computer: SharedComputer, term: "1h" | "1d" = "1d") {
+    const app = renderApplication((await computer.link(term)).href);
+    await screen.findByRole("heading", { name: "The terminal is not shared right now" });
+    return app;
+}
+
+test("Given a device with access, When the person shares the terminal from the browser, Then another person can join with the link it shows", async () => {
+    const computer = await sharedComputer();
+    const { user } = await openTerminalPage(computer);
+
+    await user.click(screen.getByRole("button", { name: "Share" }));
+    const dialog = await screen.findByRole("dialog", { name: "Share this terminal" });
+    const field = await within(dialog).findByRole("textbox", { name: "Sharing link" });
+
+    expect(within(dialog).getByRole("img", { name: "QR code for the sharing link" })).toBeTruthy();
+    expect(within(dialog).getByText(/Anyone who opens this link can see this terminal and type into it/u)).toBeTruthy();
+    const shared = new URL(field.getAttribute("value") ?? "");
+    const grant = parseSharingGrant(shared.hash);
+    expect(grant?.encryptionSecret).toBe(computer.encryptionSecret);
+    await expect(
+        computer.api.joinDevice(
+            computer.computerId,
+            { ticket: grant?.ticket ?? "", label: "iPhone · Safari" },
+            signal(),
+        ),
+    ).resolves.toMatchObject({ deviceId: expect.any(String) });
+});
+
+test("Given a sharing dialog, When the person chooses another term, Then only the new link works", async () => {
+    const computer = await sharedComputer();
+    const { user } = await openTerminalPage(computer);
+    await user.click(screen.getByRole("button", { name: "Share" }));
+    const dialog = await screen.findByRole("dialog", { name: "Share this terminal" });
+    const first = (await within(dialog).findByRole("textbox", { name: "Sharing link" })).getAttribute("value") ?? "";
+
+    await user.click(within(dialog).getByRole("radio", { name: "1 hour" }));
+
+    await within(dialog).findByText(/The previous link no longer works/u);
+    const second = within(dialog).getByRole("textbox", { name: "Sharing link" }).getAttribute("value") ?? "";
+    const ticketOf = (url: string) => parseSharingGrant(new URL(url).hash)?.ticket ?? "";
+    await expect(
+        computer.api.joinDevice(computer.computerId, { ticket: ticketOf(first) }, signal()),
+    ).rejects.toMatchObject({ code: "sharing_link_invalid" });
+    await expect(
+        computer.api.joinDevice(computer.computerId, { ticket: ticketOf(second) }, signal()),
+    ).resolves.toMatchObject({ deviceId: expect.any(String) });
+});
+
+test("Given another device with access, When the person disconnects it from Devices, Then it loses access", async () => {
+    const computer = await sharedComputer();
+    const other = await computer.api.joinDevice(
+        computer.computerId,
+        { ticket: parseSharingGrant((await computer.link()).hash)?.ticket ?? "", label: "iPhone · Safari" },
+        signal(),
+    );
+    const { user } = await openTerminalPage(computer);
+
+    await user.click(screen.getByRole("button", { name: "Devices" }));
+    const dialog = await screen.findByRole("dialog", { name: "Devices with access" });
+    const row = await within(dialog).findByRole("listitem", { name: "iPhone · Safari" });
+    expect(within(row).getByText("Added from the computer")).toBeTruthy();
+    expect(within(dialog).getByText("This device")).toBeTruthy();
+    await user.click(within(row).getByRole("button", { name: "Disconnect" }));
+    await user.click(within(dialog).getByRole("button", { name: "Disconnect" }));
+
+    expect(await within(dialog).findByText("iPhone · Safari can no longer use this terminal.")).toBeTruthy();
+    await expect(
+        computer.api.createConnectionTicket(computer.computerId, other.deviceCredential, signal()),
+    ).rejects.toMatchObject({ code: "access_ended" });
+});
+
+test("Given a device with access, When the person leaves from Devices, Then the page says its access has ended", async () => {
+    const computer = await sharedComputer();
+    const { user } = await openTerminalPage(computer);
+
+    await user.click(screen.getByRole("button", { name: "Devices" }));
+    const dialog = await screen.findByRole("dialog", { name: "Devices with access" });
+    await user.click(await within(dialog).findByRole("button", { name: "Leave" }));
+    await user.click(within(dialog).getByRole("button", { name: "Leave" }));
+
+    expect(await screen.findByRole("heading", { name: "This device's access has ended" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Share" })).toBeNull();
+});
+
+test("Given a device whose access ends within the hour, When it opens the terminal, Then the page says when access ends", async () => {
+    const computer = await sharedComputer();
+
+    await openTerminalPage(computer, "1h");
+
+    expect(screen.getByRole("status").textContent).toMatch(/Access on this device ends .+ ask for a new link/u);
+});
+
+test("Given a device with a day of access, When it opens the terminal, Then the page does not warn about access ending", async () => {
+    const computer = await sharedComputer();
+
+    await openTerminalPage(computer, "1d");
+
+    expect(screen.queryByText(/Access on this device ends/u)).toBeNull();
+});

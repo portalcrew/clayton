@@ -35,7 +35,9 @@ once, within 10 minutes, for the **access term** chosen when sharing (`1h`, `1d`
 ## Device
 
 A browser that joined through a sharing link. It holds a **device credential** and the encryption secret in its local
-storage until its access term ends, the owner revokes all access, or the storage is cleared.
+storage until its access term ends, a device disconnects it, the owner revokes all access, or the storage is cleared.
+A device with access can share links of its own, which never grant access beyond its own term, and can disconnect any
+device. The device list shows how each browser described itself and the city and country it joined from.
 
 ## Connection ticket
 

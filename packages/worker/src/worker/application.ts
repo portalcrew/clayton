@@ -2,6 +2,7 @@ import { apiPaths, computerIdSchema, generateIdentifier, generateSecret, sha256H
 import { Hono } from "hono";
 import * as v from "valibot";
 import { type CloudBindings, type RelayBindings, relayBindings } from "../contracts/bindings.ts";
+import { CLIENT_LOCATION_HEADER, encodeClientLocation, locateRequest } from "../contracts/client-location.ts";
 import { errorResponse, RelayError } from "../contracts/relay-error.ts";
 
 type WorkerEnvironment = { readonly Bindings: CloudBindings; readonly Variables: { readonly relay: RelayBindings } };
@@ -49,7 +50,10 @@ export function createApplication() {
             throw new RelayError("not_found");
         }
         const stub = relay.TERMINAL_RELAY.get(relay.TERMINAL_RELAY.idFromName(computerId.output));
-        return await stub.fetch(context.req.raw);
+        // Only the Worker states where a request came from; a client-sent value is replaced.
+        const forwarded = new Request(context.req.raw);
+        forwarded.headers.set(CLIENT_LOCATION_HEADER, encodeClientLocation(locateRequest(context.req.raw)));
+        return await stub.fetch(forwarded);
     });
 
     app.all("/api/*", () => errorResponse(new RelayError("invalid_request")));

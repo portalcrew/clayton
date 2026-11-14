@@ -26,6 +26,7 @@ type Attachment = v.InferOutput<typeof attachmentSchema>;
 const HOST_TAG = "host";
 const VIEWER_TAG = "viewer";
 const channelTag = (channel: string) => `channel:${channel}`;
+const deviceTag = (deviceId: string) => `device:${deviceId}`;
 
 /**
  * Routes encrypted boxes between the Computer's host socket and its viewer sockets. The relay authenticates sockets
@@ -58,7 +59,7 @@ export class RelayService {
             throw new RelayError("invalid_request");
         }
         const { 0: client, 1: server } = new WebSocketPair();
-        this.#ctx.acceptWebSocket(server, [VIEWER_TAG, channelTag(channel)]);
+        this.#ctx.acceptWebSocket(server, [VIEWER_TAG, channelTag(channel), deviceTag(deviceId)]);
         server.serializeAttachment({ role: "viewer", channel, deviceId, accessExpiresAt } satisfies Attachment);
         send(server, { type: this.#hostSocket() === undefined ? "host.offline" : "host.online" });
         const alarm = await this.#ctx.storage.getAlarm();
@@ -132,6 +133,13 @@ export class RelayService {
             if (host !== undefined) {
                 send(host, { type: "viewer.left", channel: attachment.channel });
             }
+        }
+    };
+
+    /** Closes every viewer socket of a device whose access just ended. */
+    readonly endDevice = (deviceId: string): void => {
+        for (const viewer of this.#ctx.getWebSockets(deviceTag(deviceId))) {
+            viewer.close(closeCodes.accessEnded, "Access was ended");
         }
     };
 

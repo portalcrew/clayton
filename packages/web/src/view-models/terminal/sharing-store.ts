@@ -1,0 +1,153 @@
+import { type AccessTerm, ClaytonError, DEFAULT_ACCESS_TERM, sharingLink } from "@clayton/client";
+import { createStore, type StoreApi } from "zustand/vanilla";
+import type { ClaytonApplication } from "../clayton-application.ts";
+
+/** The link this dialog offers. Only the latest link works; choosing another term replaces it. */
+export type SharingLink =
+    | { readonly kind: "creating" }
+    | {
+          readonly kind: "ready";
+          readonly url: string;
+          /** The link works for one device until then. */
+          readonly expiresAt: number;
+          /** The device that opens it keeps access until then, when the relay says so. */
+          readonly accessExpiresAt: number | null;
+          /** This device's own access ends first, so the new device's ends then too. */
+          readonly limitedBySharer: boolean;
+          readonly replacedPrevious: boolean;
+      }
+    | { readonly kind: "failed"; readonly message: string };
+
+type CopyState = { readonly kind: "idle" } | { readonly kind: "copied" } | { readonly kind: "failed" };
+
+interface SharingState {
+    readonly term: AccessTerm;
+    readonly link: SharingLink;
+    readonly copy: CopyState;
+    /** Issues the first link. */
+    readonly start: () => void;
+    readonly chooseTerm: (term: AccessTerm) => void;
+    readonly retry: () => void;
+    readonly copyLink: () => void;
+    readonly close: () => void;
+}
+
+export type SharingStore = StoreApi<SharingState>;
+
+/**
+ * Shares this terminal with another person from this browser. The link carries the encryption secret in its fragment,
+ * as the link this device opened did; the relay never sees it. Construction is pure; `start` issues the first link.
+ */
+export function createSharingStore(
+    application: ClaytonApplication,
+    computerId: string,
+    onAccessEnded: () => void,
+): SharingStore {
+    const lifetime = new AbortController();
+    let issuing = false;
+    // The link the relay issued last, so the next one can replace it.
+    let issued: { readonly linkId: string | null; readonly term: AccessTerm } | null = null;
+
+    return createStore<SharingState>()((set, get) => {
+        const issue = async () => {
+            const access = application.deviceAccess.read(computerId);
+            if (access === null) {
+                set({ link: { kind: "failed", message: "This device no longer has access, so it cannot share." } });
+                return;
+            }
+            issuing = true;
+            const term = get().term;
+            const replaces = issued?.linkId ?? undefined;
+            try {
+                const link = await application.api.createSharingLink(
+                    computerId,
+                    access.deviceCredential,
+                    { term, ...(replaces === undefined ? {} : { replaces }) },
+                    lifetime.signal,
+                );
+                if (lifetime.signal.aborted) {
+                    return;
+                }
+                const replacedPrevious = issued !== null;
+                issued = { linkId: link.linkId ?? null, term };
+                set({
+                    link: {
+                        kind: "ready",
+                        url: sharingLink(application.origin, computerId, {
+                            ticket: link.ticket,
+                            encryptionSecret: access.encryptionSecret,
+                        }),
+                        expiresAt: link.expiresAt,
+                        accessExpiresAt: link.accessExpiresAt ?? null,
+                        limitedBySharer: link.accessLimitedBySharer ?? false,
+                        replacedPrevious,
+                    },
+                    copy: { kind: "idle" },
+                });
+            } catch (error) {
+                if (lifetime.signal.aborted) {
+                    return;
+                }
+                if (error instanceof ClaytonError && (error.code === "access_ended" || error.code === "unauthorized")) {
+                    onAccessEnded();
+                    return;
+                }
+                set({ link: { kind: "failed", message: "Clayton could not create a sharing link." } });
+                return;
+            } finally {
+                issuing = false;
+            }
+            // The person chose another term while this link was being issued.
+            if (get().term !== issued?.term) {
+                set({ link: { kind: "creating" } });
+                await issue();
+            }
+        };
+
+        return {
+            term: DEFAULT_ACCESS_TERM,
+            link: { kind: "creating" },
+            copy: { kind: "idle" },
+            start: () => {
+                if (issued === null && !issuing) {
+                    void issue();
+                }
+            },
+            chooseTerm: (term) => {
+                if (term === get().term) {
+                    return;
+                }
+                set({ term });
+                if (!issuing) {
+                    set({ link: { kind: "creating" } });
+                    void issue();
+                }
+            },
+            retry: () => {
+                if (!issuing) {
+                    set({ link: { kind: "creating" } });
+                    void issue();
+                }
+            },
+            copyLink: () => {
+                const link = get().link;
+                if (link.kind !== "ready") {
+                    return;
+                }
+                application.clipboard.writeText(link.url).then(
+                    () => {
+                        if (!lifetime.signal.aborted) {
+                            set({ copy: { kind: "copied" } });
+                        }
+                    },
+                    () => {
+                        if (!lifetime.signal.aborted) {
+                            set({ copy: { kind: "failed" } });
+                        }
+                    },
+                );
+            },
+            close: () => lifetime.abort(),
+        };
+    });
+}

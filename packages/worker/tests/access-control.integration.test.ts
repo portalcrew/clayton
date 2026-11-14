@@ -32,7 +32,7 @@ test("Given a Computer, When someone without its credential asks for a sharing l
         impostor.api.createSharingLink(
             computer.computerId,
             impostor.computerCredential,
-            "1h",
+            { term: "1h" },
             AbortSignal.timeout(10_000),
         ),
     ).rejects.toMatchObject({ code: "unauthorized", status: 401 });
@@ -43,12 +43,12 @@ test("Given a Computer that was never created, When a device tries to join it, T
     const { ticket } = await computer.api.createSharingLink(
         computer.computerId,
         computer.computerCredential,
-        "1h",
+        { term: "1h" },
         AbortSignal.timeout(10_000),
     );
 
     await expect(
-        computer.api.joinDevice(generateIdentifier(), ticket, AbortSignal.timeout(10_000)),
+        computer.api.joinDevice(generateIdentifier(), { ticket }, AbortSignal.timeout(10_000)),
     ).rejects.toMatchObject({
         code: "not_found",
     });
@@ -111,7 +111,7 @@ test("Given a device of a Computer, When the owner revokes all access, Then the 
     const { ticket: unusedTicket } = await computer.api.createSharingLink(
         computer.computerId,
         computer.computerCredential,
-        "1h",
+        { term: "1h" },
         AbortSignal.timeout(10_000),
     );
 
@@ -125,17 +125,22 @@ test("Given a device of a Computer, When the owner revokes all access, Then the 
         computer.api.createConnectionTicket(computer.computerId, deviceCredential, AbortSignal.timeout(10_000)),
     ).rejects.toMatchObject({ code: "access_ended" });
     await expect(
-        computer.api.joinDevice(computer.computerId, unusedTicket, AbortSignal.timeout(10_000)),
+        computer.api.joinDevice(computer.computerId, { ticket: unusedTicket }, AbortSignal.timeout(10_000)),
     ).rejects.toMatchObject({ code: "sharing_link_invalid" });
     await expect(
         computer.api.createSharingLink(
             computer.computerId,
             computer.computerCredential,
-            "1h",
+            { term: "1h" },
             AbortSignal.timeout(10_000),
         ),
     ).rejects.toMatchObject({ code: "unauthorized" });
     await expect(
-        computer.api.createSharingLink(computer.computerId, computerCredential, "1h", AbortSignal.timeout(10_000)),
+        computer.api.createSharingLink(
+            computer.computerId,
+            computerCredential,
+            { term: "1h" },
+            AbortSignal.timeout(10_000),
+        ),
     ).resolves.toMatchObject({ ticket: expect.stringMatching(/^clayton_share_v1_/u) });
 });

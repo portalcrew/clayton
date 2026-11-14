@@ -158,14 +158,19 @@ test("Given an agent that already left, When it leaves again, Then leaving succe
     await expect(helper.leaveTerminal({ access })).resolves.toBeUndefined();
 });
 
-test("Given a program that never stops redrawing, When an agent reads the screen, Then it gets the current frame at once", async () => {
+test("Given a program that never stops redrawing, When an agent waits for its first frame and reads the screen, Then each read is a whole frame", async () => {
     await using shared = await startSharedTerminal(relay.origin, redrawingTuiCommand);
     const access = await helper.joinTerminal({ link: shared.link.href });
+    // As the guide says: a program that just started takes a moment to draw, so wait for its first frame.
+    const first = await helper.interact({ access, waitFor: { text: "Redrawing TUI" } });
 
     const result = await helper.interact({ access });
 
+    expect(first.waited).toBe("text-appeared");
     expect(result.waited).toBe("not-waited");
-    expect(result.screen.lines[0]).toMatch(/^Redrawing TUI . frame \d+$/u);
+    expect(result.screen.lines).toEqual(
+        expect.arrayContaining([expect.stringMatching(/^Redrawing TUI . frame \d+$/u), "Press q to quit."]),
+    );
 });
 
 test("Given a program that never stops redrawing, When an agent presses a key and waits for its effect, Then the text appears", async () => {

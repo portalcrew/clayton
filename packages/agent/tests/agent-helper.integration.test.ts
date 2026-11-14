@@ -1,4 +1,5 @@
-import { writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createClaytonApi } from "@clayton/client";
@@ -18,14 +19,21 @@ let relay: LocalRelay;
 let helperDirectory: StateDirectory;
 let helper: typeof Helper;
 
-/** Saves the helper exactly as an agent would: the fenced script from the guide the relay serves. */
+/**
+ * Gets the helper exactly as the guide tells an agent to: download it from the address the guide gives, relative to
+ * the guide, and check its SHA-256 before using it.
+ */
 beforeAll(async () => {
     relay = await startLocalRelay();
-    const guide = await (await fetch(`${relay.origin}/doc/agent.md`)).text();
-    const script = /```js clayton-agent\n(.*?)\n```/su.exec(guide)?.[1];
-    if (script === undefined) {
-        throw new Error("The guide has no clayton-agent script");
+    const guideUrl = new URL("/doc/agent.md", relay.origin);
+    const guide = await (await fetch(guideUrl)).text();
+    const download = /\[`clayton-agent\.mjs`\]\((\.\/[^)]+)\)/u.exec(guide)?.[1];
+    const checksum = /SHA-256 `([0-9a-f]{64})`/u.exec(guide)?.[1];
+    if (download === undefined || checksum === undefined) {
+        throw new Error("The guide names no helper download and checksum");
     }
+    const script = new Uint8Array(await (await fetch(new URL(download, guideUrl))).arrayBuffer());
+    expect(createHash("sha256").update(script).digest("hex")).toBe(checksum);
     helperDirectory = await temporaryStateDirectory();
     const file = join(helperDirectory.path, "clayton-agent.mjs");
     await writeFile(file, script, { mode: 0o600 });
@@ -50,6 +58,7 @@ test("Given a terminal shared with an AI agent, When the agent joins and runs a 
         });
 
         expect(result.waited).toBe("text-appeared");
+        expect(result.screen.lines.every((line) => line === line.trimEnd())).toBe(true);
         expect(result.screen.lines.some((line) => line.includes("agent-42"))).toBe(true);
         expect(result.exitCode).toBeNull();
         const devices = await createClaytonApi(relay.origin, fetch).listDevices(
@@ -118,4 +127,60 @@ test("Given a link to an origin without https, When an agent joins with it, Then
     await expect(
         helper.joinTerminal({ link: "http://clayton.example/terminal/AAAAAAAAAAAAAAAAAAAAAA#ticket=x&key=y" }),
     ).rejects.toMatchObject({ code: "invalid_link" });
+});
+
+test("Given an agent that saved its access, When a later process loads it, Then that process can use the terminal", async () => {
+    const shared = await startSharedTerminal(relay.origin, testShell.command);
+    try {
+        const accessFile = join(helperDirectory.path, "access", "terminal.json");
+        await helper.saveAccess(accessFile, await helper.joinTerminal({ link: shared.link.href }));
+
+        const access = await helper.loadAccess(accessFile);
+        const result = await helper.interact({
+            access,
+            text: testShell.printSum("loaded", 6, 7),
+            keys: ["enter"],
+            waitFor: { text: "loaded-13" },
+        });
+
+        expect(result.waited).toBe("text-appeared");
+        if (process.platform !== "win32") {
+            expect((await stat(accessFile)).mode & 0o077).toBe(0);
+        }
+    } finally {
+        await shared.stop();
+    }
+});
+
+test("Given a command whose done marker the typed line does not contain, When the agent waits for the marker, Then it returns after the command's own output", async () => {
+    const shared = await startSharedTerminal(relay.origin, testShell.command);
+    try {
+        const access = await helper.joinTerminal({ link: shared.link.href });
+
+        // The guide's pattern: the shell joins the marker, so the echoed command line cannot match it.
+        const result = await helper.interact({
+            access,
+            text: `${testShell.printSum("work", 20, 1)}; ${testShell.printSum("CLAYTON_DONE", 0, 0)}`,
+            keys: ["enter"],
+            waitFor: { text: "CLAYTON_DONE-0" },
+        });
+
+        const screen = result.screen.lines.join("\n");
+        expect(result.waited).toBe("text-appeared");
+        expect(screen.indexOf("work-21")).toBeLessThan(screen.lastIndexOf("CLAYTON_DONE-0"));
+    } finally {
+        await shared.stop();
+    }
+});
+
+test("Given an agent that already left, When it leaves again, Then leaving succeeds", async () => {
+    const shared = await startSharedTerminal(relay.origin, testShell.command);
+    try {
+        const access = await helper.joinTerminal({ link: shared.link.href });
+        await helper.leaveTerminal({ access });
+
+        await expect(helper.leaveTerminal({ access })).resolves.toBeUndefined();
+    } finally {
+        await shared.stop();
+    }
 });

@@ -98,6 +98,7 @@ export type RevocationResponse = v.InferOutput<typeof revocationResponseSchema>;
 
 const apiErrorCodes = [
     "invalid_request",
+    "operation_not_found",
     "unauthorized",
     "forbidden_origin",
     "not_found",

@@ -43,6 +43,8 @@ See the [usage guide](docs/GUIDE.md) for access terms, revocation and known limi
 - **Access you control.** A sharing link works once, on one device, within 10 minutes. Devices keep access for a term
   you choose. Share with another person right from the browser, see every device with access, and disconnect any of
   them; `clayton revoke-all-access` ends all of it at once.
+- **Hand off to an AI agent.** Share with an agent, and it gets a guide, an encrypted helper, and OpenAPI and AsyncAPI
+  contracts to read and type into the same terminal, while you watch and can disconnect it.
 
 ## Your data
 

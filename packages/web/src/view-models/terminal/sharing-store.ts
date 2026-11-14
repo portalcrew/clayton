@@ -8,6 +8,8 @@ export type SharingLink =
     | {
           readonly kind: "ready";
           readonly url: string;
+          /** The same link, wrapped in what to paste into an AI agent's chat. */
+          readonly agentInstructions: string;
           /** The link works for one device until then. */
           readonly expiresAt: number;
           /** The device that opens it keeps access until then, when the relay says so. */
@@ -20,7 +22,22 @@ export type SharingLink =
 
 type CopyState = { readonly kind: "idle" } | { readonly kind: "copied" } | { readonly kind: "failed" };
 
+/** Who the link is for. It changes only how the same link is presented, never the link itself. */
+export type SharingRecipient = "person" | "agent";
+
+/** What a person pastes into an AI agent's chat: where to learn the protocol, then the one-time link. */
+function agentInstructions(origin: string, url: string): string {
+    return [
+        "Use Clayton to work in my terminal.",
+        `Read ${new URL("/doc/agent.md", origin).href} first. It provides the encrypted helper that reads and types into the terminal, and links the API contracts.`,
+        "Then join with this one-time link as that document describes. Keep it secret: it lets you see my terminal and type into it as me.",
+        url,
+    ].join("\n");
+}
+
 interface SharingState {
+    readonly recipient: SharingRecipient;
+    readonly chooseRecipient: (recipient: SharingRecipient) => void;
     readonly term: AccessTerm;
     readonly link: SharingLink;
     readonly copy: CopyState;
@@ -69,14 +86,16 @@ export function createSharingStore(
                     return;
                 }
                 const replacedPrevious = issued !== null;
+                const url = sharingLink(application.origin, computerId, {
+                    ticket: link.ticket,
+                    encryptionSecret: access.encryptionSecret,
+                });
                 issued = { linkId: link.linkId ?? null, term };
                 set({
                     link: {
                         kind: "ready",
-                        url: sharingLink(application.origin, computerId, {
-                            ticket: link.ticket,
-                            encryptionSecret: access.encryptionSecret,
-                        }),
+                        url,
+                        agentInstructions: agentInstructions(application.origin, url),
                         expiresAt: link.expiresAt,
                         accessExpiresAt: link.accessExpiresAt ?? null,
                         limitedBySharer: link.accessLimitedBySharer ?? false,
@@ -105,6 +124,8 @@ export function createSharingStore(
         };
 
         return {
+            recipient: "person",
+            chooseRecipient: (recipient) => set({ recipient, copy: { kind: "idle" } }),
             term: DEFAULT_ACCESS_TERM,
             link: { kind: "creating" },
             copy: { kind: "idle" },
@@ -134,7 +155,8 @@ export function createSharingStore(
                 if (link.kind !== "ready") {
                     return;
                 }
-                application.clipboard.writeText(link.url).then(
+                const text = get().recipient === "agent" ? link.agentInstructions : link.url;
+                application.clipboard.writeText(text).then(
                     () => {
                         if (!lifetime.signal.aborted) {
                             set({ copy: { kind: "copied" } });

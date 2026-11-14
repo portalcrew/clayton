@@ -59,6 +59,25 @@ test.each(testShells)(
     },
 );
 
+test("Given a person viewing a shared terminal, When an observer such as an AI agent joins and types, Then the terminal keeps the person's size", async () => {
+    const shared = await startSharedTerminal(relay.origin, testShell.command);
+    try {
+        const person = await joinAsViewer(shared.link, { cols: 80, rows: 24 });
+        person.connection.sendInput(`${testShell.printSum("person", 1, 2)}\r`);
+        await person.waitForScreen(/person-3/u);
+        const observerLink = await secondLink(relay.origin, shared.stateDirectory);
+
+        const observer = await joinAsViewer(observerLink, { cols: 132, rows: 50 }, { passive: true });
+        observer.connection.sendInput(`${testShell.printSum("observer", 2, 3)}\r`);
+        await person.waitForScreen(/observer-5/u);
+
+        expect(observer.size()).toEqual({ cols: 80, rows: 24 });
+        expect(person.size()).toEqual({ cols: 80, rows: 24 });
+    } finally {
+        await shared.stop();
+    }
+});
+
 test.runIf(process.platform === "win32")(
     "Given Windows with PowerShell 7 installed, When clayton share runs without a command, Then it shares PowerShell 7",
     async () => {

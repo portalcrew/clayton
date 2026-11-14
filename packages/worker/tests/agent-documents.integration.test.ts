@@ -1,0 +1,130 @@
+import { type LocalRelay, startLocalRelay } from "@clayton/test-support";
+import * as v from "valibot";
+import { afterAll, beforeAll, expect, test } from "vitest";
+import { joinDevice, registerComputer } from "./support/relay-client.ts";
+
+const APP_ORIGIN = "https://clayton.test";
+let relay: LocalRelay;
+
+beforeAll(async () => {
+    relay = await startLocalRelay({ appOrigin: APP_ORIGIN });
+});
+
+afterAll(async () => {
+    await relay.close();
+});
+
+/** The part of an OpenAPI document the scenarios rely on: methods and operation identifiers per path. */
+const pathsSchema = v.record(v.string(), v.record(v.string(), v.object({ operationId: v.string() })));
+
+async function readJson(path: string): Promise<Record<string, unknown>> {
+    const response = await fetch(`${relay.origin}${path}`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toContain("application/json");
+    const body: unknown = await response.json();
+    if (typeof body !== "object" || body === null) {
+        throw new Error(`${path} is not a JSON object`);
+    }
+    return Object.fromEntries(Object.entries(body));
+}
+
+/** Every local `$ref` in a document must point at something in the same document. */
+function unresolvedReferences(document: Record<string, unknown>): string[] {
+    const missing: string[] = [];
+    const resolve = (pointer: string): unknown =>
+        pointer
+            .slice(2)
+            .split("/")
+            .reduce<unknown>(
+                (node, segment) =>
+                    typeof node === "object" && node !== null
+                        ? Reflect.get(node, segment.replaceAll("~1", "/"))
+                        : undefined,
+                document,
+            );
+    const visit = (node: unknown) => {
+        if (Array.isArray(node)) {
+            node.forEach(visit);
+        } else if (typeof node === "object" && node !== null) {
+            for (const [key, value] of Object.entries(node)) {
+                if (key === "$ref" && typeof value === "string" && resolve(value) === undefined) {
+                    missing.push(value);
+                }
+                visit(value);
+            }
+        }
+    };
+    visit(document);
+    return missing;
+}
+
+test("Given an AI agent, When it reads the agent guide, Then it gets Markdown with the helper embedded and links to the contracts", async () => {
+    const response = await fetch(`${relay.origin}/doc/agent.md`);
+    const guide = await response.text();
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("text/markdown; charset=utf-8");
+    expect(guide).toMatch(/^# Use a shared Clayton terminal/u);
+    expect(guide).toMatch(/```js clayton-agent\n.*export\{/su);
+    expect(guide).not.toContain("{{AGENT_HELPER}}");
+    expect(guide).toContain("./api/openapi.json");
+    expect(guide).toContain("./api/asyncapi.json");
+});
+
+test("Given an AI agent, When it reads the API contracts, Then they describe every operation and every reference resolves", async () => {
+    const openApi = await readJson("/doc/api/openapi.json");
+    const asyncApi = await readJson("/doc/api/asyncapi.json");
+
+    expect(openApi).toMatchObject({ openapi: "3.1.0", info: { version: "1" } });
+    const operationIds = Object.values(v.parse(pathsSchema, openApi["paths"])).flatMap((methods) =>
+        Object.values(methods).map((operation) => operation.operationId),
+    );
+    expect(operationIds.toSorted()).toEqual(
+        [
+            "createConnectionTicket",
+            "createSharingLink",
+            "endDevice",
+            "joinDevice",
+            "listDevices",
+            "openViewer",
+        ].toSorted(),
+    );
+    expect(asyncApi).toMatchObject({
+        asyncapi: "3.0.0",
+        servers: { relay: { host: "clayton.test", protocol: "wss" } },
+    });
+    expect(JSON.stringify(asyncApi)).toContain("clayton.terminal.aes256gcm.v1");
+    expect(unresolvedReferences(openApi)).toEqual([]);
+    expect(unresolvedReferences(asyncApi)).toEqual([]);
+});
+
+test("Given the documented operations, When each is called as described, Then each reaches a real route", async () => {
+    const computer = await registerComputer(relay.origin);
+    const deviceCredential = await joinDevice(computer);
+    const openApi = await readJson("/doc/api/openapi.json");
+    const paths = Object.entries(v.parse(pathsSchema, openApi["paths"]));
+
+    const outcomes = await Promise.all(
+        paths.flatMap(([path, methods]) =>
+            Object.keys(methods).map(async (method) => {
+                const url = path
+                    .replace("{computerId}", computer.computerId)
+                    .replace("{deviceId}", "AAAAAAAAAAAAAAAAAAAAAA");
+                const response = await fetch(`${relay.origin}${url}`, {
+                    method: method.toUpperCase(),
+                    headers: { authorization: `Bearer ${deviceCredential}`, "content-type": "application/json" },
+                    ...(method === "get" || method === "delete" ? {} : { body: "{}" }),
+                });
+                const body: unknown = await response.json().catch(() => null);
+                return {
+                    route: `${method} ${path}`,
+                    reached: JSON.stringify(body).includes("operation_not_found") === false,
+                };
+            }),
+        ),
+    );
+
+    expect(outcomes.filter((outcome) => !outcome.reached)).toEqual([]);
+    const unknown = await fetch(`${relay.origin}/api/v1/computers/${computer.computerId}/no-such-operation`);
+    expect(await unknown.json()).toMatchObject({ error: { code: "operation_not_found" } });
+});

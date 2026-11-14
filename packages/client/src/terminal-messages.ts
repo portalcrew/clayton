@@ -22,7 +22,15 @@ export type TerminalSize = v.InferOutput<typeof terminalSizeSchema>;
  * later host process.
  */
 export const viewerMessageSchema = v.variant("kind", [
-    v.object({ kind: v.literal("hello"), size: terminalSizeSchema }),
+    v.object({
+        kind: v.literal("hello"),
+        size: terminalSizeSchema,
+        /**
+         * An observer, such as an AI agent, never changes the terminal's size: it reads and types at the size the
+         * people using the terminal chose. Hosts that predate this field treat every viewer as a participant.
+         */
+        passive: v.optional(v.boolean()),
+    }),
     v.object({ kind: v.literal("ready"), challenge: nonceSchema }),
     v.object({ kind: v.literal("input"), data: v.pipe(v.string(), v.maxLength(MAX_INPUT_LENGTH)) }),
     v.object({ kind: v.literal("resize"), size: terminalSizeSchema }),

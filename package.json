@@ -11,7 +11,7 @@
     },
     "scripts": {
         "dev": "vite",
-        "build": "vite build",
+        "build": "pnpm agent:codegen && vite build",
         "build:cli": "pnpm --filter @clayton/cli build",
         "typegen": "wrangler types worker-configuration.d.ts --include-env false",
         "typecheck": "pnpm typegen && pnpm --filter './packages/**' --recursive --if-present typecheck && pnpm typecheck:tooling",
@@ -27,10 +27,12 @@
         "test:cli": "pnpm --dir packages/cli test",
         "test:e2e": "pnpm --filter @clayton/e2e test",
         "check:static": "pnpm typecheck && pnpm build && pnpm lint && pnpm knip",
-        "ci:check": "pnpm check:static && pnpm test:worker && pnpm test:cli && pnpm test:web",
+        "ci:check": "pnpm check:static && pnpm test:worker && pnpm test:cli && pnpm test:agent && pnpm test:web",
         "db:generate:terminal-relay-do": "drizzle-kit generate --config drizzle/drizzle.terminal-relay-do.config.ts",
-        "postinstall": "node scripts/generate-sql-modules.ts && simple-git-hooks",
-        "postdb:generate:terminal-relay-do": "node scripts/generate-sql-modules.ts"
+        "postinstall": "node scripts/generate-sql-modules.ts && node scripts/generate-agent-documents.ts && simple-git-hooks",
+        "postdb:generate:terminal-relay-do": "node scripts/generate-sql-modules.ts",
+        "agent:codegen": "node scripts/generate-agent-documents.ts",
+        "test:agent": "pnpm --dir packages/agent test"
     },
     "simple-git-hooks": {
         "pre-commit": "pnpm typecheck && pnpm check:no-chinese && pnpm check:view-hooks && pnpm biome check --error-on-warnings --staged --files-ignore-unknown=true --no-errors-on-unmatched && pnpm check:architecture"
@@ -43,6 +45,7 @@
         "@vitejs/plugin-react": "catalog:",
         "dependency-cruiser": "catalog:",
         "drizzle-kit": "catalog:",
+        "esbuild": "catalog:",
         "knip": "catalog:",
         "simple-git-hooks": "catalog:",
         "typescript": "catalog:",

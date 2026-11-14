@@ -15,3 +15,5 @@ __screenshots__/
 
 # Generated verbatim from immutable SQL migrations.
 packages/**/generated/*-migrations.ts
+# Generated from packages/agent and packages/worker/content by scripts/generate-agent-documents.ts.
+packages/worker/src/worker/instructions/generated/

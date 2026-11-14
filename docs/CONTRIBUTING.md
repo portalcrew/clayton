@@ -56,6 +56,13 @@ CLAYTON_WORKER_CONFIG=/path/to/wrangler.production.jsonc pnpm build
 npx wrangler deploy
 ```
 
+### Agent documents
+
+`pnpm agent:codegen` bundles `packages/agent` into one ES module and embeds it, with
+`packages/worker/content/agent-guide.md`, in the guide the Worker serves at `/doc/agent.md`. Install, build, and the
+Worker and agent test scripts run it; run it yourself after changing the helper or the guide. The OpenAPI and AsyncAPI
+documents at `/doc/api/` are generated from the protocol schemas in `packages/client` at request time.
+
 ### Database migrations
 
 The relay's Durable Object schema lives in `packages/worker/src/terminal-relay/schema/terminal-relay-do`. After changing

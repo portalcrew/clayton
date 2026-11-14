@@ -59,7 +59,8 @@ export async function interact(options: {
     readonly access: TerminalAccess;
     readonly text?: string;
     readonly keys?: readonly Key[];
-    readonly waitFor?: { readonly text?: string; readonly settleMilliseconds?: number };
+    /** What to wait for after the input; `"nothing"` returns as soon as the input is sent. */
+    readonly waitFor?: { readonly text?: string; readonly settleMilliseconds?: number } | "nothing";
     /** How long to wait for the terminal and for output: 30 seconds by default, at most 120. */
     readonly timeoutMilliseconds?: number;
     readonly signal?: AbortSignal;
@@ -67,10 +68,13 @@ export async function interact(options: {
     const access = parseAccess(options.access);
     const timeout = Math.min(options.timeoutMilliseconds ?? DEFAULT_TIMEOUT_MILLISECONDS, MAX_TIMEOUT_MILLISECONDS);
     const input = (options.text ?? "") + keySequences(options.keys ?? []);
-    const waitText = options.waitFor?.text;
+    const waitFor = options.waitFor === "nothing" ? null : options.waitFor;
+    const waitText = waitFor?.text;
     const settle =
-        options.waitFor?.settleMilliseconds ??
-        (input.length > 0 && waitText === undefined ? DEFAULT_SETTLE_MILLISECONDS : null);
+        options.waitFor === "nothing"
+            ? null
+            : (waitFor?.settleMilliseconds ??
+              (input.length > 0 && waitText === undefined ? DEFAULT_SETTLE_MILLISECONDS : null));
 
     const terminal = await openTerminal(access, timeout, options.signal);
     try {
@@ -80,7 +84,7 @@ export async function interact(options: {
         const waited =
             waitText === undefined && settle === null
                 ? "not-waited"
-                : await waitForOutput(terminal, { text: waitText, settle, timeout });
+                : await waitForOutput(terminal, { text: waitText, settle, timeout, afterInput: input.length > 0 });
         return { screen: await terminal.read(), waited, exitCode: terminal.exitCode() };
     } finally {
         terminal.close();

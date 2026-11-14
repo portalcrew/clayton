@@ -22,6 +22,9 @@
         "packages/agent": {
             "entry": ["tests/**/*.integration.test.ts"],
             "includeEntryExports": false
+        },
+        "packages/test-support": {
+            "entry": ["src/redrawing-tui.mjs"]
         }
     },
     "ignoreBinaries": ["build"]

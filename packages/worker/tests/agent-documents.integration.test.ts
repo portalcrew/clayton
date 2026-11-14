@@ -74,6 +74,9 @@ test("Given an AI agent, When it reads the agent guide, Then it learns where to 
     expect(guide).toContain("./api/openapi.json");
     expect(guide).toContain("./api/asyncapi.json");
     expect(helper.headers.get("content-type")).toBe("text/javascript; charset=utf-8");
+    const notices = await (await fetch(new URL("/doc/agent/THIRD-PARTY-NOTICES.txt", relay.origin))).text();
+    expect(notices).toMatch(/^The Clayton agent helper includes the following third-party software/u);
+    expect(notices).toContain("@xterm/headless@");
     expect(guide).toContain(
         `${helperBytes.byteLength} bytes with SHA-256 \`${createHash("sha256").update(helperBytes).digest("hex")}\``,
     );

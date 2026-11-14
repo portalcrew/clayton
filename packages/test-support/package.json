@@ -2,7 +2,7 @@
     "name": "@clayton/test-support",
     "version": "0.0.0",
     "description": "Starts the real Clayton Worker locally for integration and end-to-end tests.",
-    "license": "Apache-2.0",
+    "license": "MIT",
     "private": true,
     "type": "module",
     "exports": {

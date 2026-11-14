@@ -6,9 +6,9 @@ import {
     MAX_TERMINAL_ROWS,
     type TerminalSize,
 } from "@clayton/client";
+import * as pty from "@lydell/node-pty";
 import xtermSerialize from "@xterm/addon-serialize";
 import xtermHeadless from "@xterm/headless";
-import * as pty from "node-pty";
 import { chunkText } from "./text-chunks.ts";
 
 // Both xterm packages are CommonJS without statically detectable named exports; the default import is the module.

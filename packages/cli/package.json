@@ -1,15 +1,33 @@
 {
-    "name": "@clayton/cli",
-    "version": "0.0.1",
-    "description": "Share a terminal, such as a Claude Code session, with your browser through Clayton.",
-    "license": "Apache-2.0",
-    "private": true,
+    "name": "@portalcrew/clayton",
+    "version": "0.0.0",
+    "description": "Share a terminal, such as a Claude Code session, with your browser or an AI agent through Clayton.",
+    "license": "MIT",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/portalcrew/clayton.git",
+        "directory": "packages/cli"
+    },
+    "bugs": {
+        "url": "https://github.com/portalcrew/clayton/issues"
+    },
+    "homepage": "https://github.com/portalcrew/clayton#readme",
+    "keywords": [
+        "terminal",
+        "pty",
+        "remote",
+        "claude-code",
+        "share"
+    ],
     "type": "module",
     "bin": {
         "clayton": "dist/cli.js"
     },
     "files": [
-        "dist"
+        "dist",
+        "LICENSE",
+        "NOTICE",
+        "THIRD-PARTY-NOTICES.txt"
     ],
     "engines": {
         "node": "^24.20.0"
@@ -18,13 +36,16 @@
         "linux",
         "win32"
     ],
+    "publishConfig": {
+        "access": "public"
+    },
     "scripts": {
         "build": "node scripts/build.ts",
         "typecheck": "tsc --project tsconfig.json",
         "test": "vitest run --config vitest.config.ts"
     },
     "dependencies": {
-        "node-pty": "catalog:"
+        "@lydell/node-pty": "1.2.0-beta.18"
     },
     "devDependencies": {
         "@clayton/client": "workspace:*",

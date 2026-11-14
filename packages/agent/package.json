@@ -2,7 +2,7 @@
     "name": "@clayton/agent",
     "version": "0.0.0",
     "description": "The helper an AI agent runs to use a shared Clayton terminal. The Worker serves it inline in /doc/agent.md.",
-    "license": "Apache-2.0",
+    "license": "MIT",
     "private": true,
     "type": "module",
     "exports": {

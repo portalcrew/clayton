@@ -22,7 +22,8 @@ if (digest !== "{{AGENT_HELPER_SHA256}}") throw new Error("Incomplete or altered
 ```
 
 The helper is the same encrypted protocol implementation Clayton's browser application uses, bundled into one file.
-It needs no package installation and talks only to the Clayton origin in the link. Keep your own scripts in the same
+It needs no package installation and talks only to the Clayton origin in the link. Its third-party licenses are in
+[`THIRD-PARTY-NOTICES.txt`](./agent/THIRD-PARTY-NOTICES.txt). Keep your own scripts in the same
 directory so `import ... from "./clayton-agent.mjs"` finds it.
 
 ## Join once, keep the access

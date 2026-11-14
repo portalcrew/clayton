@@ -54,4 +54,4 @@ clayton share --relay https://<你的-clayton-地址> -- claude
 
 ## 许可证
 
-[Apache License 2.0](LICENSE)。
+[MIT 许可证](LICENSE)。

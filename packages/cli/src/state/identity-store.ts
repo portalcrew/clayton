@@ -39,12 +39,21 @@ export function createIdentityStore(stateDirectory: string): IdentityStore {
     const pathFor = (relayOrigin: string) =>
         join(directory, `${createHash("sha256").update(relayOrigin).digest("hex").slice(0, 32)}.json`);
 
-    const prepare = async () => {
-        for (const path of [stateDirectory, directory]) {
-            await mkdir(path, { recursive: true, mode: 0o700 });
-            await chmod(path, 0o700);
-        }
-        await adoptLegacyIdentity();
+    // Directories and the legacy identity are settled once per store, before its first operation.
+    let prepared: Promise<void> | null = null;
+    const prepare = () => {
+        prepared ??= (async () => {
+            for (const path of [stateDirectory, directory]) {
+                await mkdir(path, { recursive: true, mode: 0o700 });
+                await chmod(path, 0o700);
+            }
+            await adoptLegacyIdentity();
+        })().catch((error: unknown) => {
+            // A failed preparation, such as a permission error the person then fixes, is retried next time.
+            prepared = null;
+            throw error;
+        });
+        return prepared;
     };
 
     const writeTemporary = async (identity: ComputerIdentity): Promise<string> => {
@@ -59,26 +68,36 @@ export function createIdentityStore(stateDirectory: string): IdentityStore {
         return temporary;
     };
 
-    const create = async (identity: ComputerIdentity): Promise<ComputerIdentity> => {
-        await prepare();
-        const path = pathFor(identity.relayOrigin);
+    /**
+     * Stores the identity only if its relay has none yet. Linking fails when the target exists, so exactly one
+     * concurrent writer wins, where rename would overwrite. Returns whether this call stored it.
+     */
+    const storeIfAbsent = async (identity: ComputerIdentity): Promise<boolean> => {
         const temporary = await writeTemporary(identity);
         try {
-            // Linking fails when the target exists, so exactly one concurrent creator wins; rename would overwrite.
-            await link(temporary, path);
-            return identity;
+            await link(temporary, pathFor(identity.relayOrigin));
+            return true;
         } catch (error) {
-            if (!isCode(error, "EEXIST")) {
-                throw error;
+            if (isCode(error, "EEXIST")) {
+                return false;
             }
-            const existing = await readIdentity(path);
-            if (existing === null) {
-                throw new ClaytonError("invalid_state_file", `${path} disappeared while it was being created`);
-            }
-            return existing;
+            throw error;
         } finally {
             await unlink(temporary).catch(() => undefined);
         }
+    };
+
+    const create = async (identity: ComputerIdentity): Promise<ComputerIdentity> => {
+        await prepare();
+        if (await storeIfAbsent(identity)) {
+            return identity;
+        }
+        const path = pathFor(identity.relayOrigin);
+        const existing = await readIdentity(path);
+        if (existing === null) {
+            throw new ClaytonError("invalid_state_file", `${path} disappeared while it was being created`);
+        }
+        return existing;
     };
 
     /** Moves an identity from the single-file layout into the per-relay layout, once. */
@@ -88,17 +107,7 @@ export function createIdentityStore(stateDirectory: string): IdentityStore {
         if (legacy === null) {
             return;
         }
-        const path = pathFor(legacy.relayOrigin);
-        const temporary = await writeTemporary(legacy);
-        try {
-            await link(temporary, path);
-        } catch (error) {
-            if (!isCode(error, "EEXIST")) {
-                throw error;
-            }
-        } finally {
-            await unlink(temporary).catch(() => undefined);
-        }
+        await storeIfAbsent(legacy);
         await unlink(legacyPath).catch((error: unknown) => {
             if (!isCode(error, "ENOENT")) {
                 throw error;

@@ -1,5 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createClaytonApi, generateEncryptionSecret, sharingLink } from "@clayton/client";
 import {
@@ -8,6 +7,7 @@ import {
     runClayton,
     startLocalRelay,
     startSharedTerminal,
+    temporaryStateDirectory,
     testShell,
     testShells,
 } from "@clayton/test-support";
@@ -113,7 +113,8 @@ test("Given a viewer of a shared terminal, When the owner revokes all access, Th
 });
 
 test("Given two clayton share processes starting together on a new computer, When the owner revokes all access, Then no device of either keeps access", async () => {
-    const stateDirectory = await mkdtemp(join(tmpdir(), "clayton-state-"));
+    await using state = await temporaryStateDirectory();
+    const stateDirectory = state.path;
     const shares = await Promise.all([
         startSharedTerminal(relay.origin, testShell.command, { stateDirectory }),
         startSharedTerminal(relay.origin, testShell.command, { stateDirectory }),
@@ -127,13 +128,13 @@ test("Given two clayton share processes starting together on a new computer, Whe
         expect(await Promise.all(devices.map((device) => device.canConnect()))).toEqual([false, false]);
     } finally {
         await Promise.all(shares.map((shared) => shared.stop()));
-        await rm(stateDirectory, { recursive: true, force: true });
     }
 });
 
 test("Given a computer that shared through two relays, When the owner revokes all access, Then devices on both relays lose access", async () => {
     const otherRelay = await startLocalRelay();
-    const stateDirectory = await mkdtemp(join(tmpdir(), "clayton-state-"));
+    await using state = await temporaryStateDirectory();
+    const stateDirectory = state.path;
     const onFirst = await startSharedTerminal(relay.origin, testShell.command, { stateDirectory });
     const onSecond = await startSharedTerminal(otherRelay.origin, testShell.command, { stateDirectory });
     try {
@@ -146,12 +147,12 @@ test("Given a computer that shared through two relays, When the owner revokes al
     } finally {
         await Promise.all([onFirst.stop(), onSecond.stop()]);
         await otherRelay.close();
-        await rm(stateDirectory, { recursive: true, force: true });
     }
 });
 
 test("Given an installation that saved its identity before identities were kept per relay, When it shares and then revokes all access, Then the earlier Computer's devices lose access", async () => {
-    const stateDirectory = await mkdtemp(join(tmpdir(), "clayton-state-"));
+    await using state = await temporaryStateDirectory();
+    const stateDirectory = state.path;
     const api = createClaytonApi(relay.origin, fetch);
     const computer = await api.createComputer(AbortSignal.timeout(10_000));
     const encryptionSecret = generateEncryptionSecret();
@@ -179,7 +180,6 @@ test("Given an installation that saved its identity before identities were kept 
         expect(await earlierDevice.canConnect()).toBe(false);
     } finally {
         await shared.stop();
-        await rm(stateDirectory, { recursive: true, force: true });
     }
 });
 

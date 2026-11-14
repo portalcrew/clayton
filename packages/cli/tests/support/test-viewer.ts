@@ -1,5 +1,6 @@
 import {
     type ClaytonApi,
+    ClaytonApiError,
     connectViewer,
     createClaytonApi,
     importTerminalKey,
@@ -18,6 +19,34 @@ export interface TestViewer {
     readonly screen: () => string;
     readonly waitForScreen: (pattern: RegExp) => Promise<void>;
     readonly closed: Promise<ViewerClosure>;
+}
+
+/** A device that redeemed a sharing link, without opening a terminal channel. */
+export interface JoinedDevice {
+    /** Whether the relay would still let this device open the terminal. */
+    readonly canConnect: () => Promise<boolean>;
+}
+
+export async function joinDevice(link: URL): Promise<JoinedDevice> {
+    const grant = parseSharingGrant(link.hash);
+    if (grant === null) {
+        throw new Error(`No sharing grant in ${link.href}`);
+    }
+    const computerId = computerIdFromLink(link);
+    const api = createClaytonApi(link.origin, fetch);
+    const { deviceCredential } = await api.joinDevice(computerId, grant.ticket, AbortSignal.timeout(10_000));
+    return {
+        canConnect: () =>
+            api.createConnectionTicket(computerId, deviceCredential, AbortSignal.timeout(10_000)).then(
+                () => true,
+                (error: unknown) => {
+                    if (error instanceof ClaytonApiError && error.code === "access_ended") {
+                        return false;
+                    }
+                    throw error;
+                },
+            ),
+    };
 }
 
 export async function joinAsViewer(link: URL, size: TerminalSize = { cols: 80, rows: 24 }): Promise<TestViewer> {

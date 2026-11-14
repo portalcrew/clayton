@@ -13,7 +13,8 @@ Opening the link makes the browser a **device** of that Computer. The device ope
 
 One Clayton installation on an operating-system account, identified by a random Computer ID. It owns a **Computer credential**,
 which authorizes sharing and revocation, and an **encryption secret**, which never leaves the Computer except inside
-sharing link fragments. Both live in the local identity file. Access to one Computer never grants access to another.
+sharing link fragments. Both live in the local identity file for that relay; an installation that shares through
+several relays is one Computer on each. Access to one Computer never grants access to another.
 
 ## Host
 

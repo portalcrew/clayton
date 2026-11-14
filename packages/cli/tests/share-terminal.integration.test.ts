@@ -1,4 +1,7 @@
-import { createClaytonApi, sharingLink } from "@clayton/client";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createClaytonApi, generateEncryptionSecret, sharingLink } from "@clayton/client";
 import {
     computerIdFromLink,
     type LocalRelay,
@@ -10,7 +13,7 @@ import {
 } from "@clayton/test-support";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { createIdentityStore } from "../src/state/identity-store.ts";
-import { joinAsViewer } from "./support/test-viewer.ts";
+import { joinAsViewer, joinDevice } from "./support/test-viewer.ts";
 
 let relay: LocalRelay;
 
@@ -109,9 +112,80 @@ test("Given a viewer of a shared terminal, When the owner revokes all access, Th
     }
 });
 
+test("Given two clayton share processes starting together on a new computer, When the owner revokes all access, Then no device of either keeps access", async () => {
+    const stateDirectory = await mkdtemp(join(tmpdir(), "clayton-state-"));
+    const shares = await Promise.all([
+        startSharedTerminal(relay.origin, testShell.command, { stateDirectory }),
+        startSharedTerminal(relay.origin, testShell.command, { stateDirectory }),
+    ]);
+    try {
+        const devices = await Promise.all(shares.map((shared) => joinDevice(shared.link)));
+
+        const revoke = await runClayton(["revoke-all-access"], stateDirectory);
+
+        expect(revoke.code).toBe(0);
+        expect(await Promise.all(devices.map((device) => device.canConnect()))).toEqual([false, false]);
+    } finally {
+        await Promise.all(shares.map((shared) => shared.stop()));
+        await rm(stateDirectory, { recursive: true, force: true });
+    }
+});
+
+test("Given a computer that shared through two relays, When the owner revokes all access, Then devices on both relays lose access", async () => {
+    const otherRelay = await startLocalRelay();
+    const stateDirectory = await mkdtemp(join(tmpdir(), "clayton-state-"));
+    const onFirst = await startSharedTerminal(relay.origin, testShell.command, { stateDirectory });
+    const onSecond = await startSharedTerminal(otherRelay.origin, testShell.command, { stateDirectory });
+    try {
+        const devices = [await joinDevice(onFirst.link), await joinDevice(onSecond.link)];
+
+        const revoke = await runClayton(["revoke-all-access"], stateDirectory);
+
+        expect(revoke.code).toBe(0);
+        expect(await Promise.all(devices.map((device) => device.canConnect()))).toEqual([false, false]);
+    } finally {
+        await Promise.all([onFirst.stop(), onSecond.stop()]);
+        await otherRelay.close();
+        await rm(stateDirectory, { recursive: true, force: true });
+    }
+});
+
+test("Given an installation that saved its identity before identities were kept per relay, When it shares and then revokes all access, Then the earlier Computer's devices lose access", async () => {
+    const stateDirectory = await mkdtemp(join(tmpdir(), "clayton-state-"));
+    const api = createClaytonApi(relay.origin, fetch);
+    const computer = await api.createComputer(AbortSignal.timeout(10_000));
+    const encryptionSecret = generateEncryptionSecret();
+    await writeFile(
+        join(stateDirectory, "identity.json"),
+        JSON.stringify({ version: 1, relayOrigin: relay.origin, ...computer, encryptionSecret }),
+        { mode: 0o600 },
+    );
+    const { ticket } = await api.createSharingLink(
+        computer.computerId,
+        computer.computerCredential,
+        "1h",
+        AbortSignal.timeout(10_000),
+    );
+    const earlierDevice = await joinDevice(
+        new URL(sharingLink(relay.origin, computer.computerId, { ticket, encryptionSecret })),
+    );
+    const shared = await startSharedTerminal(relay.origin, testShell.command, { stateDirectory });
+    try {
+        expect(computerIdFromLink(shared.link)).toBe(computer.computerId);
+
+        const revoke = await runClayton(["revoke-all-access"], stateDirectory);
+
+        expect(revoke.code).toBe(0);
+        expect(await earlierDevice.canConnect()).toBe(false);
+    } finally {
+        await shared.stop();
+        await rm(stateDirectory, { recursive: true, force: true });
+    }
+});
+
 /** Issues another sharing link for the same Computer with the identity `clayton share` saved. */
 async function secondLink(relayOrigin: string, stateDirectory: string): Promise<URL> {
-    const identity = await createIdentityStore(stateDirectory).read();
+    const identity = await createIdentityStore(stateDirectory).read(relayOrigin);
     if (identity === null) {
         throw new Error("clayton share saved no identity");
     }

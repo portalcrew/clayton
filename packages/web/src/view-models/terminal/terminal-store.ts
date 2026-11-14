@@ -143,6 +143,12 @@ export function createTerminalStore(application: ClaytonApplication, computerId:
             if (signal.aborted) {
                 return;
             }
+            const phase = get().phase;
+            // The host ends sharing after its program exits. Keep the final screen and exit code on the page; the person
+            // reconnects explicitly when the terminal is shared again.
+            if (phase.kind === "live" && phase.exitCode !== null && closure.kind !== "access-ended") {
+                return;
+            }
             switch (closure.kind) {
                 case "closed":
                     return;

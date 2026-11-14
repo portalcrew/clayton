@@ -9,29 +9,49 @@ them. The fragment holds the terminal's encryption secret; it stays on your mach
 
 ## Get the helper
 
-Use Node.js 24. Save the complete fenced script below as a private local file named `clayton-agent.mjs`. It is the same
-encrypted protocol implementation Clayton's browser application uses, bundled into one file; it needs no package
-installation and talks only to the Clayton origin in the link.
-
-```js clayton-agent
-{{AGENT_HELPER}}
-```
-
-## Join once
-
-Join with the one-time link, then store the returned access in a private file (for example with mode `0600`). A link
-works once, within 10 minutes of being shared; if joining reports `sharing_link_invalid`, ask the person for a new
-link. The person sees you in their device list with the label you give and can disconnect you at any time.
+Use Node.js 24. Make a private working directory (for example with mode `0700`), download
+[`clayton-agent.mjs`](./agent/clayton-agent.mjs) into it (the address is relative to this document), and check the
+download before using it: it is {{AGENT_HELPER_BYTES}} bytes with SHA-256 `{{AGENT_HELPER_SHA256}}`. Run this check
+in that directory:
 
 ```js
-import { joinTerminal } from "./clayton-agent.mjs";
-const access = await joinTerminal({ link, label: "Codex agent · Linux" });
-// Persist `access` privately. It is as secret as the link.
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+const digest = createHash("sha256").update(readFileSync("clayton-agent.mjs")).digest("hex");
+if (digest !== "{{AGENT_HELPER_SHA256}}") throw new Error("Incomplete or altered download; fetch it again.");
 ```
+
+The helper is the same encrypted protocol implementation Clayton's browser application uses, bundled into one file.
+It needs no package installation and talks only to the Clayton origin in the link. Keep your own scripts in the same
+directory so `import ... from "./clayton-agent.mjs"` finds it.
+
+## Join once, keep the access
+
+`link` is the sharing link exactly as the person gave it, wherever they put it: the full URL, including the part
+after `#` (surrounding whitespace is ignored). Join with it once and save the returned access with `saveAccess`, which
+writes a file only your account can read. Then delete every copy of the link you made; the saved access replaces it.
+A link works once, within 10 minutes of being shared; if joining reports `sharing_link_invalid`, ask the person for a
+new link. The person sees you in their device list under your label and can disconnect you at any time.
+
+```js
+import { joinTerminal, saveAccess } from "./clayton-agent.mjs";
+const access = await joinTerminal({ link, label: "<your agent name> · <operating system>" });
+await saveAccess("./access.json", access);
+```
+
+Later steps, in the same process or a new one, load it again:
+
+```js
+import { loadAccess } from "./clayton-agent.mjs";
+const access = await loadAccess("./access.json");
+```
+
+`access.accessExpiresAt` is when your access ends, in milliseconds since the epoch. It never outlasts the access of
+the person who shared with you, and it cannot be renewed: after it, ask the person for a new link.
 
 ## Read and type
 
-Every call opens the terminal, does one thing, and closes it again, so you can run each step as a separate process.
+Every call opens the terminal, does one thing, and closes it again, so each step can be its own process.
 
 ```js
 import { interact } from "./clayton-agent.mjs";
@@ -39,11 +59,19 @@ import { interact } from "./clayton-agent.mjs";
 // Read the screen.
 const { screen } = await interact({ access });
 
-// Type a command and press Enter; returns once the output settles for a second.
-const result = await interact({ access, text: "ls -la", keys: ["enter"] });
+// Type a command and press Enter; returns once the output has been quiet for a second.
+await interact({ access, text: "ls -la", keys: ["enter"] });
 
-// Wait until specific text appears after your input, for up to two minutes.
-await interact({ access, text: "npm test", keys: ["enter"], waitFor: { text: "passing" }, timeoutMilliseconds: 120000 });
+// Wait until the command has finished: print a marker the typed line does not contain. The terminal echoes what
+// you type, so split the marker for the shell to join; `""` (bash, zsh) or `+` (PowerShell) does that.
+// The exit status follows the marker. This also works for commands that print nothing.
+const done = await interact({
+    access,
+    text: 'npm test; echo CLAYTON_""DONE_$?', // PowerShell: npm test; "CLAYTON_" + "DONE_$LASTEXITCODE"
+    keys: ["enter"],
+    waitFor: { text: "CLAYTON_DONE_" },
+    timeoutMilliseconds: 120000,
+});
 
 // Answer a full-screen program such as Claude Code: move, confirm, or interrupt.
 await interact({ access, keys: ["down", "enter"] });
@@ -52,23 +80,30 @@ await interact({ access, keys: ["escape"] });
 
 `interact` returns `{ screen, waited, exitCode }`:
 
-- `screen` is `{ title, cols, rows, cursor: { row, col }, lines }`, one string per visible row.
+- `screen` is `{ title, cols, rows, cursor: { row, col }, lines }`: one string per visible row, without trailing
+  spaces.
 - `waited` is `text-appeared`, `output-settled`, `timed-out`, or `not-waited`. A timeout is not an error; read the
   screen and decide.
 - `exitCode` is the shared program's exit code once it has exited, otherwise `null`.
 
-Keys: `enter`, `tab`, `shift-tab`, `escape`, `backspace`, `up`, `down`, `left`, `right`, `ctrl-c`, `ctrl-d`,
-`ctrl-z`. `waitFor.text` only counts output that arrives after your input; pick text the command prints but the
-command line itself does not contain. You never change the terminal's size: you see it at the size the people using it
-chose.
+Options: `text` is typed as is; `keys` are pressed after it, from `enter`, `tab`, `shift-tab`, `escape`, `backspace`,
+`up`, `down`, `left`, `right`, `ctrl-c`, `ctrl-d`, `ctrl-z`. Without `waitFor`, a call that types waits until output is
+quiet for one second (`waitFor.settleMilliseconds` changes that), and a call that only reads does not wait.
+`waitFor.text` is looked for in the rendered screen, rows joined by newlines, each time output arrives after your
+input; that output includes the terminal echoing what you typed, so wait for text the typed line does not contain, and
+keep it short so it does not wrap. Quiet output only means the program paused: to know a command finished, and how,
+use a marker. `timeoutMilliseconds` bounds both waiting for the
+terminal and waiting for output: 30 seconds by default, at most 120. You never change the terminal's size: you see it
+at the size the people using it chose.
 
 ## Leave
 
-When the work is done, or the person asks, leave. Your access ends and the device list no longer shows you.
+When the work is done, or the person asks, leave. Your access ends and the device list no longer shows you. Leaving
+again, or after your access already ended, also succeeds. Then delete your working directory.
 
 ```js
-import { leaveTerminal } from "./clayton-agent.mjs";
-await leaveTerminal({ access });
+import { leaveTerminal, loadAccess } from "./clayton-agent.mjs";
+await leaveTerminal({ access: await loadAccess("./access.json") });
 ```
 
 ## Errors
@@ -77,8 +112,10 @@ Errors carry a machine-readable `code`; branch on it, never on the message.
 
 - `invalid_link`: not a Clayton sharing link. Ask for the link exactly as shared.
 - `sharing_link_invalid`: the link was used, expired, or revoked. Ask for a new link.
+- `invalid_access`: the saved access is missing or damaged. Join again with a new link.
 - `access_ended` or `unauthorized`: your access expired or someone disconnected you. Stop, and tell the person.
 - `host_offline`: the terminal stayed unshared for the whole timeout. Tell the person.
+- `invalid_key`: a key name is not in the list above.
 - `connection_lost` or `operation_timed_out`: retry the same call once, then tell the person.
 
 ## Contracts

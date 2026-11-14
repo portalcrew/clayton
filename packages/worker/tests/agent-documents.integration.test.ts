@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { type LocalRelay, startLocalRelay } from "@clayton/test-support";
 import * as v from "valibot";
 import { afterAll, beforeAll, expect, test } from "vitest";
@@ -58,17 +59,24 @@ function unresolvedReferences(document: Record<string, unknown>): string[] {
     return missing;
 }
 
-test("Given an AI agent, When it reads the agent guide, Then it gets Markdown with the helper embedded and links to the contracts", async () => {
+test("Given an AI agent, When it reads the agent guide, Then it learns where to download the helper and how to check it", async () => {
     const response = await fetch(`${relay.origin}/doc/agent.md`);
     const guide = await response.text();
+    const helper = await fetch(new URL("/doc/agent/clayton-agent.mjs", relay.origin));
+    const helperBytes = new Uint8Array(await helper.arrayBuffer());
 
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("text/markdown; charset=utf-8");
     expect(guide).toMatch(/^# Use a shared Clayton terminal/u);
-    expect(guide).toMatch(/```js clayton-agent\n.*export\{/su);
-    expect(guide).not.toContain("{{AGENT_HELPER}}");
+    expect(guide.length).toBeLessThan(16 * 1024);
+    expect(guide).not.toContain("{{");
+    expect(guide).toContain("[`clayton-agent.mjs`](./agent/clayton-agent.mjs)");
     expect(guide).toContain("./api/openapi.json");
     expect(guide).toContain("./api/asyncapi.json");
+    expect(helper.headers.get("content-type")).toBe("text/javascript; charset=utf-8");
+    expect(guide).toContain(
+        `${helperBytes.byteLength} bytes with SHA-256 \`${createHash("sha256").update(helperBytes).digest("hex")}\``,
+    );
 });
 
 test("Given an AI agent, When it reads the API contracts, Then they describe every operation and every reference resolves", async () => {

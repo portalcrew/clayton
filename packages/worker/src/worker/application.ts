@@ -4,7 +4,7 @@ import * as v from "valibot";
 import { type CloudBindings, type RelayBindings, relayBindings } from "../contracts/bindings.ts";
 import { CLIENT_LOCATION_HEADER, encodeClientLocation, locateRequest } from "../contracts/client-location.ts";
 import { errorResponse, RelayError } from "../contracts/relay-error.ts";
-import { agentGuide, asyncApiDocument, openApiDocument } from "./instructions/agent-documents.ts";
+import { agentGuide, agentHelperSource, asyncApiDocument, openApiDocument } from "./instructions/agent-documents.ts";
 
 type WorkerEnvironment = { readonly Bindings: CloudBindings; readonly Variables: { readonly relay: RelayBindings } };
 
@@ -32,7 +32,14 @@ export function createApplication() {
     // Public documents for AI agents. They hold no secrets and may be cached briefly.
     const documentHeaders = { "cache-control": "public, max-age=0, s-maxage=300" } as const;
     app.get("/doc/agent.md", (context) =>
-        context.body(agentGuide(), 200, { ...documentHeaders, "content-type": "text/markdown; charset=utf-8" }),
+        context.body(agentGuide, 200, { ...documentHeaders, "content-type": "text/markdown; charset=utf-8" }),
+    );
+    app.get("/doc/agent/clayton-agent.mjs", (context) =>
+        context.body(agentHelperSource, 200, {
+            ...documentHeaders,
+            "content-type": "text/javascript; charset=utf-8",
+            "x-content-type-options": "nosniff",
+        }),
     );
     app.get("/doc/api/openapi.json", (context) =>
         context.json(openApiDocument(), 200, { ...documentHeaders, "access-control-allow-origin": "*" }),

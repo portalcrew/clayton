@@ -1,13 +1,4 @@
 export { type LocalRelay, startLocalRelay } from "./local-relay.ts";
-export {
-    computerIdFromLink,
-    redrawingTuiCommand,
-    runClayton,
-    type SharedTerminal,
-    type StateDirectory,
-    startSharedTerminal,
-    type TestShell,
-    temporaryStateDirectory,
-    testShell,
-    testShells,
-} from "./shared-terminal.ts";
+export { computerIdFromLink, runClayton, type SharedTerminal, startSharedTerminal } from "./shared-terminal.ts";
+export { type StateDirectory, temporaryStateDirectory } from "./state-directory.ts";
+export { redrawingTuiCommand, type TestShell, testShell, testShells } from "./test-shells.ts";

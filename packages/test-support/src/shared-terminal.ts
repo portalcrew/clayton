@@ -1,13 +1,13 @@
 import { type ChildProcess, type ChildProcessByStdio, spawn, spawnSync } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Readable, Writable } from "node:stream";
+import { temporaryStateDirectory } from "./state-directory.ts";
 
 const entrypoint = join(import.meta.dirname, "../../cli/src/cli/entrypoint.ts");
 
 /** A `clayton share` process started exactly as a person would, without an interactive local terminal. */
-export interface SharedTerminal {
+/** Stops on `await using`, like `stop()`. */
+export interface SharedTerminal extends AsyncDisposable {
     readonly link: URL;
     readonly stateDirectory: string;
     readonly output: () => string;
@@ -55,6 +55,11 @@ export async function startSharedTerminal(
         child.stdout.on("data", look);
         void exited.then((code) => reject(new Error(`clayton share exited with ${code}:\n${output}`)));
     });
+    const stop = async () => {
+        stopProcess(child);
+        await exited;
+        await owned?.[Symbol.asyncDispose]();
+    };
     return {
         link,
         stateDirectory,
@@ -75,11 +80,8 @@ export async function startSharedTerminal(
                 check();
             }),
         exited,
-        stop: async () => {
-            stopProcess(child);
-            await exited;
-            await owned?.[Symbol.asyncDispose]();
-        },
+        stop,
+        [Symbol.asyncDispose]: stop,
     };
 }
 
@@ -120,66 +122,3 @@ function stopProcess(child: ChildProcess): void {
     }
     child.kill("SIGTERM");
 }
-
-/** A shell to share in scenarios, and a command line that makes it print `<label>-<a + b>`. */
-export interface TestShell {
-    readonly name: string;
-    readonly command: readonly string[];
-    readonly printSum: (label: string, a: number, b: number) => string;
-    /** A command line that makes the shell itself pause for a second before the next command. */
-    readonly pause: string;
-}
-
-const posixSum = (label: string, a: number, b: number) => `echo ${label}-$((${a} + ${b}))`;
-const powerShellSum = (label: string, a: number, b: number) => `Write-Output ("${label}-" + (${a} + ${b}))`;
-
-/**
- * Every shell scenarios must work with on this platform. The typed input never contains the printed result, so seeing
- * `<label>-<sum>` proves the shell ran the command rather than merely echoing keystrokes.
- */
-export const testShells: readonly [TestShell, ...TestShell[]] =
-    process.platform === "win32"
-        ? [
-              {
-                  name: "Windows PowerShell",
-                  command: ["powershell.exe", "-NoLogo", "-NoProfile"],
-                  printSum: powerShellSum,
-                  pause: "Start-Sleep -Seconds 1",
-              },
-              {
-                  name: "PowerShell 7",
-                  command: ["pwsh.exe", "-NoLogo", "-NoProfile"],
-                  printSum: powerShellSum,
-                  pause: "Start-Sleep -Seconds 1",
-              },
-              {
-                  name: "Command Prompt",
-                  command: ["cmd.exe", "/d"],
-                  // `call` expands the variable after `set /a` assigned it; a plain `%sum%` expands too early.
-                  printSum: (label, a, b) => `set /a sum=${a}+${b} >nul & call echo ${label}-%sum%`,
-                  pause: "ping -n 2 127.0.0.1 >nul",
-              },
-          ]
-        : [
-              { name: "sh", command: ["sh"], printSum: posixSum, pause: "sleep 1" },
-              { name: "bash", command: ["bash", "--norc", "--noprofile"], printSum: posixSum, pause: "sleep 1" },
-          ];
-
-/** The shell for scenarios whose subject is not the shell itself. */
-export const testShell: TestShell = testShells[0];
-
-/** A private, empty Clayton state directory that `await using` removes when the scenario ends. */
-export interface StateDirectory extends AsyncDisposable {
-    readonly path: string;
-}
-
-export async function temporaryStateDirectory(): Promise<StateDirectory> {
-    const path = await mkdtemp(join(tmpdir(), "clayton-state-"));
-    return { path, [Symbol.asyncDispose]: () => rm(path, { recursive: true, force: true }) };
-}
-
-/** A full-screen program that redraws itself every 50 ms until "q" is pressed. Runs anywhere Node does. */
-export const redrawingTuiCommand: readonly string[] = [
-    process.execPath,
-    join(import.meta.dirname, "redrawing-tui.mjs"),
-];

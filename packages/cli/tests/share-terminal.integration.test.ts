@@ -28,107 +28,83 @@ afterAll(async () => {
 test.each(testShells)(
     "Given a shared $name, When a viewer opens the link and types a command, Then the viewer sees its output",
     async (shell) => {
-        const shared = await startSharedTerminal(relay.origin, shell.command);
-        try {
-            const viewer = await joinAsViewer(shared.link);
+        await using shared = await startSharedTerminal(relay.origin, shell.command);
+        const viewer = await joinAsViewer(shared.link);
 
-            viewer.connection.sendInput(`${shell.printSum("clayton", 40, 2)}\r`);
+        viewer.connection.sendInput(`${shell.printSum("clayton", 40, 2)}\r`);
 
-            await viewer.waitForScreen(/clayton-42/u);
-        } finally {
-            await shared.stop();
-        }
+        await viewer.waitForScreen(/clayton-42/u);
     },
 );
 
 test.each(testShells)(
     "Given a viewer typing in a shared $name, When a second viewer joins, Then it starts from the same screen",
     async (shell) => {
-        const shared = await startSharedTerminal(relay.origin, shell.command);
-        try {
-            const first = await joinAsViewer(shared.link);
-            first.connection.sendInput(`${shell.printSum("before", 1, 1)}\r`);
-            await first.waitForScreen(/before-2/u);
+        await using shared = await startSharedTerminal(relay.origin, shell.command);
+        const first = await joinAsViewer(shared.link);
+        first.connection.sendInput(`${shell.printSum("before", 1, 1)}\r`);
+        await first.waitForScreen(/before-2/u);
 
-            const second = await joinAsViewer(await secondLink(relay.origin, shared.stateDirectory));
+        const second = await joinAsViewer(await secondLink(relay.origin, shared.stateDirectory));
 
-            await second.waitForScreen(/before-2/u);
-        } finally {
-            await shared.stop();
-        }
+        await second.waitForScreen(/before-2/u);
     },
 );
 
 test("Given a person viewing a shared terminal, When an observer such as an AI agent joins and types, Then the terminal keeps the person's size", async () => {
-    const shared = await startSharedTerminal(relay.origin, testShell.command);
-    try {
-        const person = await joinAsViewer(shared.link, { cols: 80, rows: 24 });
-        person.connection.sendInput(`${testShell.printSum("person", 1, 2)}\r`);
-        await person.waitForScreen(/person-3/u);
-        const observerLink = await secondLink(relay.origin, shared.stateDirectory);
+    await using shared = await startSharedTerminal(relay.origin, testShell.command);
+    const person = await joinAsViewer(shared.link, { cols: 80, rows: 24 });
+    person.connection.sendInput(`${testShell.printSum("person", 1, 2)}\r`);
+    await person.waitForScreen(/person-3/u);
+    const observerLink = await secondLink(relay.origin, shared.stateDirectory);
 
-        const observer = await joinAsViewer(observerLink, { cols: 132, rows: 50 }, { passive: true });
-        observer.connection.sendInput(`${testShell.printSum("observer", 2, 3)}\r`);
-        await person.waitForScreen(/observer-5/u);
+    const observer = await joinAsViewer(observerLink, { cols: 132, rows: 50 }, { passive: true });
+    observer.connection.sendInput(`${testShell.printSum("observer", 2, 3)}\r`);
+    await person.waitForScreen(/observer-5/u);
 
-        expect(observer.size()).toEqual({ cols: 80, rows: 24 });
-        expect(person.size()).toEqual({ cols: 80, rows: 24 });
-    } finally {
-        await shared.stop();
-    }
+    expect(observer.size()).toEqual({ cols: 80, rows: 24 });
+    expect(person.size()).toEqual({ cols: 80, rows: 24 });
 });
 
 test.runIf(process.platform === "win32")(
     "Given Windows with PowerShell 7 installed, When clayton share runs without a command, Then it shares PowerShell 7",
     async () => {
-        const shared = await startSharedTerminal(relay.origin, []);
-        try {
-            const viewer = await joinAsViewer(shared.link);
+        await using shared = await startSharedTerminal(relay.origin, []);
+        const viewer = await joinAsViewer(shared.link);
 
-            viewer.connection.sendInput('Write-Output ("powershell-" + $PSVersionTable.PSVersion.Major)\r');
+        viewer.connection.sendInput('Write-Output ("powershell-" + $PSVersionTable.PSVersion.Major)\r');
 
-            await viewer.waitForScreen(/powershell-7/u);
-        } finally {
-            await shared.stop();
-        }
+        await viewer.waitForScreen(/powershell-7/u);
     },
 );
 
 test("Given a sharing link that was used, When another device opens it, Then Clayton refuses it", async () => {
-    const shared = await startSharedTerminal(relay.origin, testShell.command);
-    try {
-        await joinAsViewer(shared.link);
+    await using shared = await startSharedTerminal(relay.origin, testShell.command);
+    await joinAsViewer(shared.link);
 
-        await expect(joinAsViewer(shared.link)).rejects.toMatchObject({ code: "sharing_link_invalid" });
-    } finally {
-        await shared.stop();
-    }
+    await expect(joinAsViewer(shared.link)).rejects.toMatchObject({ code: "sharing_link_invalid" });
 });
 
 test("Given a viewer of a shared terminal, When the owner revokes all access, Then the viewer and the sharing process lose access", async () => {
-    const shared = await startSharedTerminal(relay.origin, testShell.command);
-    try {
-        const viewer = await joinAsViewer(shared.link);
-        viewer.connection.sendInput(`${testShell.printSum("live", 2, 2)}\r`);
-        await viewer.waitForScreen(/live-4/u);
+    await using shared = await startSharedTerminal(relay.origin, testShell.command);
+    const viewer = await joinAsViewer(shared.link);
+    viewer.connection.sendInput(`${testShell.printSum("live", 2, 2)}\r`);
+    await viewer.waitForScreen(/live-4/u);
 
-        const revoke = await runClayton(["revoke-all-access"], shared.stateDirectory);
+    const revoke = await runClayton(["revoke-all-access"], shared.stateDirectory);
 
-        expect(revoke).toMatchObject({ code: 0, stdout: expect.stringMatching(/lost access/u) });
-        expect(await viewer.closed).toEqual({ kind: "access-ended" });
-        await expect(
-            viewer.api.createConnectionTicket(
-                computerIdFromLink(shared.link),
-                viewer.deviceCredential,
-                AbortSignal.timeout(10_000),
-            ),
-        ).rejects.toMatchObject({
-            code: "access_ended",
-        });
-        await shared.waitForOutput(/Access was revoked/u);
-    } finally {
-        await shared.stop();
-    }
+    expect(revoke).toMatchObject({ code: 0, stdout: expect.stringMatching(/lost access/u) });
+    expect(await viewer.closed).toEqual({ kind: "access-ended" });
+    await expect(
+        viewer.api.createConnectionTicket(
+            computerIdFromLink(shared.link),
+            viewer.deviceCredential,
+            AbortSignal.timeout(10_000),
+        ),
+    ).rejects.toMatchObject({
+        code: "access_ended",
+    });
+    await shared.waitForOutput(/Access was revoked/u);
 });
 
 test("Given two clayton share processes starting together on a new computer, When the owner revokes all access, Then no device of either keeps access", async () => {
@@ -189,17 +165,13 @@ test("Given an installation that saved its identity before identities were kept 
     const earlierDevice = await joinDevice(
         new URL(sharingLink(relay.origin, computer.computerId, { ticket, encryptionSecret })),
     );
-    const shared = await startSharedTerminal(relay.origin, testShell.command, { stateDirectory });
-    try {
-        expect(computerIdFromLink(shared.link)).toBe(computer.computerId);
+    await using shared = await startSharedTerminal(relay.origin, testShell.command, { stateDirectory });
+    expect(computerIdFromLink(shared.link)).toBe(computer.computerId);
 
-        const revoke = await runClayton(["revoke-all-access"], stateDirectory);
+    const revoke = await runClayton(["revoke-all-access"], stateDirectory);
 
-        expect(revoke.code).toBe(0);
-        expect(await earlierDevice.canConnect()).toBe(false);
-    } finally {
-        await shared.stop();
-    }
+    expect(revoke.code).toBe(0);
+    expect(await earlierDevice.canConnect()).toBe(false);
 });
 
 /** Issues another sharing link for the same Computer with the identity `clayton share` saved. */

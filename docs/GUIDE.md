@@ -86,3 +86,6 @@ Run `clayton <command> --help` for the authoritative options.
 - The shared terminal lives as long as the `clayton share` process. Closing it ends the program, as closing a terminal
   window would. Run Clayton inside `tmux` or `screen` if the program must outlive it.
 - Linux and Windows 10 1809 or later (Windows uses ConPTY), with Node 24. macOS is not supported yet.
+- On Windows, the page does not show what a program such as Claude Code is doing. The Windows console drops the
+  terminal's answer to the program's question about whether status reports are understood, so the program never
+  sends them.

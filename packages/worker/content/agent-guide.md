@@ -89,8 +89,9 @@ await interact({ access, keys: ["escape"], waitFor: "nothing" });
 - `exitCode` is the shared program's exit code once it has exited, otherwise `null`.
 - `programStatus` is what the program last reported about itself, for programs that report their status, such as
   Claude Code: `{ state, kind, progress, app, message }` with `state` one of `idle`, `working`, `done`, `blocked` or
-  `error`, or `none` for a program that reports nothing. `blocked` means it waits for the person, with `kind`
-  `permission`, `question` or `auth`, and `message` saying what it asks. Only `state` is always present.
+  `error`, or `none` for a program that reports nothing, which on a Windows computer is every program. `blocked`
+  means it waits for the person, with `kind` `permission`, `question` or `auth`, and `message` saying what it asks.
+  Only `state` is always present.
 
 Options: `text` is typed as is; `keys` are pressed after it, from `enter`, `tab`, `shift-tab`, `escape`, `backspace`,
 `up`, `down`, `left`, `right`, `ctrl-c`, `ctrl-d`, `ctrl-z`. Without `waitFor`, a call that types waits until output is

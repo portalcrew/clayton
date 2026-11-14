@@ -13,7 +13,8 @@ import { RelayError } from "../../contracts/relay-error.ts";
 
 /** What a hibernated socket remembers about itself. */
 const attachmentSchema = v.variant("role", [
-    v.object({ role: v.literal("host") }),
+    // Sockets accepted before liveness checks carry no connection time; they count as connected at the first check.
+    v.object({ role: v.literal("host"), connectedAt: v.optional(v.number()) }),
     v.object({
         role: v.literal("viewer"),
         channel: v.string(),
@@ -35,22 +36,30 @@ const deviceTag = (deviceId: string) => `device:${deviceId}`;
 export class RelayService {
     readonly #ctx: DurableObjectState;
     readonly #now: () => number;
+    readonly #hostSilenceLimit: number;
 
-    constructor(ctx: DurableObjectState, now: () => number) {
+    /**
+     * `hostSilenceLimit` is how long a host may go without a heartbeat. Hosts send one every 20 seconds, so a host
+     * silent for longer than the limit has lost its connection without closing it; viewers must not keep waiting.
+     */
+    constructor(ctx: DurableObjectState, now: () => number, hostSilenceLimit: number) {
         this.#ctx = ctx;
         this.#now = now;
+        this.#hostSilenceLimit = hostSilenceLimit;
         // Heartbeats are answered by the runtime without waking a hibernated object.
         ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(HEARTBEAT_REQUEST, HEARTBEAT_RESPONSE));
     }
 
-    readonly acceptHost = (): Response => {
+    readonly acceptHost = async (): Promise<Response> => {
         for (const previous of this.#ctx.getWebSockets(HOST_TAG)) {
             previous.close(closeCodes.hostReplaced, "Another host connection took over");
         }
         const { 0: client, 1: server } = new WebSocketPair();
         this.#ctx.acceptWebSocket(server, [HOST_TAG]);
-        server.serializeAttachment({ role: "host" } satisfies Attachment);
+        const connectedAt = this.#now();
+        server.serializeAttachment({ role: "host", connectedAt } satisfies Attachment);
         this.#broadcastToViewers({ type: "host.online" });
+        await this.#checkBy(connectedAt + this.#hostSilenceLimit);
         return new Response(null, { status: 101, webSocket: client });
     };
 
@@ -62,10 +71,7 @@ export class RelayService {
         this.#ctx.acceptWebSocket(server, [VIEWER_TAG, channelTag(channel), deviceTag(deviceId)]);
         server.serializeAttachment({ role: "viewer", channel, deviceId, accessExpiresAt } satisfies Attachment);
         send(server, { type: this.#hostSocket() === undefined ? "host.offline" : "host.online" });
-        const alarm = await this.#ctx.storage.getAlarm();
-        if (alarm === null || accessExpiresAt < alarm) {
-            await this.#ctx.storage.setAlarm(accessExpiresAt);
-        }
+        await this.#checkBy(accessExpiresAt);
         return new Response(null, { status: 101, webSocket: client });
     };
 
@@ -153,10 +159,30 @@ export class RelayService {
         }
     };
 
-    /** Closes viewer sockets whose device access has expired and schedules the next expiry. */
-    readonly expireViewers = async (): Promise<void> => {
+    /**
+     * Closes viewer sockets whose device access has expired and host sockets that went silent, then schedules the next
+     * check for whichever comes due first.
+     */
+    readonly checkConnections = async (): Promise<void> => {
         const now = this.#now();
         let next = Number.POSITIVE_INFINITY;
+        for (const host of this.#ctx.getWebSockets(HOST_TAG)) {
+            const attachment = readAttachment(host);
+            if (attachment?.role !== "host" || host.readyState !== WebSocket.OPEN) {
+                continue;
+            }
+            const heartbeat = this.#ctx.getWebSocketAutoResponseTimestamp(host)?.getTime() ?? 0;
+            const lastHeard = Math.max(heartbeat, attachment.connectedAt ?? now);
+            if (now - lastHeard >= this.#hostSilenceLimit) {
+                host.close(closeCodes.hostSilent, "No heartbeat from the host");
+                // A silent peer may never answer the close, so viewers hear now rather than on its close event.
+                if (this.#hostSocket() === undefined) {
+                    this.#broadcastToViewers({ type: "host.offline" });
+                }
+            } else {
+                next = Math.min(next, lastHeard + this.#hostSilenceLimit);
+            }
+        }
         for (const viewer of this.#ctx.getWebSockets(VIEWER_TAG)) {
             const attachment = readAttachment(viewer);
             if (attachment?.role !== "viewer") {
@@ -172,6 +198,14 @@ export class RelayService {
             await this.#ctx.storage.setAlarm(next);
         }
     };
+
+    /** Makes sure the connection check runs no later than `at`. */
+    async #checkBy(at: number): Promise<void> {
+        const alarm = await this.#ctx.storage.getAlarm();
+        if (alarm === null || at < alarm) {
+            await this.#ctx.storage.setAlarm(at);
+        }
+    }
 
     #hostSocket(): WebSocket | undefined {
         return this.#ctx.getWebSockets(HOST_TAG).find((socket) => socket.readyState === WebSocket.OPEN);

@@ -8,6 +8,7 @@ export interface CloudBindings {
     readonly COMPUTER_CREATION_LIMITER?: unknown;
     readonly APP_ORIGIN?: unknown;
     readonly ASSETS?: unknown;
+    readonly HOST_SILENCE_LIMIT_MILLISECONDS?: unknown;
 }
 
 function hasMethods(value: unknown, methods: readonly string[]): boolean {
@@ -22,6 +23,8 @@ export interface RelayBindings {
     readonly TERMINAL_RELAY: DurableObjectNamespace<TerminalRelay>;
     readonly COMPUTER_CREATION_LIMITER: RateLimit;
     readonly APP_ORIGIN: string;
+    /** Optional override of how long a host may stay silent, as a decimal string of milliseconds. */
+    readonly HOST_SILENCE_LIMIT_MILLISECONDS?: string;
 }
 
 const bindingsSchema = v.object({

@@ -91,6 +91,12 @@ export const connectionTicketResponseSchema = v.object({
 });
 export type ConnectionTicketResponse = v.InferOutput<typeof connectionTicketResponseSchema>;
 
+/**
+ * The caller may name the Computer's next credential. Saving it before asking makes an interrupted revocation safe
+ * to finish: the caller already holds the credential the relay switched to. Without it the relay generates one.
+ */
+export const revocationRequestSchema = v.object({ successor: v.optional(secretSchema("computerCredential")) });
+
 export const revocationResponseSchema = v.object({
     computerCredential: secretSchema("computerCredential"),
 });

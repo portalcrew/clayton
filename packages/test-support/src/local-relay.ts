@@ -15,13 +15,22 @@ const builtWorkerConfig = join(import.meta.dirname, "../../../dist/clayton_local
  * account or production credential is involved.
  */
 export async function startLocalRelay(
-    options: { readonly appOrigin?: string; readonly built?: boolean } = {},
+    options: {
+        readonly appOrigin?: string;
+        readonly built?: boolean;
+        /** How long a silent host may stay connected; production uses the Worker's default. */
+        readonly hostSilenceMilliseconds?: number;
+    } = {},
 ): Promise<LocalRelay> {
     const appOrigin = options.appOrigin ?? "http://localhost:5173";
+    const silence =
+        options.hostSilenceMilliseconds === undefined
+            ? {}
+            : { HOST_SILENCE_LIMIT_MILLISECONDS: String(options.hostSilenceMilliseconds) };
     // The built application serves Clayton Web from the same Worker; source mode runs only the API.
     if (options.built === true) {
         const harness = createTestHarness({
-            workers: [{ configPath: builtWorkerConfig, vars: { APP_ORIGIN: appOrigin } }],
+            workers: [{ configPath: builtWorkerConfig, vars: { APP_ORIGIN: appOrigin, ...silence } }],
         });
         const { url } = await harness.listen();
         return { origin: url.origin, close: () => harness.close() };
@@ -34,7 +43,7 @@ export async function startLocalRelay(
                     main: workerEntry,
                     compatibility_date: "2026-09-07",
                     compatibility_flags: ["enable_request_signal", "nodejs_compat_do_not_populate_process_env"],
-                    vars: { APP_ORIGIN: appOrigin },
+                    vars: { APP_ORIGIN: appOrigin, ...silence },
                     ratelimits: [
                         {
                             name: "COMPUTER_CREATION_LIMITER",

@@ -1,6 +1,6 @@
-import { writeFile } from "node:fs/promises";
+import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { createClaytonApi, generateEncryptionSecret, sharingLink } from "@clayton/client";
+import { createClaytonApi, generateEncryptionSecret, generateSecret, sharingLink } from "@clayton/client";
 import {
     computerIdFromLink,
     type LocalRelay,
@@ -172,6 +172,47 @@ test("Given an installation that saved its identity before identities were kept 
 
     expect(revoke.code).toBe(0);
     expect(await earlierDevice.canConnect()).toBe(false);
+});
+
+test("Given a revocation the relay applied before the CLI could save its result, When the owner revokes all access again, Then it completes and the computer can share again", async () => {
+    await using state = await temporaryStateDirectory();
+    const first = await startSharedTerminal(relay.origin, testShell.command, { stateDirectory: state.path });
+    const earlierDevice = await joinDevice(first.link);
+    await first.stop();
+    // What `revoke-all-access` saves before it asks the relay: the successor credential and encryption secret.
+    const identityFile = join(state.path, "identities", (await readdir(join(state.path, "identities")))[0] ?? "");
+    const identity: Record<string, unknown> = JSON.parse(await readFile(identityFile, "utf8"));
+    const successor = generateSecret("computerCredential");
+    await writeFile(
+        identityFile,
+        JSON.stringify({
+            ...identity,
+            pendingRevocation: { computerCredential: successor, encryptionSecret: generateEncryptionSecret() },
+        }),
+        { mode: 0o600 },
+    );
+    // The relay applies it; the CLI is interrupted before saving the outcome.
+    const applied = await fetch(
+        new URL(`/api/v1/computers/${String(identity["computerId"])}/revocations`, relay.origin),
+        {
+            method: "POST",
+            headers: {
+                authorization: `Bearer ${String(identity["computerCredential"])}`,
+                "content-type": "application/json",
+            },
+            body: JSON.stringify({ successor }),
+        },
+    );
+    expect(applied.status).toBe(201);
+
+    const revoke = await runClayton(["revoke-all-access"], state.path);
+
+    expect(revoke).toMatchObject({ code: 0 });
+    expect(await earlierDevice.canConnect()).toBe(false);
+    await using again = await startSharedTerminal(relay.origin, testShell.command, { stateDirectory: state.path });
+    const viewer = await joinAsViewer(again.link);
+    viewer.connection.sendInput(`${testShell.printSum("recovered", 2, 3)}\r`);
+    await viewer.waitForScreen(/recovered-5/u);
 });
 
 /** Issues another sharing link for the same Computer with the identity `clayton share` saved. */

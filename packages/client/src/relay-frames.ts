@@ -24,6 +24,8 @@ export const closeCodes = {
     hostReplaced: 4003,
     /** The host rejected this viewer channel, for example because a box failed authentication. */
     channelRejected: 4004,
+    /** The relay heard no heartbeat from the host for too long; a live host reconnects. */
+    hostSilent: 4005,
 } as const;
 
 const sequenceSchema = v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(Number.MAX_SAFE_INTEGER));

@@ -26,23 +26,19 @@ afterEach(() => {
 });
 
 test("Given a sharing link another device already used, When it is opened, Then the page says the link no longer works", async () => {
-    const shared = await startSharedTerminal(relay.origin, testShell.command);
-    try {
-        const grant = parseSharingGrant(shared.link.hash);
-        visit(relay.origin);
-        await createClaytonApi(relay.origin, (request) => fetch(request)).joinDevice(
-            computerIdFromLink(shared.link),
-            { ticket: grant?.ticket ?? "" },
-            AbortSignal.timeout(10_000),
-        );
+    await using shared = await startSharedTerminal(relay.origin, testShell.command);
+    const grant = parseSharingGrant(shared.link.hash);
+    visit(relay.origin);
+    await createClaytonApi(relay.origin, (request) => fetch(request)).joinDevice(
+        computerIdFromLink(shared.link),
+        { ticket: grant?.ticket ?? "" },
+        AbortSignal.timeout(10_000),
+    );
 
-        renderApplication(shared.link.href);
+    renderApplication(shared.link.href);
 
-        expect(await screen.findByRole("heading", { name: "This sharing link no longer works" })).toBeTruthy();
-        expect(window.location.hash).toBe("");
-    } finally {
-        await shared.stop();
-    }
+    expect(await screen.findByRole("heading", { name: "This sharing link no longer works" })).toBeTruthy();
+    expect(window.location.hash).toBe("");
 });
 
 test("Given a browser without access, When it opens a terminal address, Then the page asks for a sharing link", async () => {

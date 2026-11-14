@@ -4,12 +4,13 @@ import {
     generateEncryptionSecret,
     type HostMessage,
     type HostToRelayFrame,
+    PROGRAM_STATUS_FEATURE,
     type SealedFrame,
     type TerminalKey,
     viewerMessageSchema,
 } from "@clayton/client";
 import * as v from "valibot";
-import type { Participation, TerminalSession } from "./terminal-session.ts";
+import type { TerminalSession, Viewer } from "./terminal-session.ts";
 
 type Channel =
     | { readonly kind: "awaiting-hello"; readonly cipher: ChannelCipher }
@@ -17,7 +18,7 @@ type Channel =
           readonly kind: "challenged";
           readonly cipher: ChannelCipher;
           readonly challenge: string;
-          readonly participation: Participation;
+          readonly viewer: Viewer;
       }
     | { readonly kind: "attached"; readonly cipher: ChannelCipher };
 
@@ -88,9 +89,12 @@ export function createViewerChannels(
                     return;
                 }
                 const challenge = generateEncryptionSecret();
-                const participation: Participation =
-                    message.passive === true ? { kind: "observer" } : { kind: "participant", size: message.size };
-                channels.set(channel, { kind: "challenged", cipher: state.cipher, challenge, participation });
+                const viewer: Viewer = {
+                    participation:
+                        message.passive === true ? { kind: "observer" } : { kind: "participant", size: message.size },
+                    followsProgramStatus: message.features?.includes(PROGRAM_STATUS_FEATURE) === true,
+                };
+                channels.set(channel, { kind: "challenged", cipher: state.cipher, challenge, viewer });
                 send(channel, { kind: "challenge", challenge });
                 return;
             }
@@ -100,7 +104,7 @@ export function createViewerChannels(
                     return;
                 }
                 channels.set(channel, { kind: "attached", cipher: state.cipher });
-                terminal.attachViewer(channel, state.participation);
+                terminal.attachViewer(channel, state.viewer);
                 return;
             }
             case "attached":

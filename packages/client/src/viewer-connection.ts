@@ -13,7 +13,13 @@ import {
     HEARTBEAT_TIMEOUT_MILLISECONDS,
     relayToViewerFrameSchema,
 } from "./relay-frames.ts";
-import { hostMessageSchema, type TerminalSize, type ViewerMessage } from "./terminal-messages.ts";
+import {
+    hostMessageSchema,
+    PROGRAM_STATUS_FEATURE,
+    type ProgramStatus,
+    type TerminalSize,
+    type ViewerMessage,
+} from "./terminal-messages.ts";
 
 const CONNECT_TIMEOUT_MILLISECONDS = 15_000;
 /** Keystrokes typed before the terminal is live are kept, up to this many characters, and sent once it is. */
@@ -37,6 +43,8 @@ interface ViewerEvents {
     readonly onOutput: (data: string) => void;
     readonly onResized: (size: TerminalSize) => void;
     readonly onExited: (exitCode: number) => void;
+    /** The program's own report of what it is doing; hosts that predate it never call this. */
+    readonly onProgramStatus: (status: ProgramStatus) => void;
     readonly onClosed: (closure: ViewerClosure) => void;
 }
 
@@ -57,6 +65,8 @@ interface ViewerConnectionOptions {
     readonly size: TerminalSize;
     /** Join as an observer that never changes the terminal's size. */
     readonly passive?: boolean;
+    /** Whether to receive the program's status reports; true unless set, as for every current viewer. */
+    readonly followProgramStatus?: boolean;
     readonly events: ViewerEvents;
     readonly signal: AbortSignal;
 }
@@ -145,7 +155,12 @@ export async function connectViewer(options: ViewerConnectionOptions): Promise<V
             case "host.online":
                 if (state.kind === "waiting-for-host") {
                     state = { kind: "handshaking" };
-                    send({ kind: "hello", size, ...(options.passive === true ? { passive: true } : {}) });
+                    send({
+                        kind: "hello",
+                        size,
+                        features: options.followProgramStatus === false ? [] : [PROGRAM_STATUS_FEATURE],
+                        ...(options.passive === true ? { passive: true } : {}),
+                    });
                 } else {
                     // A new host process has fresh channel state; this channel cannot continue with it.
                     end({ kind: "host-restarted" });
@@ -202,6 +217,9 @@ export async function connectViewer(options: ViewerConnectionOptions): Promise<V
                 return;
             case "exited":
                 events.onExited(message.exitCode);
+                return;
+            case "status":
+                events.onProgramStatus(message.status);
                 return;
             default:
                 return message satisfies never;

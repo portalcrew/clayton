@@ -4,6 +4,7 @@ import {
     ClaytonError,
     connectViewer,
     importTerminalKey,
+    type ProgramStatus,
     parseSharingGrant,
     type TerminalKey,
     type TerminalSize,
@@ -13,6 +14,7 @@ import {
 import { createStore, type StoreApi } from "zustand/vanilla";
 import type { DeviceAccess } from "../../services/device-access-storage.ts";
 import type { ClaytonApplication } from "../clayton-application.ts";
+import { composeInput, typeLines } from "./composed-input.ts";
 import { createDevicesStore, type DevicesStore } from "./devices-store.ts";
 import { createSharingStore, type SharingStore } from "./sharing-store.ts";
 
@@ -23,7 +25,13 @@ export type TerminalPhase =
     | { readonly kind: "link-invalid" }
     | { readonly kind: "connecting" }
     | { readonly kind: "host-offline" }
-    | { readonly kind: "live"; readonly title: string; readonly exitCode: number | null }
+    | {
+          readonly kind: "live";
+          readonly title: string;
+          readonly exitCode: number | null;
+          /** What the program reports about itself, such as Claude Code waiting for permission. */
+          readonly programStatus: ProgramStatus;
+      }
     | { readonly kind: "reconnecting"; readonly attempt: number }
     | { readonly kind: "access-ended" }
     | { readonly kind: "failed"; readonly message: string };
@@ -33,6 +41,16 @@ export interface TerminalSink {
     readonly reset: (size: TerminalSize, data: string) => void;
     readonly write: (data: string) => void;
     readonly resize: (size: TerminalSize) => void;
+    /** Whether the program in the terminal has enabled bracketed paste, as the rendered terminal tracks it. */
+    readonly acceptsPaste: () => boolean;
+}
+
+/** The compose box: whether it is open, and composed text waiting for the person to confirm sending it. */
+interface ComposerState {
+    readonly open: boolean;
+    readonly confirmation:
+        | { readonly kind: "none" }
+        | { readonly kind: "lines"; readonly lines: readonly string[]; readonly submit: boolean };
 }
 
 /** This device's access, as far as the page knows. */
@@ -55,6 +73,12 @@ interface TerminalState {
     readonly openSharing: () => void;
     readonly openDevices: () => void;
     readonly closePanel: () => void;
+    readonly composer: ComposerState;
+    readonly toggleComposer: () => void;
+    /** Sends composed text; returns whether it was sent, so the compose box can clear. */
+    readonly sendComposed: (text: string, submit: boolean) => boolean;
+    readonly confirmComposed: () => void;
+    readonly cancelComposed: () => void;
     readonly open: () => void;
     readonly retry: () => void;
     readonly close: () => void;
@@ -149,7 +173,12 @@ export function createTerminalStore(application: ClaytonApplication, computerId:
                         onSnapshot: (snapshot) => {
                             screen = { size: snapshot.size, data: snapshot.data };
                             sink?.reset(snapshot.size, snapshot.data);
-                            setPhase({ kind: "live", title: snapshot.title, exitCode: null });
+                            setPhase({
+                                kind: "live",
+                                title: snapshot.title,
+                                exitCode: null,
+                                programStatus: { state: "none" },
+                            });
                         },
                         onOutput: (data) => {
                             screen.data += data;
@@ -167,6 +196,12 @@ export function createTerminalStore(application: ClaytonApplication, computerId:
                             const phase = get().phase;
                             if (phase.kind === "live") {
                                 setPhase({ ...phase, exitCode });
+                            }
+                        },
+                        onProgramStatus: (programStatus) => {
+                            const phase = get().phase;
+                            if (phase.kind === "live") {
+                                setPhase({ ...phase, programStatus });
                             }
                         },
                         onClosed: (closure) => closed(closure, signal),
@@ -312,6 +347,41 @@ export function createTerminalStore(application: ClaytonApplication, computerId:
             phase: { kind: "opening" },
             access: { kind: "none" },
             panel: { kind: "none" },
+            composer: { open: application.prefersComposer, confirmation: { kind: "none" } },
+            toggleComposer: () => set({ composer: { ...get().composer, open: !get().composer.open } }),
+            sendComposed: (text, submit) => {
+                if (connection === null || text.length === 0) {
+                    return false;
+                }
+                const input = composeInput(text, { submit, acceptsPaste: sink?.acceptsPaste() ?? false });
+                switch (input.kind) {
+                    case "send":
+                        for (const chunk of input.chunks) {
+                            connection.sendInput(chunk);
+                        }
+                        return true;
+                    case "confirm-lines":
+                        set({
+                            composer: {
+                                ...get().composer,
+                                confirmation: { kind: "lines", lines: input.lines, submit },
+                            },
+                        });
+                        return false;
+                    default:
+                        return input satisfies never;
+                }
+            },
+            confirmComposed: () => {
+                const { confirmation } = get().composer;
+                if (confirmation.kind === "lines") {
+                    for (const keys of typeLines(confirmation.lines, confirmation.submit)) {
+                        connection?.sendInput(keys);
+                    }
+                }
+                set({ composer: { ...get().composer, confirmation: { kind: "none" } } });
+            },
+            cancelComposed: () => set({ composer: { ...get().composer, confirmation: { kind: "none" } } }),
             openSharing: () => {
                 closePanel();
                 const store = createSharingStore(application, computerId, endAccess);

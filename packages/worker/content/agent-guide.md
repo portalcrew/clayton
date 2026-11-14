@@ -79,21 +79,31 @@ await interact({ access, keys: ["down", "enter"] });
 await interact({ access, keys: ["escape"], waitFor: "nothing" });
 ```
 
-`interact` returns `{ screen, waited, exitCode }`:
+`interact` returns `{ screen, waited, exitCode, programStatus }`:
 
 - `screen` is `{ title, cols, rows, cursor: { row, col }, lines }`: one string per visible row, without trailing
   spaces, taken between two redraws so a program that keeps redrawing shows a whole frame.
-- `waited` is `text-appeared`, `program-exited`, `output-settled` (quiet for the settle time),
+- `waited` is `text-appeared`, `status-reported`, `program-exited`, `output-settled` (quiet for the settle time),
   `output-continuing` (still changing after five seconds), `timed-out`, or `not-waited`. None of them is an error;
   read the screen and decide.
 - `exitCode` is the shared program's exit code once it has exited, otherwise `null`.
+- `programStatus` is what the program last reported about itself, for programs that report their status, such as
+  Claude Code: `{ state, kind, progress, app, message }` with `state` one of `idle`, `working`, `done`, `blocked` or
+  `error`, or `none` for a program that reports nothing, which on a Windows computer is every program. `blocked`
+  means it waits for the person, with `kind` `permission`, `question` or `auth`, and `message` saying what it asks.
+  Only `state` is always present.
 
 Options: `text` is typed as is; `keys` are pressed after it, from `enter`, `tab`, `shift-tab`, `escape`, `backspace`,
 `up`, `down`, `left`, `right`, `ctrl-c`, `ctrl-d`, `ctrl-z`. Without `waitFor`, a call that types waits until output is
 quiet for one second (`waitFor.settleMilliseconds` changes that), and a call that only reads does not wait.
 `waitFor: "nothing"` returns as soon as the input is sent. `waitFor: { exit: true }` waits until the shared program
 exits, for example after quitting it, and reports `program-exited` with its `exitCode`; the program exiting ends any
-other wait too.
+other wait too. `waitFor: { programStatus: ["idle", "blocked"] }` waits until the program reports one of these states
+and reports `status-reported`; after input, the report must come after the input, so the state before it does not
+count. For Claude Code, send a prompt with `keys: ["enter"]` and wait for `["idle", "blocked"]`, with a long timeout:
+`idle` means it finished, `blocked` that it needs an answer. A permission request is the person's decision: show it to
+them rather than granting it yourself, unless they told you to. A program that reports nothing never ends this wait,
+so check `programStatus.state` is not `none` first.
 How `waitFor.text` works: the helper looks for the text in the rendered screen, rows joined by newlines, each time
 output arrives. After input it waits for your input's effect, so the text must appear more often than it did before
 the call; a marker an earlier command left on screen does not count. Without input it waits for a state, so text

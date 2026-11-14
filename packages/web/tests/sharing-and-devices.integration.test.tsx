@@ -143,7 +143,7 @@ test("Given a device whose access ends within the hour, When it opens the termin
 
     await openTerminalPage(computer, "1h");
 
-    expect(screen.getByRole("status").textContent).toMatch(/Access on this device ends .+ ask for a new link/u);
+    expect(screen.getByText(/Access on this device ends .+ ask for a new link/u).getAttribute("role")).toBe("status");
 });
 
 test("Given a device with a day of access, When it opens the terminal, Then the page does not warn about access ending", async () => {

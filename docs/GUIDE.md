@@ -24,6 +24,15 @@ another computer. The terminal keeps working in the place you started it: you ca
   when you type on your computer again, it returns to your computer's size. Full-screen programs such as Claude Code
   redraw for the new size.
 - **Keys a phone lacks are on the key bar.** Esc, Tab, Shift+Tab, Ctrl-C, the arrow keys and Enter are one tap away.
+- **Write in the compose box.** The Compose button opens a text box below the terminal, open from the start on phones.
+  Typing, input methods such as Chinese, autocorrect and voice input work there as in any text field, with no wait for
+  the remote machine on each key. Enter sends the text and presses Enter, Shift+Enter starts a new line, the other
+  button sends without pressing Enter, and Up in an empty box brings back what you sent before. A program that accepts
+  pasted text, such as a shell or Claude Code, receives several lines as one paste; any other program would run each
+  line on its own, so Clayton asks first.
+- **See what the program is doing.** Programs that report their status, such as Claude Code, show it beside the
+  connection: Ready, Working, Done, or Needs permission. When the program waits for you, a strip above the input says
+  what it asks.
 - **Several screens can watch at once.** Every device sees the same terminal. A device that joins later starts from the
   current screen and recent scrollback.
 - **Connections recover.** If the network drops, the browser reconnects by itself. If `clayton share` stops, the page
@@ -77,3 +86,6 @@ Run `clayton <command> --help` for the authoritative options.
 - The shared terminal lives as long as the `clayton share` process. Closing it ends the program, as closing a terminal
   window would. Run Clayton inside `tmux` or `screen` if the program must outlive it.
 - Linux and Windows 10 1809 or later (Windows uses ConPTY), with Node 24. macOS is not supported yet.
+- On Windows, the page does not show what a program such as Claude Code is doing. The Windows console drops the
+  terminal's answer to the program's question about whether status reports are understood, so the program never
+  sends them.

@@ -21,6 +21,7 @@ export function renderApplication(url: string) {
         location: createPageLocation(window),
         clipboard: createClipboard(window.navigator),
         deviceLabel: describeBrowser(window.navigator.userAgent),
+        prefersComposer: false,
     });
     const rendered = render(<StrictMode>{assembleClayton(application)}</StrictMode>);
     return { ...rendered, user: userEvent.setup() };

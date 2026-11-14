@@ -209,7 +209,7 @@ export function asyncApiDocument(origin: string): unknown {
             description: [
                 "A viewer opens the socket with a connection ticket and a fresh channel identifier. The relay sends `host.online` or `host.offline`, then forwards `frame`s whose `box` only the host and authorized devices can read.",
                 'Encryption: key = HKDF-SHA256(ikm = the 32-byte secret from the link fragment, salt = UTF-8 computerId, info = "clayton.terminal.aes256gcm.v1") as AES-256-GCM. box = base64url(12-byte IV || ciphertext with tag) of the UTF-8 JSON message. Associated data = UTF-8 of ["clayton.terminal.v1", computerId, direction, channel, seq].join("\\0"), where direction is viewer-to-host or host-to-viewer and seq counts each direction\'s boxes from 0.',
-                "Handshake: the viewer sends hello (passive: true for an observer that never changes the terminal size); the host answers challenge; the viewer echoes it in ready; the host sends snapshot and then output. Input is accepted only after ready.",
+                "Handshake: the viewer sends hello (passive: true for an observer that never changes the terminal size); the host answers challenge; the viewer echoes it in ready; the host sends snapshot and then output. Input is accepted only after ready. A viewer that lists program-status in hello's features also gets status messages: the program's current status right after the snapshot, then each report it makes.",
                 "The text heartbeat ping is answered with pong. Close code 4001 means the device's access ended; 4004 means the host rejected the channel.",
             ].join("\n\n"),
         },

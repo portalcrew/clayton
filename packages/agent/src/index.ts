@@ -156,6 +156,8 @@ export async function interact(options: {
         }
     };
 
+    // The person may have just run `clayton share`; its connection can follow the link by a moment. Wait for it.
+    let hostOffline = false;
     try {
         const ready = new Promise<void>((resolve, reject) => {
             const fail = (error: ClaytonError) => reject(error);
@@ -171,8 +173,9 @@ export async function interact(options: {
                         passive: true,
                         signal,
                         events: {
-                            onHostOffline: () =>
-                                fail(new ClaytonError("host_offline", "The terminal is not shared right now.")),
+                            onHostOffline: () => {
+                                hostOffline = true;
+                            },
                             onSnapshot: (snapshot) => {
                                 title = snapshot.title;
                                 screen.reset();
@@ -207,7 +210,11 @@ export async function interact(options: {
                     opened.connection = connection;
                 }, reject);
         });
-        await withTimeout(ready, timeout, "the terminal");
+        await withTimeout(ready, timeout, () =>
+            hostOffline
+                ? new ClaytonError("host_offline", "The terminal is not shared right now.")
+                : new ClaytonError("operation_timed_out", "Timed out waiting for the terminal."),
+        );
 
         if (input.length > 0) {
             opened.connection?.sendInput(input);
@@ -333,16 +340,13 @@ function optional(signal: AbortSignal | undefined): AbortSignal[] {
     return signal === undefined ? [] : [signal];
 }
 
-async function withTimeout<T>(promise: Promise<T>, milliseconds: number, subject: string): Promise<T> {
+async function withTimeout<T>(promise: Promise<T>, milliseconds: number, timedOut: () => ClaytonError): Promise<T> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
         return await Promise.race([
             promise,
             new Promise<never>((_resolve, reject) => {
-                timer = setTimeout(
-                    () => reject(new ClaytonError("operation_timed_out", `Timed out waiting for ${subject}.`)),
-                    milliseconds,
-                );
+                timer = setTimeout(() => reject(timedOut()), milliseconds);
             }),
         ]);
     } finally {

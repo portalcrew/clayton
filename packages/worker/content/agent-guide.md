@@ -78,7 +78,7 @@ Errors carry a machine-readable `code`; branch on it, never on the message.
 - `invalid_link`: not a Clayton sharing link. Ask for the link exactly as shared.
 - `sharing_link_invalid`: the link was used, expired, or revoked. Ask for a new link.
 - `access_ended` or `unauthorized`: your access expired or someone disconnected you. Stop, and tell the person.
-- `host_offline`: the terminal is not shared right now. Tell the person.
+- `host_offline`: the terminal stayed unshared for the whole timeout. Tell the person.
 - `connection_lost` or `operation_timed_out`: retry the same call once, then tell the person.
 
 ## Contracts

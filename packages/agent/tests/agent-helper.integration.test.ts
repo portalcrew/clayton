@@ -93,6 +93,14 @@ test("Given an agent with access, When it leaves, Then it can no longer use the 
     }
 });
 
+test("Given an agent whose terminal is no longer shared, When it reads the screen, Then it waits out its timeout and reports the terminal offline", async () => {
+    const shared = await startSharedTerminal(relay.origin, testShell.command);
+    const access = await helper.joinTerminal({ link: shared.link.href });
+    await shared.stop();
+
+    await expect(helper.interact({ access, timeoutMilliseconds: 500 })).rejects.toMatchObject({ code: "host_offline" });
+});
+
 test("Given a sharing link someone already used, When an agent joins with it, Then it is told to ask for a new link", async () => {
     const shared = await startSharedTerminal(relay.origin, testShell.command);
     try {

@@ -1,9 +1,10 @@
 import type { AccessTerm } from "@clayton/client";
-import { Check, Copy, TriangleAlert } from "lucide-react";
+import { TriangleAlert } from "lucide-react";
 import { useStore } from "zustand";
 import { QrCode } from "../../components/sharing/qr-code.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import { ChoiceGroup } from "../../components/ui/choice-group.tsx";
+import { CopyButton } from "../../components/ui/copy-button.tsx";
 import { Dialog } from "../../components/ui/dialog.tsx";
 import { formatMoment } from "../../components/utils/time.ts";
 import type { SharingLink, SharingRecipient, SharingStore } from "../../view-models/terminal/sharing-store.ts";
@@ -109,14 +110,7 @@ function LinkContent({
                             />
                         </label>
                         <div className="flex justify-end">
-                            <Button onClick={onCopy}>
-                                {copied ? (
-                                    <Check aria-hidden="true" className="size-4" />
-                                ) : (
-                                    <Copy aria-hidden="true" className="size-4" />
-                                )}
-                                {copied ? "Copied" : "Copy instructions"}
-                            </Button>
+                            <CopyButton label="Copy instructions" copied={copied} onCopy={onCopy} />
                         </div>
                         {copyFailed ? (
                             <p className="text-sm text-red-300">
@@ -140,14 +134,7 @@ function LinkContent({
                             onFocus={(event) => event.currentTarget.select()}
                             className="min-w-0 flex-1 rounded-lg border border-white/10 bg-black/30 px-3 py-2 font-mono text-xs text-zinc-300"
                         />
-                        <Button onClick={onCopy}>
-                            {copied ? (
-                                <Check aria-hidden="true" className="size-4" />
-                            ) : (
-                                <Copy aria-hidden="true" className="size-4" />
-                            )}
-                            {copied ? "Copied" : "Copy link"}
-                        </Button>
+                        <CopyButton label="Copy link" copied={copied} onCopy={onCopy} />
                     </div>
                     {copyFailed ? (
                         <p className="text-sm text-red-300">Could not copy the link. Copy it from the field above.</p>

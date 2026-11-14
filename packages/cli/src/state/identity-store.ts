@@ -1,10 +1,10 @@
-import { randomUUID } from "node:crypto";
-import { chmod, lstat, mkdir, open, readFile, rename, unlink } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { chmod, link, lstat, mkdir, open, readdir, readFile, rename, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { ClaytonError, computerIdSchema, encryptionSecretSchema, secretSchema } from "@clayton/client";
 import * as v from "valibot";
 
-/** This installation's Clayton identity. Readable only by the operating-system account that created it. */
+/** One Clayton identity: the Computer this installation registered with one relay. */
 const identitySchema = v.object({
     version: v.literal(1),
     relayOrigin: v.pipe(v.string(), v.url()),
@@ -14,64 +14,151 @@ const identitySchema = v.object({
 });
 export type ComputerIdentity = v.InferOutput<typeof identitySchema>;
 
-const IDENTITY_FILE = "identity.json";
+/** Before identities were kept per relay, the state directory held a single identity in this file. */
+const LEGACY_IDENTITY_FILE = "identity.json";
+const IDENTITIES_DIRECTORY = "identities";
 
+/**
+ * This installation's identities, one file per relay, each readable only by the operating-system account that created
+ * it. Keeping every relay's identity means revoking access can reach every relay a terminal was ever shared through.
+ */
 export interface IdentityStore {
-    readonly read: () => Promise<ComputerIdentity | null>;
-    readonly write: (identity: ComputerIdentity) => Promise<void>;
+    readonly read: (relayOrigin: string) => Promise<ComputerIdentity | null>;
+    readonly list: () => Promise<readonly ComputerIdentity[]>;
+    /**
+     * Saves the identity unless one for its relay already exists, atomically across processes, and returns the
+     * identity that is stored. Concurrent first starts therefore agree on one Computer.
+     */
+    readonly create: (identity: ComputerIdentity) => Promise<ComputerIdentity>;
+    /** Replaces the stored identity for the same relay, for example with a rotated credential. */
+    readonly replace: (identity: ComputerIdentity) => Promise<void>;
 }
 
 export function createIdentityStore(stateDirectory: string): IdentityStore {
-    const path = join(stateDirectory, IDENTITY_FILE);
-    return {
-        read: async () => {
-            const metadata = await lstat(path).catch((error: unknown) => {
-                if (isMissing(error)) {
-                    return null;
-                }
+    const directory = join(stateDirectory, IDENTITIES_DIRECTORY);
+    const pathFor = (relayOrigin: string) =>
+        join(directory, `${createHash("sha256").update(relayOrigin).digest("hex").slice(0, 32)}.json`);
+
+    const prepare = async () => {
+        for (const path of [stateDirectory, directory]) {
+            await mkdir(path, { recursive: true, mode: 0o700 });
+            await chmod(path, 0o700);
+        }
+        await adoptLegacyIdentity();
+    };
+
+    const writeTemporary = async (identity: ComputerIdentity): Promise<string> => {
+        const temporary = join(directory, `.${randomUUID()}.tmp`);
+        const handle = await open(temporary, "wx", 0o600);
+        try {
+            await handle.writeFile(`${JSON.stringify(identity, undefined, 2)}\n`);
+            await handle.sync();
+        } finally {
+            await handle.close();
+        }
+        return temporary;
+    };
+
+    const create = async (identity: ComputerIdentity): Promise<ComputerIdentity> => {
+        await prepare();
+        const path = pathFor(identity.relayOrigin);
+        const temporary = await writeTemporary(identity);
+        try {
+            // Linking fails when the target exists, so exactly one concurrent creator wins; rename would overwrite.
+            await link(temporary, path);
+            return identity;
+        } catch (error) {
+            if (!isCode(error, "EEXIST")) {
                 throw error;
-            });
-            if (metadata === null) {
-                return null;
             }
-            if (!metadata.isFile() || !isPrivate(metadata)) {
-                throw new ClaytonError(
-                    "unsafe_state_file",
-                    `${path} must be a regular file owned by you and readable only by you`,
-                );
+            const existing = await readIdentity(path);
+            if (existing === null) {
+                throw new ClaytonError("invalid_state_file", `${path} disappeared while it was being created`);
             }
-            let value: unknown;
-            try {
-                value = JSON.parse(await readFile(path, "utf8"));
-            } catch (cause) {
-                throw new ClaytonError("invalid_state_file", `${path} is not valid JSON`, { cause });
+            return existing;
+        } finally {
+            await unlink(temporary).catch(() => undefined);
+        }
+    };
+
+    /** Moves an identity from the single-file layout into the per-relay layout, once. */
+    const adoptLegacyIdentity = async () => {
+        const legacyPath = join(stateDirectory, LEGACY_IDENTITY_FILE);
+        const legacy = await readIdentity(legacyPath);
+        if (legacy === null) {
+            return;
+        }
+        const path = pathFor(legacy.relayOrigin);
+        const temporary = await writeTemporary(legacy);
+        try {
+            await link(temporary, path);
+        } catch (error) {
+            if (!isCode(error, "EEXIST")) {
+                throw error;
             }
-            const parsed = v.safeParse(identitySchema, value);
-            if (!parsed.success) {
-                throw new ClaytonError("invalid_state_file", `${path} is not a Clayton identity`);
+        } finally {
+            await unlink(temporary).catch(() => undefined);
+        }
+        await unlink(legacyPath).catch((error: unknown) => {
+            if (!isCode(error, "ENOENT")) {
+                throw error;
             }
-            return parsed.output;
+        });
+    };
+
+    return {
+        read: async (relayOrigin) => {
+            await prepare();
+            return await readIdentity(pathFor(relayOrigin));
         },
-        write: async (identity) => {
-            await mkdir(stateDirectory, { recursive: true, mode: 0o700 });
-            await chmod(stateDirectory, 0o700);
-            // Write a private temporary file, then rename it over the identity so readers never see a partial file.
-            const temporary = join(stateDirectory, `.${IDENTITY_FILE}.${randomUUID()}.tmp`);
-            const handle = await open(temporary, "wx", 0o600);
+        list: async () => {
+            await prepare();
+            const names = (await readdir(directory)).filter((name) => name.endsWith(".json")).toSorted();
+            const identities = await Promise.all(names.map((name) => readIdentity(join(directory, name))));
+            return identities.filter((identity) => identity !== null);
+        },
+        create,
+        replace: async (identity) => {
+            await prepare();
+            const temporary = await writeTemporary(identity);
             try {
-                await handle.writeFile(`${JSON.stringify(identity, undefined, 2)}\n`);
-                await handle.sync();
-            } finally {
-                await handle.close();
-            }
-            try {
-                await rename(temporary, path);
+                // Readers never see a partial file: the complete replacement is renamed over the old one.
+                await rename(temporary, pathFor(identity.relayOrigin));
             } catch (cause) {
                 await unlink(temporary).catch(() => undefined);
                 throw cause;
             }
         },
     };
+}
+
+async function readIdentity(path: string): Promise<ComputerIdentity | null> {
+    const metadata = await lstat(path).catch((error: unknown) => {
+        if (isCode(error, "ENOENT")) {
+            return null;
+        }
+        throw error;
+    });
+    if (metadata === null) {
+        return null;
+    }
+    if (!metadata.isFile() || !isPrivate(metadata)) {
+        throw new ClaytonError(
+            "unsafe_state_file",
+            `${path} must be a regular file owned by you and readable only by you`,
+        );
+    }
+    let value: unknown;
+    try {
+        value = JSON.parse(await readFile(path, "utf8"));
+    } catch (cause) {
+        throw new ClaytonError("invalid_state_file", `${path} is not valid JSON`, { cause });
+    }
+    const parsed = v.safeParse(identitySchema, value);
+    if (!parsed.success) {
+        throw new ClaytonError("invalid_state_file", `${path} is not a Clayton identity`);
+    }
+    return parsed.output;
 }
 
 /**
@@ -83,6 +170,6 @@ function isPrivate(metadata: { readonly mode: number; readonly uid: number }): b
     return uid === undefined || ((metadata.mode & 0o077) === 0 && metadata.uid === uid);
 }
 
-function isMissing(error: unknown): boolean {
-    return error instanceof Error && "code" in error && error.code === "ENOENT";
+function isCode(error: unknown, code: string): boolean {
+    return error instanceof Error && "code" in error && error.code === code;
 }

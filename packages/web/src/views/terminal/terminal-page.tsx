@@ -60,8 +60,9 @@ function PhaseContent({
                 <div className="relative h-full">
                     <TerminalSurface {...surface} />
                     {phase.exitCode === null ? null : (
-                        <div className="absolute inset-x-0 bottom-0 bg-zinc-900/95 px-4 py-3 text-center text-sm">
-                            The program exited with code {phase.exitCode}.
+                        <div className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-4 bg-zinc-900/95 px-4 py-3 text-sm">
+                            <span>The program exited with code {phase.exitCode}.</span>
+                            <Button onClick={onRetry}>Reconnect</Button>
                         </div>
                     )}
                 </div>

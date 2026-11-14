@@ -34,8 +34,11 @@ another computer. The terminal keeps working in the place you started it: you ca
 - **A link works once, on one device, within 10 minutes.** Run `clayton share` again for another link.
 - **A device keeps access for a term.** One day by default; choose with `--term 1h`, `1d`, `7d` or `30d`.
 - **Anyone with access can type into the terminal.** Treat a link like a password.
-- **Revoke everything at once.** `clayton revoke-all-access` ends every device and unused link, disconnects every
-  viewer and stops the current sharing. The terminal itself keeps running locally.
+- **Revoke everything at once.** `clayton revoke-all-access` ends every device and unused link on every relay this
+  machine has shared through, disconnects every viewer and stops the current sharing. The terminal itself keeps running
+  locally.
+- **An exited program stays on screen.** When the shared program exits, the page keeps its final screen and exit code.
+  Choose **Reconnect** after you share a terminal again.
 
 ## Data
 
@@ -43,7 +46,7 @@ another computer. The terminal keeps working in the place you started it: you ca
   keeps no copy.
 - Clayton's state is in `$CLAYTON_STATE_DIRECTORY` when set to an absolute path. Otherwise it is in
   `$XDG_STATE_HOME/clayton/v1` or `~/.local/state/clayton/v1` on Linux, and `%LOCALAPPDATA%\Clayton\v1` on Windows.
-  It holds this machine's identity, readable only by you.
+  It holds this machine's identity for each relay it has shared through, readable only by you.
 - Browsers keep each device's credential and the encryption secret in local storage for that Clayton origin.
 
 ## Command reference

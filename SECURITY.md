@@ -40,9 +40,11 @@ vulnerability from intended behavior.
 - **A sharing link works once.** It admits one device, once, within 10 minutes. The link's fragment carries the
   one-time ticket and the encryption secret; browsers do not send fragments to servers. After opening a link, Clayton
   Web removes the fragment from the address bar.
-- **The computer's credential stays on the computer.** On Linux, `clayton share` stores this computer's identity in
-  `$XDG_STATE_HOME/clayton/v1/identity.json` (or `~/.local/state/clayton/v1`), in a directory readable only by the
-  account that created it, with the file mode `0600`, and refuses a file another account could read. On Windows it is
+- **The computer's credential stays on the computer.** On Linux, `clayton share` stores this computer's identity, one
+  file per relay it has shared through, under `$XDG_STATE_HOME/clayton/v1/identities` (or
+  `~/.local/state/clayton/v1/identities`), in directories readable only by the account that created them, with the
+  file mode `0600`, and refuses a file another account could read. Concurrent first starts settle on one identity per
+  relay, so revocation always reaches every shared terminal. On Windows it is
   in `%LOCALAPPDATA%\Clayton\v1`, protected by that per-user directory's access control list. The relay stores only digests of credentials and tickets.
 - **Terminal contents are end-to-end encrypted.** The CLI and authorized browsers derive an AES-256-GCM key from a
   per-computer secret that never reaches the relay. Each viewer has its own channel; every box is bound to the

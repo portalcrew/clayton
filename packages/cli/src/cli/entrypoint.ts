@@ -64,7 +64,7 @@ program
             shutdownSignal(),
         );
         process.stdout.write(
-            revoked
+            revoked > 0
                 ? "Every device and sharing link of this computer has lost access.\n"
                 : "This computer has not shared a terminal yet.\n",
         );

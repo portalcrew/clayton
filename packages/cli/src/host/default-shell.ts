@@ -2,7 +2,8 @@ import { existsSync } from "node:fs";
 import { delimiter, join } from "node:path";
 
 /**
- * The program `clayton share` runs when no command is given. On Linux that is the login shell. On Windows it is
+ * The program `clayton share` runs when no command is given. On Linux and macOS that is the login shell, falling back to
+ * zsh on macOS, whose default it is, and to sh elsewhere. On Windows it is
  * PowerShell 7 (`pwsh.exe`) when it is installed, otherwise Windows PowerShell, which every supported Windows has.
  */
 export function defaultShell(environment: NodeJS.ProcessEnv, platform: NodeJS.Platform): string {
@@ -10,7 +11,10 @@ export function defaultShell(environment: NodeJS.ProcessEnv, platform: NodeJS.Pl
         return isOnPath("pwsh.exe", environment) ? "pwsh.exe" : "powershell.exe";
     }
     const shell = environment["SHELL"];
-    return shell !== undefined && shell.length > 0 ? shell : "/bin/sh";
+    if (shell !== undefined && shell.length > 0) {
+        return shell;
+    }
+    return platform === "darwin" ? "/bin/zsh" : "/bin/sh";
 }
 
 function isOnPath(executable: string, environment: NodeJS.ProcessEnv): boolean {

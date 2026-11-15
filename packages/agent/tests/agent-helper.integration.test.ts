@@ -197,6 +197,8 @@ test("Given a program that never stops redrawing, When an agent presses a key wi
 test("Given a program that never stops redrawing, When an agent quits it and waits for the exit, Then the call returns with the exit code", async () => {
     await using shared = await startSharedTerminal(relay.origin, redrawingTuiCommand);
     const access = await helper.joinTerminal({ link: shared.link.href });
+    // As the guide says: wait for the first frame. A key pressed before the program reads keys may never reach it.
+    await helper.interact({ access, waitFor: { text: "Redrawing TUI" } });
 
     const result = await helper.interact({ access, text: "q", waitFor: { exit: true } });
 

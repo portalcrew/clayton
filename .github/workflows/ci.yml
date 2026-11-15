@@ -37,12 +37,12 @@ jobs:
       - run: pnpm build
       - run: pnpm build:cli
 
-  # The CLI hosts terminals on Linux and Windows; every integration suite runs on both.
+  # The CLI hosts terminals on Linux, macOS and Windows; every integration suite runs on all three.
   integration:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, macos-latest, windows-latest]
     name: integration (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -59,6 +59,29 @@ jobs:
       - run: pnpm test:cli
       - run: pnpm test:agent
       - run: pnpm test:web
+
+  # The workspace builds with the Node in .nvmrc; the CLI and the agent helper also run on the oldest Node they support.
+  oldest-node:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.19.0
+      - run: node --version
+      # pnpm refuses to run scripts under a Node older than the workspace's own; vitest runs directly instead.
+      - run: node node_modules/vitest/vitest.mjs run --config vitest.config.ts
+        working-directory: packages/cli
+      - run: node node_modules/vitest/vitest.mjs run --config vitest.config.ts
+        working-directory: packages/agent
 
   e2e:
     runs-on: ubuntu-latest
@@ -84,7 +107,7 @@ jobs:
 
   # The single required check. It fails unless every job succeeded, including when one was cancelled.
   ci-ok:
-    needs: [security, static, integration, e2e]
+    needs: [security, static, integration, oldest-node, e2e]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2

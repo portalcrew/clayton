@@ -1,6 +1,6 @@
 # Security Policy
 
-Clayton gives a browser a window into a terminal running on someone's own Linux or Windows machine. A terminal is a shell: anyone
+Clayton gives a browser a window into a terminal running on someone's own Linux, macOS or Windows machine. A terminal is a shell: anyone
 who can type into it can do whatever its operating-system account can do. Pairing, sharing links, revocation and the
 encrypted channel are the parts of that path most worth scrutiny, and we would rather hear about a problem from you
 than from an incident.
@@ -53,7 +53,8 @@ vulnerability from intended behavior.
   file per relay it has shared through, under `$XDG_STATE_HOME/clayton/v1/identities` (or
   `~/.local/state/clayton/v1/identities`), in directories readable only by the account that created them, with the
   file mode `0600`, and refuses a file another account could read. Concurrent first starts settle on one identity per
-  relay, so revocation always reaches every shared terminal. On Windows it is
+  relay, so revocation always reaches every shared terminal. On macOS the same protection applies under
+  `~/Library/Application Support/Clayton/v1`. On Windows it is
   in `%LOCALAPPDATA%\Clayton\v1`, protected by that per-user directory's access control list. The relay stores only digests of credentials and tickets.
 - **A stolen computer credential stops working, and using it is caught.** The background host replaces the
   credential with one it generates each time it starts sharing and every 24 hours after, saving the new one before

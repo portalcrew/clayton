@@ -3,7 +3,7 @@ import { ClaytonError } from "@clayton/client";
 
 /**
  * Clayton's local state lives in `$CLAYTON_STATE_DIRECTORY` when it is absolute. Otherwise it follows the platform's
- * per-user convention: `%LOCALAPPDATA%\Clayton\v1` on Windows, and `$XDG_STATE_HOME/clayton/v1` (falling back to
+ * per-user convention: `%LOCALAPPDATA%\Clayton\v1` on Windows, `~/Library/Application Support/Clayton/v1` on macOS, and `$XDG_STATE_HOME/clayton/v1` (falling back to
  * `~/.local/state/clayton/v1`) on Linux.
  */
 export function resolveStateDirectory(environment: NodeJS.ProcessEnv, home: string, platform: NodeJS.Platform): string {
@@ -19,6 +19,9 @@ export function resolveStateDirectory(environment: NodeJS.ProcessEnv, home: stri
         const base =
             localAppData !== undefined && isAbsolute(localAppData) ? localAppData : join(home, "AppData", "Local");
         return join(base, "Clayton", "v1");
+    }
+    if (platform === "darwin") {
+        return join(home, "Library", "Application Support", "Clayton", "v1");
     }
     const xdg = environment["XDG_STATE_HOME"];
     const base = xdg !== undefined && isAbsolute(xdg) ? xdg : join(home, ".local", "state");

@@ -16,7 +16,7 @@ const bundle = await build({
     entryPoints: [join(root, "packages/agent/src/index.ts")],
     bundle: true,
     platform: "node",
-    target: "node24",
+    target: "node22",
     format: "esm",
     minify: true,
     legalComments: "none",

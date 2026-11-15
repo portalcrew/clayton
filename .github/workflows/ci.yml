@@ -76,10 +76,12 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22.19.0
-      - run: corepack enable
       - run: node --version
-      - run: pnpm test:cli
-      - run: pnpm test:agent
+      # pnpm refuses to run scripts under a Node older than the workspace's own; vitest runs directly instead.
+      - run: node node_modules/vitest/vitest.mjs run --config vitest.config.ts
+        working-directory: packages/cli
+      - run: node node_modules/vitest/vitest.mjs run --config vitest.config.ts
+        working-directory: packages/agent
 
   e2e:
     runs-on: ubuntu-latest

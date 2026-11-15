@@ -30,9 +30,10 @@
         "THIRD-PARTY-NOTICES.txt"
     ],
     "engines": {
-        "node": "^24.20.0"
+        "node": "^22.19.0 || ^24.20.0"
     },
     "os": [
+        "darwin",
         "linux",
         "win32"
     ],

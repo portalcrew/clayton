@@ -16,6 +16,18 @@ import { revokeAllAccess } from "../state/computer-identity.ts";
 import { createIdentityStore } from "../state/identity-store.ts";
 import { resolveStateDirectory } from "../state/state-directory.ts";
 
+// Node 22 calls its built-in SQLite module experimental and says so on stderr when it loads. Clayton uses it only for
+// the host lock, so that notice is noise in a person's terminal and in an agent's JSON; every other warning still shows.
+const printWarnings = process.listeners("warning");
+process.removeAllListeners("warning");
+process.on("warning", (warning) => {
+    if (!(warning.name === "ExperimentalWarning" && /SQLite/u.test(warning.message))) {
+        for (const print of printWarnings) {
+            print(warning);
+        }
+    }
+});
+
 const VERSION = packageMetadata.version;
 const stateDirectory = () => resolveStateDirectory(process.env, homedir(), process.platform);
 /** What a host this command starts runs: this same `clayton`, in this command's environment. */

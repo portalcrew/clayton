@@ -9,7 +9,7 @@ them. The fragment holds the terminal's encryption secret; it stays on your mach
 
 ## Get the helper
 
-Use Node.js 24. Make a private working directory (for example with mode `0700`), download
+Use Node.js 22.19 or later. Make a private working directory (for example with mode `0700`), download
 [`clayton-agent.mjs`](./agent/clayton-agent.mjs) into it (the address is relative to this document), and check the
 download before using it: it is {{AGENT_HELPER_BYTES}} bytes with SHA-256 `{{AGENT_HELPER_SHA256}}`. Run this check
 in that directory:

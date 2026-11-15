@@ -1,8 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
 import { chmod, lstat, mkdir, readFile, unlink, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { ClaytonError } from "@clayton/client";
 
 /**
@@ -18,6 +18,12 @@ export interface ControlEndpoint {
 }
 
 const SQLITE_BUSY = 5;
+
+/**
+ * Loaded when first needed rather than imported, so the entry point can quiet the notice Node 22 prints when its SQLite
+ * module loads before any command code runs.
+ */
+const loadSqlite = (): typeof import("node:sqlite") => createRequire(import.meta.url)("node:sqlite");
 
 export async function controlEndpoint(stateDirectory: string): Promise<ControlEndpoint> {
     const token = await readOrCreateToken(stateDirectory);
@@ -72,7 +78,7 @@ export async function secureEndpoint(endpoint: ControlEndpoint): Promise<void> {
  * transaction, which the operating system releases when the process ends, however it ends.
  */
 export function acquireHostLock(stateDirectory: string): (() => void) | null {
-    const database = new DatabaseSync(join(stateDirectory, "host.lock"));
+    const database = new (loadSqlite().DatabaseSync)(join(stateDirectory, "host.lock"));
     try {
         database.exec("BEGIN IMMEDIATE");
         return () => database.close();

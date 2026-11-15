@@ -32,7 +32,7 @@ const result = await build({
     outdir: "dist",
     bundle: true,
     platform: "node",
-    target: "node24",
+    target: "node22",
     format: "esm",
     sourcemap: true,
     metafile: true,

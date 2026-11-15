@@ -5,13 +5,13 @@ overview, see the [README](../README.md). To contribute, see [CONTRIBUTING.md](C
 
 ## Share a terminal
 
-On your Linux or Windows machine, run the program you want to reach from elsewhere through `clayton share`:
+On your Linux, macOS or Windows machine, run the program you want to reach from elsewhere through `clayton share`:
 
 ```sh
 clayton share --relay https://<your-clayton-origin> -- claude
 ```
 
-Without a command, Clayton shares your login shell on Linux. On Windows it shares PowerShell 7 (`pwsh`) when it is
+Without a command, Clayton shares your login shell on Linux and macOS. On Windows it shares PowerShell 7 (`pwsh`) when it is
 installed, and Windows PowerShell otherwise. Any other program works too, for example `clayton share -- cmd` for the
 Command Prompt. Set `CLAYTON_RELAY` to skip `--relay`.
 
@@ -86,7 +86,8 @@ and it runs `clayton revoke-all-access`.
 - Terminal contents are end-to-end encrypted between your machine and your browsers. The relay forwards ciphertext and
   keeps no copy.
 - Clayton's state is in `$CLAYTON_STATE_DIRECTORY` when set to an absolute path. Otherwise it is in
-  `$XDG_STATE_HOME/clayton/v1` or `~/.local/state/clayton/v1` on Linux, and `%LOCALAPPDATA%\Clayton\v1` on Windows.
+  `$XDG_STATE_HOME/clayton/v1` or `~/.local/state/clayton/v1` on Linux, `~/Library/Application Support/Clayton/v1` on macOS, and
+  `%LOCALAPPDATA%\Clayton\v1` on Windows.
   It holds this machine's identity for each relay it has shared through, readable only by you.
 - Browsers keep each device's credential and the encryption secret in local storage for that Clayton origin.
 
@@ -113,7 +114,7 @@ Run `clayton <command> --help` for the authoritative options.
   current one first.
 - The shared terminal lives as long as the background host. It does not survive a restart of the computer, and
   `clayton restart`, which updates the host, ends it.
-- Linux and Windows 10 1809 or later (Windows uses ConPTY), with Node 24. macOS is not supported yet.
+- Linux, macOS, and Windows 10 1809 or later (Windows uses ConPTY), with Node.js 22.19 or later, or 24.20 or later.
 - On Windows, the page does not show what a program such as Claude Code is doing. The Windows console drops the
   terminal's answer to the program's question about whether status reports are understood, so the program never
   sends them.

@@ -7,10 +7,10 @@ Clayton origin: {{ORIGIN}}
 
 ## Run
 
-1. Identify the actual operating system, current shell and original working directory. Clayton runs on Linux and on
-   Windows 10 1809 or later; macOS is not supported yet. Keep Node, Clayton and the working directory in the same
+1. Identify the actual operating system, current shell and original working directory. Clayton runs on Linux, macOS, and
+   Windows 10 1809 or later. Keep Node, Clayton and the working directory in the same
    operating system: WSL is Linux; do not mix its executables or paths with native Windows ones.
-2. Ensure Node.js 24.20 or later and npm (including npx) are installed. Do not install Clayton globally.
+2. Ensure Node.js 22.19+ or 24.20+ and npm (including npx) are installed. Do not install Clayton globally.
 3. Use the installed `clayton` CLI. If it is not installed, run `npx --yes @portalcrew/clayton@latest` instead of
    `clayton` in every command below. Do not download or run a separate setup script. Stop if installation fails.
 4. Run this command with real values and shell-appropriate quoting. Use the original absolute working directory.

@@ -10,7 +10,7 @@ Open a Claude Code session, or any terminal program, from your phone or another 
 
 </div>
 
-Your coding agent is working in a terminal on your Linux or Windows machine. Clayton puts that exact terminal in your browser, so
+Your coding agent is working in a terminal on your Linux, macOS or Windows machine. Clayton puts that exact terminal in your browser, so
 you can check in, answer a prompt and give the next instruction wherever you are, then pick up at your desk where you
 left off.
 
@@ -64,7 +64,7 @@ See [SECURITY.md](SECURITY.md) for the full trust model.
 
 ## Non-goals
 
-- Graphical desktop sharing, and macOS terminals.
+- Graphical desktop sharing.
 - A cloud sandbox. Clayton is a window into a terminal on your own machine; when the machine is off or offline, there
   is nothing to open.
 
@@ -74,7 +74,7 @@ Clayton's CLI, browser application and relay live in this pnpm workspace:
 
 | Package | Role |
 | --- | --- |
-| `packages/cli` | `clayton` command: runs the shared terminal on Linux and Windows |
+| `packages/cli` | `clayton` command: runs the shared terminal on Linux, macOS and Windows |
 | `packages/web` | Clayton Web: the browser terminal |
 | `packages/worker` | Cloudflare Worker and the per-computer relay Durable Object |
 | `packages/client` | Protocol contracts, end-to-end encryption and the viewer client |

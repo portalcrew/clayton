@@ -5,7 +5,7 @@ start with the [usage guide](GUIDE.md).
 
 ## How the main concepts relate
 
-A person runs `clayton share` on a Linux or Windows **Computer**. It starts a **shared terminal** and prints a **sharing link**.
+A person runs `clayton share` on a Linux, macOS or Windows **Computer**. It starts a **shared terminal** and prints a **sharing link**.
 Opening the link makes the browser a **device** of that Computer. The device opens a **viewer channel** through the
 **relay** to the **host**, the background process `clayton share` starts. Everything inside the channel is end-to-end encrypted.
 

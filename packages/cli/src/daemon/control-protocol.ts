@@ -71,6 +71,7 @@ export const controlResponseSchema = v.variant("kind", [
         kind: v.literal("shared"),
         link: v.string(),
         expiresAt: v.number(),
+        accessExpiresAt: v.nullable(v.number()),
         /** Whether this request started the program, rather than sharing the terminal already running. */
         started: v.boolean(),
         terminal: terminalStatusSchema,

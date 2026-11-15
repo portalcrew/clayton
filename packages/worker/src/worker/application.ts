@@ -10,6 +10,7 @@ import {
     agentHelperSource,
     asyncApiDocument,
     openApiDocument,
+    setupGuide,
 } from "./instructions/agent-documents.ts";
 
 type WorkerEnvironment = { readonly Bindings: CloudBindings; readonly Variables: { readonly relay: RelayBindings } };
@@ -39,6 +40,12 @@ export function createApplication() {
     const documentHeaders = { "cache-control": "public, max-age=0, s-maxage=300" } as const;
     app.get("/doc/agent.md", (context) =>
         context.body(agentGuide, 200, { ...documentHeaders, "content-type": "text/markdown; charset=utf-8" }),
+    );
+    app.get("/doc/setup.md", (context) =>
+        context.body(setupGuide(new URL(relayBindings(context.env).APP_ORIGIN).origin), 200, {
+            ...documentHeaders,
+            "content-type": "text/markdown; charset=utf-8",
+        }),
     );
     app.get("/doc/agent/clayton-agent.mjs", (context) =>
         context.body(agentHelperSource, 200, {

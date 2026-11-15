@@ -26,6 +26,14 @@ Run without an interactive terminal, for example by an AI agent, `clayton share`
 leaving the terminal running in the background. Running `clayton share` while a terminal is shared prints a new link to
 that same terminal; it does not start another program.
 
+### Let your AI agent set it up
+
+Tell your coding agent, such as Claude Code: "Read https://<your-clayton-origin>/doc/setup.md and set up Clayton."
+The guide has it run `clayton setup` with npx, which shares your shell in the agent's working directory through the
+background host and prints the link and a QR code. Open it on your phone; from there you can, for example, run
+`claude --continue` to pick up the conversation. Later, ask the agent to revoke all Clayton access from this computer,
+and it runs `clayton revoke-all-access`.
+
 ## Working across screens
 
 - **The terminal follows the screen you used last.** When you type on your phone, the terminal resizes to fit the phone;
@@ -89,6 +97,7 @@ Run `clayton <command> --help` for the authoritative options.
 | Command | What it does |
 | --- | --- |
 | `share [-- command...]` | Start the command in a shared terminal, or reuse the one already shared, and print a one-time link and QR code |
+| `setup [-- command...]` | For AI agents: like `share`, with `--cwd <dir>`, printing the link, a QR code image path and the terminal as one JSON line |
 | `attach` | Open the shared terminal in this window; Ctrl-] leaves it running |
 | `status [--json]` | Show whether the background host runs, what it shares, and how many devices have it open |
 | `start` | Start the background host if it is not running |

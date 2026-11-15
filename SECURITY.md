@@ -64,6 +64,8 @@ vulnerability from intended behavior.
   A credential replaced by `revoke-all-access` is simply refused, so an old copy cannot be used to lock the owner out
   after a revocation. Rotation and revocation run one at a time in the host, so the host never presents a credential
   it has just replaced.
+- **`clayton setup` writes the link's QR code to the state directory.** The PNG holds the whole link, encryption
+  secret included, so it is written readable only by your account and replaced by the next setup.
 - **Only your account can control the background host.** `clayton` commands reach the host through a Unix socket in a
   directory only your account may open, or on Windows a named pipe whose name derives from a secret in your state
   directory, so another account cannot create it first. Every request also carries that secret, compared in constant

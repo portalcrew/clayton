@@ -20,7 +20,8 @@ Clayton 之于终端,就像 [Morty](https://github.com/portalcrew/morty) 之于 
 clayton share --relay https://<你的-clayton-地址> -- claude
 ```
 
-1. `clayton share` 在你的机器上用一个终端运行命令,并打印链接和二维码。
+1. `clayton share` 在你的机器上用一个终端运行命令,由后台进程保持运行,并打印链接和二维码。关掉窗口后终端仍在运行,
+   `clayton attach` 可以重新打开。
 2. 在手机或另一台电脑上打开链接,就能实时看到同一个终端并在里面输入。
 3. 两边都可以继续用。终端尺寸跟随你最近一次使用的屏幕。
 

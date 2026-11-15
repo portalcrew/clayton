@@ -24,7 +24,8 @@ Claude Code, Codex, vim, htop, a plain shell.
 clayton share --relay https://<your-clayton-origin> -- claude
 ```
 
-1. `clayton share` runs the command in a terminal on your machine and prints a link and a QR code.
+1. `clayton share` runs the command in a terminal on your machine, kept by a background host, and prints a link and a
+   QR code. The terminal keeps running when you close the window; `clayton attach` opens it again.
 2. Open the link on your phone or another computer. You see the same terminal, live, and can type into it.
 3. Keep using it from either screen. The terminal follows the size of whichever screen you used last.
 

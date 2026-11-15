@@ -163,7 +163,7 @@ test("Given a viewer of a shared terminal, When the owner revokes all access, Th
     ).rejects.toMatchObject({
         code: "access_ended",
     });
-    await shared.waitForOutput(/Access was revoked/u);
+    await shared.waitForStatus((status) => status.sharing.kind === "ended" && status.sharing.reason === "revoked");
 });
 
 test("Given two clayton share processes starting together on a new computer, When the owner revokes all access, Then no device of either keeps access", async () => {
@@ -190,16 +190,18 @@ test("Given a computer that shared through two relays, When the owner revokes al
     await using state = await temporaryStateDirectory();
     const stateDirectory = state.path;
     const onFirst = await startSharedTerminal(relay.origin, testShell.command, { stateDirectory });
+    const firstDevice = await joinDevice(onFirst.link);
+    await onFirst.stop();
     const onSecond = await startSharedTerminal(otherRelay.origin, testShell.command, { stateDirectory });
     try {
-        const devices = [await joinDevice(onFirst.link), await joinDevice(onSecond.link)];
+        const devices = [firstDevice, await joinDevice(onSecond.link)];
 
         const revoke = await runClayton(["revoke-all-access"], stateDirectory);
 
         expect(revoke.code).toBe(0);
         expect(await Promise.all(devices.map((device) => device.canConnect()))).toEqual([false, false]);
     } finally {
-        await Promise.all([onFirst.stop(), onSecond.stop()]);
+        await onSecond.stop();
         await otherRelay.close();
     }
 });

@@ -29,6 +29,9 @@ export interface ViewerChannels {
     readonly send: (channel: string, message: HostMessage) => void;
     /** Forgets every channel, for example after the relay connection dropped. */
     readonly reset: () => void;
+    readonly owns: (channel: string) => boolean;
+    /** Viewers that completed the handshake. */
+    readonly count: () => number;
     /** Resolves once every message sealed so far has been handed to the relay connection. */
     readonly drain: () => Promise<void>;
 }
@@ -154,9 +157,12 @@ export function createViewerChannels(
             for (const state of channels.values()) {
                 state.cipher.close();
             }
+            const ended = new Set(channels.keys());
             channels.clear();
-            terminal.detachAllViewers();
+            terminal.detachViewers((channel) => ended.has(channel));
         },
+        owns: (channel) => channels.has(channel),
+        count: () => [...channels.values()].filter((state) => state.kind === "attached").length,
         drain: async () => {
             await Promise.all(sealing);
         },

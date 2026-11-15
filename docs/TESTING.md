@@ -19,8 +19,9 @@ Playwright's Chromium (`pnpm --filter @clayton/e2e exec playwright install chrom
 ## Test boundaries
 
 Every suite runs the production code paths through a real product boundary. `@clayton/test-support` starts the real
-Worker and Durable Object in a local `workerd` with fresh storage, and starts `clayton share` as a real child process
-with a real pseudo-terminal.
+Worker and Durable Object in a local `workerd` with fresh storage, and runs `clayton share` as a real child process,
+which starts the real background host with a real pseudo-terminal. Each scenario gets its own state directory, so its
+own host, and stops that host when it ends.
 
 - **Worker** (`packages/worker/tests`): enter through the production HTTP and WebSocket endpoints. Cover authorization,
   sharing links, devices, connection tickets, revocation and origin checks.
@@ -28,9 +29,9 @@ Integration suites run on Linux and Windows in CI. Terminal scenarios run once p
 `@clayton/test-support`: `sh` and `bash` on Linux; Windows PowerShell 5.1, PowerShell 7 and the Command Prompt on
 Windows. Scenarios whose subject is not the shell use the first one, `testShell`.
 
-- **CLI** (`packages/cli/tests`): run `clayton share` and `clayton revoke-all-access` as a person would, and connect as a
-  viewer with the same client library Clayton Web uses. Cover terminal sharing, snapshots for late joiners, and access
-  ending.
+- **CLI** (`packages/cli/tests`): run `clayton share`, `attach`, `status`, `stop` and `revoke-all-access` as a person
+  would, with `attach` in a real pseudo-terminal, and connect as a viewer with the same client library Clayton Web
+  uses. Cover terminal sharing, snapshots for late joiners, the background host's lifecycle, and access ending.
 - **Agent** (`packages/agent/tests`): save the helper exactly as an AI agent would, from the guide the relay serves,
   and use it against a real `clayton share`: join, type, wait for output, read the screen, and leave.
 - **Web** (`packages/web/tests`): render the complete application in happy-dom at a URL, against a real relay, and

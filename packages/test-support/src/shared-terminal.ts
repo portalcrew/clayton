@@ -1,19 +1,29 @@
-import { type ChildProcess, type ChildProcessByStdio, spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { join } from "node:path";
-import type { Readable, Writable } from "node:stream";
 import { temporaryStateDirectory } from "./state-directory.ts";
 
 const entrypoint = join(import.meta.dirname, "../../cli/src/cli/entrypoint.ts");
 
-/** A `clayton share` process started exactly as a person would, without an interactive local terminal. */
-/** Stops on `await using`, like `stop()`. */
+/** What `clayton status --json` reports about the shared terminal, or null when nothing is shared. */
+interface SharedTerminalStatus {
+    readonly sharing: { readonly kind: string; readonly reason?: string };
+    readonly viewers: number;
+    readonly attached: number;
+}
+
+/**
+ * A terminal shared with `clayton share`, run exactly as an agent would: without an interactive local terminal, so the
+ * command prints the link and returns while the background host keeps the terminal. Stops the host on `await using`.
+ */
 export interface SharedTerminal extends AsyncDisposable {
     readonly link: URL;
     readonly stateDirectory: string;
-    readonly output: () => string;
-    /** Resolves once the process has written output matching `pattern`; rejects if it exits first. */
-    readonly waitForOutput: (pattern: RegExp) => Promise<void>;
-    readonly exited: Promise<number | null>;
+    /** What `clayton share` printed. */
+    readonly output: string;
+    /** Resolves once `clayton status` reports a terminal that `matches`, or no terminal when `matches` is null. */
+    readonly waitForStatus: (matches: ((status: SharedTerminalStatus) => boolean) | null) => Promise<void>;
+    /** Resolves once the shared program has exited. */
+    readonly exited: () => Promise<void>;
     readonly stop: () => Promise<void>;
 }
 
@@ -25,64 +35,56 @@ export async function startSharedTerminal(
     // A scenario that passes no state directory gets its own, removed when the terminal stops.
     const owned = options.stateDirectory === undefined ? await temporaryStateDirectory() : null;
     const stateDirectory = options.stateDirectory ?? owned?.path ?? "";
-    const child: ChildProcessByStdio<Writable, Readable, Readable> = spawn(
-        process.execPath,
-        [entrypoint, "share", "--relay", relayOrigin, "--no-wait", "--", ...command],
-        {
-            env: { ...process.env, CLAYTON_STATE_DIRECTORY: stateDirectory, CLAYTON_RELAY: "" },
-            stdio: ["pipe", "pipe", "pipe"],
-        },
-    );
-    let output = "";
-    const watchers = new Set<() => void>();
-    const append = (chunk: string) => {
-        output += chunk;
-        for (const watcher of watchers) {
-            watcher();
-        }
-    };
-    child.stdout.setEncoding("utf8").on("data", append);
-    child.stderr.setEncoding("utf8").on("data", append);
-    const exited = new Promise<number | null>((resolve) => child.once("exit", (code) => resolve(code)));
-    const link = await new Promise<URL>((resolve, reject) => {
-        const look = () => {
-            const match = /(https?:\/\/\S+\/terminal\/\S+#\S+)/u.exec(output);
-            if (match?.[1] !== undefined) {
-                child.stdout.off("data", look);
-                resolve(new URL(match[1]));
+    const shared = await runClayton(["share", "--relay", relayOrigin, "--", ...command], stateDirectory);
+    const output = shared.stdout + shared.stderr;
+    const match = /(https?:\/\/\S+\/terminal\/\S+#\S+)/u.exec(shared.stdout);
+    if (shared.code !== 0 || match?.[1] === undefined) {
+        await stopHost(stateDirectory);
+        await owned?.[Symbol.asyncDispose]();
+        throw new Error(`clayton share exited with ${String(shared.code)}:\n${output}`);
+    }
+    const waitForStatus = async (matches: ((status: SharedTerminalStatus) => boolean) | null) => {
+        const deadline = Date.now() + 20_000;
+        let last = "";
+        while (Date.now() < deadline) {
+            const result = await runClayton(["status", "--json"], stateDirectory);
+            last = result.stdout;
+            const status: unknown = JSON.parse(result.stdout);
+            const terminal =
+                typeof status === "object" && status !== null ? (Reflect.get(status, "terminal") ?? null) : null;
+            if (matches === null ? terminal === null : terminal !== null && matches(terminal)) {
+                return;
             }
-        };
-        child.stdout.on("data", look);
-        void exited.then((code) => reject(new Error(`clayton share exited with ${code}:\n${output}`)));
-    });
+            await new Promise((resolve) => setTimeout(resolve, 200));
+        }
+        throw new Error(`clayton status never reported the awaited terminal; last:\n${last}`);
+    };
+    let stopped = false;
     const stop = async () => {
-        stopProcess(child);
-        await exited;
+        if (stopped) {
+            return;
+        }
+        stopped = true;
+        await stopHost(stateDirectory);
         await owned?.[Symbol.asyncDispose]();
     };
     return {
-        link,
+        link: new URL(match[1]),
         stateDirectory,
-        output: () => output,
-        waitForOutput: (pattern) =>
-            new Promise((resolve, reject) => {
-                const check = () => {
-                    if (pattern.test(output)) {
-                        watchers.delete(check);
-                        resolve();
-                    }
-                };
-                watchers.add(check);
-                void exited.then(() => {
-                    watchers.delete(check);
-                    reject(new Error(`clayton share exited before printing ${pattern}:\n${output}`));
-                });
-                check();
-            }),
-        exited,
+        output,
+        waitForStatus,
+        exited: () => waitForStatus(null),
         stop,
         [Symbol.asyncDispose]: stop,
     };
+}
+
+/** Stops the background host of a state directory, ending its shared program. */
+async function stopHost(stateDirectory: string): Promise<void> {
+    const result = await runClayton(["stop"], stateDirectory);
+    if (result.code !== 0) {
+        throw new Error(`clayton stop exited with ${String(result.code)}:\n${result.stdout}${result.stderr}`);
+    }
 }
 
 /** Runs a one-shot `clayton` command against the given state directory. */
@@ -109,16 +111,4 @@ export async function runClayton(
 /** The Computer a sharing link opens, read from its `/terminal/<computerId>` path. */
 export function computerIdFromLink(link: URL): string {
     return decodeURIComponent(link.pathname.split("/").at(-1) ?? "");
-}
-
-/**
- * Stops `clayton share` the way a person would. On Linux that is SIGTERM, which it handles by ending the shared
- * program. Windows cannot deliver SIGTERM to a console process, so the process tree is ended instead.
- */
-function stopProcess(child: ChildProcess): void {
-    if (process.platform === "win32" && child.pid !== undefined) {
-        spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
-        return;
-    }
-    child.kill("SIGTERM");
 }

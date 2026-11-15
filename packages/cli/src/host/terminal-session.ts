@@ -18,13 +18,6 @@ const { Terminal } = xtermHeadless;
 const { SerializeAddon } = xtermSerialize;
 
 const SCROLLBACK_LINES = 1000;
-const LOCAL = "local";
-
-/** The terminal of the person who ran `clayton share`, when it is interactive. */
-export interface LocalTerminal {
-    readonly input: NodeJS.ReadStream;
-    readonly output: NodeJS.WriteStream;
-}
 
 export interface TerminalSessionOptions {
     readonly command: string;
@@ -32,8 +25,7 @@ export interface TerminalSessionOptions {
     readonly cwd: string;
     readonly env: NodeJS.ProcessEnv;
     readonly size: TerminalSize;
-    readonly local: LocalTerminal | null;
-    /** Delivers a message to one viewer channel. */
+    /** Delivers a message to one viewer: a browser or agent channel, or a local terminal attached to the host. */
     readonly send: (channel: string, message: HostMessage) => void;
 }
 
@@ -41,7 +33,9 @@ export interface TerminalSession {
     /** Sends the viewer a snapshot of the screen, then streams every later change to it. */
     readonly attachViewer: (channel: string, viewer: Viewer) => void;
     readonly detachViewer: (channel: string) => void;
-    readonly detachAllViewers: () => void;
+    /** Detaches every viewer whose channel `matches`, for example every remote one after the relay dropped. */
+    readonly detachViewers: (matches: (channel: string) => boolean) => void;
+    readonly viewerChannels: () => readonly string[];
     readonly inputFromViewer: (channel: string, data: string) => void;
     readonly resizeFromViewer: (channel: string, size: TerminalSize) => void;
     readonly exited: Promise<number>;
@@ -68,16 +62,16 @@ type ViewerState = Viewer &
     );
 
 /**
- * Runs one command in a pseudo-terminal and shares it. The local terminal, when present, mirrors the PTY directly.
- * A headless terminal mirrors the screen so a viewer that joins later starts from a faithful snapshot. The PTY size
- * follows whichever client was active most recently, like tmux's `window-size latest`.
+ * Runs one command in a pseudo-terminal and shares it with viewers. A headless terminal mirrors the screen so a viewer
+ * that joins later starts from a faithful snapshot. The PTY size follows whichever participant was active most
+ * recently, like tmux's `window-size latest`.
  */
 export function startTerminalSession(options: TerminalSessionOptions): TerminalSession {
-    const { local, send } = options;
+    const { send } = options;
     const viewers = new Map<string, ViewerState>();
     let attachments = 0;
-    let size = clampSize(local === null ? options.size : localSize(local, options.size));
-    let active = local === null ? null : LOCAL;
+    let size = clampSize(options.size);
+    let active: string | null = null;
     let title = "";
     let programStatus: ProgramStatus = { state: "none" };
 
@@ -143,7 +137,6 @@ export function startTerminalSession(options: TerminalSessionOptions): TerminalS
     };
 
     child.onData((data) => {
-        local?.output.write(data);
         screen.write(data);
         for (const [channel, viewer] of viewers) {
             if (viewer.kind === "catching-up") {
@@ -164,49 +157,15 @@ export function startTerminalSession(options: TerminalSessionOptions): TerminalS
                 }
             }
             viewers.clear();
-            detachLocal();
             screen.dispose();
             resolve(exitCode);
         });
     });
 
-    const onLocalInput = (data: Buffer) => {
-        if (local !== null && active !== LOCAL) {
-            activate(LOCAL, localSize(local, size));
-        }
-        child.write(data.toString("utf8"));
-    };
-    const onLocalResize = () => {
-        if (local !== null && active === LOCAL) {
-            resize(localSize(local, size));
-        }
-    };
-    const detachLocal = () => {
-        if (local === null) {
-            return;
-        }
-        local.input.off("data", onLocalInput);
-        local.output.off("resize", onLocalResize);
-        if (local.input.isTTY) {
-            local.input.setRawMode(false);
-        }
-        local.input.pause();
-    };
-    if (local !== null) {
-        if (local.input.isTTY) {
-            local.input.setRawMode(true);
-        }
-        local.input.on("data", onLocalInput);
-        local.output.on("resize", onLocalResize);
-        local.input.resume();
-    }
-
+    // The terminal keeps its size until another participant becomes active.
     const fallBackFrom = (channel: string) => {
         if (active === channel) {
-            active = local === null ? null : LOCAL;
-            if (local !== null) {
-                resize(localSize(local, size));
-            }
+            active = null;
         }
     };
 
@@ -247,12 +206,13 @@ export function startTerminalSession(options: TerminalSessionOptions): TerminalS
             viewers.delete(channel);
             fallBackFrom(channel);
         },
-        detachAllViewers: () => {
-            for (const channel of [...viewers.keys()]) {
+        detachViewers: (matches) => {
+            for (const channel of [...viewers.keys()].filter(matches)) {
                 viewers.delete(channel);
                 fallBackFrom(channel);
             }
         },
+        viewerChannels: () => [...viewers.keys()],
         inputFromViewer: (channel, data) => {
             const viewer = viewers.get(channel);
             if (viewer === undefined) {
@@ -276,11 +236,6 @@ export function startTerminalSession(options: TerminalSessionOptions): TerminalS
         exited,
         terminate: () => child.kill(),
     };
-}
-
-function localSize(local: LocalTerminal, fallback: TerminalSize): TerminalSize {
-    const { columns, rows } = local.output;
-    return columns > 0 && rows > 0 ? { cols: columns, rows } : fallback;
 }
 
 function clampSize(size: TerminalSize): TerminalSize {

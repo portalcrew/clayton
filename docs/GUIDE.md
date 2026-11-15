@@ -15,8 +15,16 @@ Without a command, Clayton shares your login shell on Linux. On Windows it share
 installed, and Windows PowerShell otherwise. Any other program works too, for example `clayton share -- cmd` for the
 Command Prompt. Set `CLAYTON_RELAY` to skip `--relay`.
 
-Clayton prints a QR code and a link, then waits for Enter so you have time to scan it. Open the link on your phone or
-another computer. The terminal keeps working in the place you started it: you can type in either place.
+Clayton starts the program in a background host, prints a QR code and a link, then waits for Enter so you have time
+to scan it. Open the link on your phone or another computer. After Enter, the terminal opens in the window you ran
+`clayton share` in, and you can type in either place.
+
+The program runs in the background host, not in your window. Press Ctrl-] to leave the window and keep the program
+running; `clayton attach` opens it again. Closing the window has the same effect. `clayton stop` ends the program.
+
+Run without an interactive terminal, for example by an AI agent, `clayton share` prints the link and returns at once,
+leaving the terminal running in the background. Running `clayton share` while a terminal is shared prints a new link to
+that same terminal; it does not start another program.
 
 ## Working across screens
 
@@ -76,15 +84,22 @@ Run `clayton <command> --help` for the authoritative options.
 
 | Command | What it does |
 | --- | --- |
-| `share [-- command...]` | Run a command in a shared terminal and print a sharing link and QR code |
+| `share [-- command...]` | Start the command in a shared terminal, or reuse the one already shared, and print a one-time link and QR code |
+| `attach` | Open the shared terminal in this window; Ctrl-] leaves it running |
+| `status [--json]` | Show whether the background host runs, what it shares, and how many devices have it open |
+| `start` | Start the background host if it is not running |
+| `stop` | Stop the background host, ending the shared program |
+| `restart` | Restart the background host with this version of Clayton, ending the shared program |
+| `logs` | Print the background host's log |
 | `revoke-all-access` | End every device and sharing link of this computer and replace its credentials |
+| `--version` | Print Clayton's version |
 
 ## Known limitations
 
-- One shared terminal per computer at a time. A second `clayton share` from the same account takes over sharing; the
-  first keeps running locally, unshared.
-- The shared terminal lives as long as the `clayton share` process. Closing it ends the program, as closing a terminal
-  window would. Run Clayton inside `tmux` or `screen` if the program must outlive it.
+- One shared terminal per computer at a time, through one relay. To share a different program, `clayton stop` the
+  current one first.
+- The shared terminal lives as long as the background host. It does not survive a restart of the computer, and
+  `clayton restart`, which updates the host, ends it.
 - Linux and Windows 10 1809 or later (Windows uses ConPTY), with Node 24. macOS is not supported yet.
 - On Windows, the page does not show what a program such as Claude Code is doing. The Windows console drops the
   terminal's answer to the program's question about whether status reports are understood, so the program never

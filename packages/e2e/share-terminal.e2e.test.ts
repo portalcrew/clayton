@@ -64,7 +64,7 @@ test("Given a shared shell, When its program exits, Then the page keeps the fina
 
     await page.keyboard.type("exit 7");
     await page.keyboard.press("Enter");
-    await shared.exited;
+    await shared.exited();
     await hostOffline;
 
     await expect(page.getByText("The program exited with code 7.")).toBeVisible();

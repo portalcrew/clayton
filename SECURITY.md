@@ -55,6 +55,11 @@ vulnerability from intended behavior.
   file mode `0600`, and refuses a file another account could read. Concurrent first starts settle on one identity per
   relay, so revocation always reaches every shared terminal. On Windows it is
   in `%LOCALAPPDATA%\Clayton\v1`, protected by that per-user directory's access control list. The relay stores only digests of credentials and tickets.
+- **Only your account can control the background host.** `clayton` commands reach the host through a Unix socket in a
+  directory only your account may open, or on Windows a named pipe whose name derives from a secret in your state
+  directory, so another account cannot create it first. Every request also carries that secret, compared in constant
+  time. A local window attached with `clayton attach` uses the same endpoint and is not encrypted, because it never
+  leaves the computer.
 - **Viewers learn promptly when the terminal is gone.** The host sends a heartbeat every 20 seconds; the relay
   closes a host connection it has not heard from for 35 seconds and tells every viewer the terminal is offline.
 - **Terminal contents are end-to-end encrypted.** The CLI and authorized browsers derive an AES-256-GCM key from a

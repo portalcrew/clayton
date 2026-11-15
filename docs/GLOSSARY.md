@@ -7,7 +7,7 @@ start with the [usage guide](GUIDE.md).
 
 A person runs `clayton share` on a Linux or Windows **Computer**. It starts a **shared terminal** and prints a **sharing link**.
 Opening the link makes the browser a **device** of that Computer. The device opens a **viewer channel** through the
-**relay** to the **host**, which is the `clayton share` process. Everything inside the channel is end-to-end encrypted.
+**relay** to the **host**, the background process `clayton share` starts. Everything inside the channel is end-to-end encrypted.
 
 ## Computer
 
@@ -18,8 +18,9 @@ several relays is one Computer on each. Access to one Computer never grants acce
 
 ## Host
 
-The `clayton share` process. It runs one command in a pseudo-terminal, mirrors it to the local terminal when there is
-one, keeps a headless copy of the screen for snapshots, and holds one WebSocket to the relay. At most one host per
+The background process `clayton share` starts, one per installation. It runs one command in a pseudo-terminal, keeps
+a headless copy of the screen for snapshots, holds one WebSocket to the relay, and serves local windows that
+`clayton attach`. `clayton` commands reach it through a local control endpoint only the same account can use. At most one host per
 Computer is connected; a newer one replaces the older.
 
 ## Shared terminal

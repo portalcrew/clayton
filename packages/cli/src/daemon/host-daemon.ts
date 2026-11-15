@@ -85,12 +85,17 @@ export async function runHostDaemon(options: { readonly stateDirectory: string; 
             // A fresh credential for every new connection: a copy taken earlier stops working, and using it is noticed.
             identity = await rotateCredential(identities, identity, lifetime.signal);
         }
-        const { link, expiresAt } = await hosted.terminal.share(identity, request.term, lifetime.signal);
+        const { link, expiresAt, accessExpiresAt } = await hosted.terminal.share(
+            identity,
+            request.term,
+            lifetime.signal,
+        );
         log(started ? "Created a sharing link for the new terminal." : "Created a sharing link for the terminal.");
         return {
             kind: "shared",
             link,
             expiresAt,
+            accessExpiresAt,
             started,
             terminal: hosted.terminal.status(),
             ...(notice === undefined ? {} : { notice }),

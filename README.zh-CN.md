@@ -25,6 +25,9 @@ clayton share --relay https://<你的-clayton-地址> -- claude
 2. 在手机或另一台电脑上打开链接,就能实时看到同一个终端并在里面输入。
 3. 两边都可以继续用。终端尺寸跟随你最近一次使用的屏幕。
 
+也可以直接告诉你的 AI agent:"阅读 https://<你的-clayton-地址>/doc/setup.md,帮我设置 Clayton。"它会运行 `clayton setup`,
+把链接交给你。
+
 授权期限、撤销访问和已知限制见[使用指南](docs/GUIDE.md)(英文)。
 
 ## 功能

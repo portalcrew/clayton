@@ -59,6 +59,18 @@ function unresolvedReferences(document: Record<string, unknown>): string[] {
     return missing;
 }
 
+test("Given an AI agent asked to set up Clayton, When it reads the setup guide, Then the command names this origin", async () => {
+    const response = await fetch(`${relay.origin}/doc/setup.md`);
+    const guide = await response.text();
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("text/markdown; charset=utf-8");
+    expect(guide).toMatch(/^# Set up Clayton/u);
+    expect(guide).toContain(`clayton setup --relay ${APP_ORIGIN} --cwd <absolute-current-working-directory>`);
+    expect(guide).toContain("npx --yes @portalcrew/clayton@latest");
+    expect(guide).not.toContain("{{");
+});
+
 test("Given an AI agent, When it reads the agent guide, Then it learns where to download the helper and how to check it", async () => {
     const response = await fetch(`${relay.origin}/doc/agent.md`);
     const guide = await response.text();

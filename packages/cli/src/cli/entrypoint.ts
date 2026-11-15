@@ -1,5 +1,6 @@
-import { readFile } from "node:fs/promises";
+import { readFile, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
+import { isAbsolute, join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { type AccessTerm, accessTermSchema, ClaytonApiError, ClaytonError, DEFAULT_ACCESS_TERM } from "@clayton/client";
 import { Command, InvalidArgumentError } from "commander";
@@ -34,26 +35,13 @@ program
     .option("--term <term>", "how long a device that opens the link keeps access: 1h, 1d, 7d or 30d", parseTerm)
     .option("--no-wait", "open the terminal here at once instead of waiting for Enter")
     .action(async (commandLine: string[], flags: { relay?: string; term?: AccessTerm; wait: boolean }) => {
-        const relayOrigin = parseOrigin(flags.relay);
-        const [command = defaultShell(process.env, process.platform), ...args] = commandLine;
         const interactive = process.stdin.isTTY && process.stdout.isTTY;
         const signal = shutdownSignal();
         const directory = stateDirectory();
-        await ensureHost(directory, hostStart(), signal);
-        const shared = expectShared(
-            await requestHost(
-                directory,
-                {
-                    kind: "share",
-                    relayOrigin,
-                    term: flags.term ?? DEFAULT_ACCESS_TERM,
-                    command,
-                    args,
-                    cwd: process.cwd(),
-                    env: definedEnvironment(process.env),
-                },
-                signal,
-            ),
+        const shared = await shareThroughHost(
+            directory,
+            { relay: flags.relay, term: flags.term, commandLine, cwd: process.cwd() },
+            signal,
         );
         const minutes = Math.round((shared.expiresAt - Date.now()) / 60_000);
         const qr = interactive ? await QRCode.toString(shared.link, { type: "utf8", errorCorrectionLevel: "L" }) : "";
@@ -81,6 +69,47 @@ program
         process.exitCode = report(
             await attachHost(directory, { input: process.stdin, output: process.stdout }, signal),
         );
+    });
+
+program
+    .command("setup")
+    .description("For AI agents: share this computer's terminal and print the link and its QR code as one JSON line")
+    .argument("[command...]", "command to run, after --; your shell by default", [])
+    .option("--relay <origin>", "Clayton origin, for example https://clayton.example.com", process.env["CLAYTON_RELAY"])
+    .option("--cwd <directory>", "absolute directory to start the command in; the current directory by default")
+    .option("--term <term>", "how long a device that opens the link keeps access: 1h, 1d, 7d or 30d", parseTerm)
+    .action(async (commandLine: string[], flags: { relay?: string; cwd?: string; term?: AccessTerm }) => {
+        const directory = stateDirectory();
+        try {
+            const cwd = await parseDirectory(flags.cwd ?? process.cwd());
+            const shared = await shareThroughHost(
+                directory,
+                { relay: flags.relay, term: flags.term, commandLine, cwd },
+                shutdownSignal(),
+            );
+            const qrPath = await writeQrCode(directory, shared.link);
+            process.stdout.write(
+                `${JSON.stringify({
+                    status: "ready",
+                    url: shared.link,
+                    expiresAt: new Date(shared.expiresAt).toISOString(),
+                    accessExpiresAt:
+                        shared.accessExpiresAt === null ? null : new Date(shared.accessExpiresAt).toISOString(),
+                    qrPath,
+                    terminal: {
+                        command: describeCommand(shared.terminal),
+                        cwd: shared.terminal.cwd,
+                        started: shared.started,
+                    },
+                    ...(shared.notice === undefined ? {} : { notice: shared.notice }),
+                })}\n`,
+            );
+        } catch (error) {
+            const code = error instanceof ClaytonError ? error.code : "setup_failed";
+            const message = error instanceof Error ? error.message : String(error);
+            process.stdout.write(`${JSON.stringify({ status: "error", error: { code, message } })}\n`);
+            process.exitCode = 1;
+        }
     });
 
 program
@@ -212,6 +241,64 @@ function report(detachment: Detachment): number {
         default:
             return detachment satisfies never;
     }
+}
+
+/** Starts the host when needed and asks it to share: the given command when nothing is shared yet. */
+async function shareThroughHost(
+    directory: string,
+    request: {
+        readonly relay: string | undefined;
+        readonly term: AccessTerm | undefined;
+        readonly commandLine: readonly string[];
+        readonly cwd: string;
+    },
+    signal: AbortSignal,
+): Promise<Extract<ControlResponse, { kind: "shared" }>> {
+    const relayOrigin = parseOrigin(request.relay);
+    const [command = defaultShell(process.env, process.platform), ...args] = request.commandLine;
+    await ensureHost(directory, hostStart(), signal);
+    return expectShared(
+        await requestHost(
+            directory,
+            {
+                kind: "share",
+                relayOrigin,
+                term: request.term ?? DEFAULT_ACCESS_TERM,
+                command,
+                args,
+                cwd: request.cwd,
+                env: definedEnvironment(process.env),
+            },
+            signal,
+        ),
+    );
+}
+
+/**
+ * Saves the link's QR code as a PNG only this account can read, replacing the previous one, and returns its path, or
+ * null when it could not be written. The image holds the whole link, encryption secret included.
+ */
+async function writeQrCode(directory: string, link: string): Promise<string | null> {
+    const path = join(directory, "sharing-link.png");
+    try {
+        const image = await QRCode.toBuffer(link, { type: "png", errorCorrectionLevel: "L", margin: 2, scale: 6 });
+        await rm(path, { force: true });
+        await writeFile(path, image, { mode: 0o600, flag: "wx" });
+        return path;
+    } catch {
+        return null;
+    }
+}
+
+async function parseDirectory(value: string): Promise<string> {
+    if (!isAbsolute(value)) {
+        throw new ClaytonError("invalid_cwd", `--cwd must be an absolute path, not ${value}`);
+    }
+    const metadata = await stat(value).catch(() => null);
+    if (metadata?.isDirectory() !== true) {
+        throw new ClaytonError("invalid_cwd", `${value} is not a directory`);
+    }
+    return value;
 }
 
 function expectShared(response: ControlResponse | null): Extract<ControlResponse, { kind: "shared" }> {

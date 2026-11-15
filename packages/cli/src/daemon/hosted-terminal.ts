@@ -21,7 +21,12 @@ export interface HostedTerminal {
         identity: ComputerIdentity,
         term: AccessTerm,
         signal: AbortSignal,
-    ) => Promise<{ readonly link: string; readonly expiresAt: number }>;
+    ) => Promise<{
+        readonly link: string;
+        readonly expiresAt: number;
+        /** When the device that opens the link loses access; null from a relay that does not say. */
+        readonly accessExpiresAt: number | null;
+    }>;
     /** Whether `share` with this identity would start sharing anew, rather than reuse the current connection. */
     readonly needsSharing: (identity: ComputerIdentity) => boolean;
     /** Uses a rotated credential from the next connection to the relay on. */
@@ -117,6 +122,7 @@ export function startHostedTerminal(options: {
                     encryptionSecret: identity.encryptionSecret,
                 }),
                 expiresAt: created.expiresAt,
+                accessExpiresAt: created.accessExpiresAt ?? null,
             };
         },
         attach: (socket, size) => {

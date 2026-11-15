@@ -17,6 +17,13 @@ import type * as v from "valibot";
 
 export { agentGuide, agentHelperNotices, agentHelperSource } from "./generated/agent-documents.ts";
 
+import { setupGuideTemplate } from "./generated/agent-documents.ts";
+
+/** The setup guide for an agent, with the commands naming the origin that serves it. */
+export function setupGuide(origin: string): string {
+    return setupGuideTemplate.replaceAll("{{ORIGIN}}", origin);
+}
+
 function jsonSchema(schema: v.GenericSchema): JsonSchema {
     // Checks such as credential prefixes have no JSON Schema form; the description says what the relay enforces.
     return toJsonSchema(schema, { target: "draft-2020-12", errorMode: "ignore", typeMode: "output" });

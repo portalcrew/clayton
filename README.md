@@ -29,6 +29,9 @@ clayton share --relay https://<your-clayton-origin> -- claude
 2. Open the link on your phone or another computer. You see the same terminal, live, and can type into it.
 3. Keep using it from either screen. The terminal follows the size of whichever screen you used last.
 
+Or ask your AI agent: "Read https://<your-clayton-origin>/doc/setup.md and set up Clayton." It runs `clayton setup`
+and hands you the link.
+
 See the [usage guide](docs/GUIDE.md) for access terms, revocation and known limitations.
 
 ## What it does

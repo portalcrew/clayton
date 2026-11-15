@@ -74,7 +74,17 @@ export async function ensureHost(
 
 /** Stops the host, ending the shared program, and resolves once the host process has let go of the installation. */
 export async function stopHost(stateDirectory: string, signal: AbortSignal): Promise<boolean> {
-    const answer = await requestHost(stateDirectory, { kind: "stop" }, signal);
+    // A host that is already stopping, for another `clayton stop`, may close the connection before it answers.
+    const answer = await requestHost(stateDirectory, { kind: "stop" }, signal).catch((cause: unknown) => {
+        if (
+            (cause instanceof ClaytonError && cause.code === "host_connection_lost") ||
+            isCode(cause, "ECONNRESET") ||
+            isCode(cause, "EPIPE")
+        ) {
+            return { kind: "stopping" } as const;
+        }
+        throw cause;
+    });
     const deadline = AbortSignal.any([signal, AbortSignal.timeout(STOP_TIMEOUT_MILLISECONDS)]);
     while (hostLockHeld(stateDirectory)) {
         if (deadline.aborted) {

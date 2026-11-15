@@ -1,5 +1,6 @@
 import {
     createSharingLinkRequestSchema,
+    credentialRotationRequestSchema,
     identifierSchema,
     joinDeviceRequestSchema,
     revocationRequestSchema,
@@ -88,6 +89,12 @@ export function createRelayRoutes(services: RelayRouteServices) {
         return context.json(response, 201);
     });
 
+    app.post("/credential-rotations", async (context) => {
+        const credential = validated(computerCredentialSchema, bearerCredential(context.req.raw), "unauthorized");
+        const body = await readJsonBody(context.req.raw, credentialRotationRequestSchema);
+        return context.json({ rotatedAt: await access.rotateComputerCredential(credential, body.successor) }, 201);
+    });
+
     app.get("/host", async (context) => {
         if (!isWebSocketUpgrade(context.req.raw)) {
             throw new RelayError("invalid_request");
@@ -110,6 +117,10 @@ export function createRelayRoutes(services: RelayRouteServices) {
 
     app.notFound(() => errorResponse(new RelayError("operation_not_found")));
     app.onError((error) => {
+        if (error instanceof RelayError && error.code === "credential_reused") {
+            // Locking the Computer ended every access; whoever is still connected must go too.
+            relay.endAllAccess();
+        }
         if (error instanceof RelayError) {
             return errorResponse(error);
         }

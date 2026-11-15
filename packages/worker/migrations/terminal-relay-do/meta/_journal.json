@@ -15,6 +15,13 @@
             "when": 1794628037607,
             "tag": "0001_device_sharing",
             "breakpoints": true
+        },
+        {
+            "idx": 2,
+            "version": "6",
+            "when": 1794723731953,
+            "tag": "0002_credential_rotation",
+            "breakpoints": true
         }
     ]
 }

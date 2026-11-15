@@ -14,6 +14,8 @@ export const apiPaths = {
     connectionTickets: (computerId: string) =>
         `${API_PREFIX}/computers/${encodeURIComponent(computerId)}/connection-tickets`,
     revocations: (computerId: string) => `${API_PREFIX}/computers/${encodeURIComponent(computerId)}/revocations`,
+    credentialRotations: (computerId: string) =>
+        `${API_PREFIX}/computers/${encodeURIComponent(computerId)}/credential-rotations`,
     host: (computerId: string) => `${API_PREFIX}/computers/${encodeURIComponent(computerId)}/host`,
     viewer: (computerId: string) => `${API_PREFIX}/computers/${encodeURIComponent(computerId)}/viewer`,
 } as const;
@@ -102,6 +104,14 @@ export const revocationResponseSchema = v.object({
 });
 export type RevocationResponse = v.InferOutput<typeof revocationResponseSchema>;
 
+/**
+ * The host replaces its credential with one it generated and saved first. Asking again with the same pair after a
+ * lost response succeeds; any other use of the replaced credential is reuse, which locks the Computer.
+ */
+export const credentialRotationRequestSchema = v.object({ successor: secretSchema("computerCredential") });
+
+export const credentialRotationResponseSchema = v.object({ rotatedAt: v.pipe(v.number(), v.integer()) });
+
 const apiErrorCodes = [
     "invalid_request",
     "operation_not_found",
@@ -111,6 +121,8 @@ const apiErrorCodes = [
     "sharing_link_invalid",
     "device_not_found",
     "access_ended",
+    /** Someone used a credential the Computer had already replaced; every access ended and the Computer is locked. */
+    "credential_reused",
     "rate_limited",
     "internal_error",
 ] as const;

@@ -22,6 +22,10 @@ export interface HostedTerminal {
         term: AccessTerm,
         signal: AbortSignal,
     ) => Promise<{ readonly link: string; readonly expiresAt: number }>;
+    /** Whether `share` with this identity would start sharing anew, rather than reuse the current connection. */
+    readonly needsSharing: (identity: ComputerIdentity) => boolean;
+    /** Uses a rotated credential from the next connection to the relay on. */
+    readonly presentCredential: (computerCredential: string) => void;
     /** Attaches a local window that asked over the control socket; returns the handler for its later lines. */
     readonly attach: (socket: Socket, size: TerminalSize) => (line: unknown) => void;
     /** Resolves with the program's exit code once it exited and viewers were told. */
@@ -87,14 +91,11 @@ export function startHostedTerminal(options: {
             viewers: sharing?.viewers() ?? 0,
             attached: locals.size,
         }),
+        needsSharing: (identity) => needsSharing(sharing, identity),
+        presentCredential: (computerCredential) => sharing?.presentCredential(computerCredential),
         share: async (identity, term, signal) => {
             const current = sharing;
-            if (
-                current === null ||
-                current.status().kind === "ended" ||
-                current.identity.computerCredential !== identity.computerCredential ||
-                current.identity.encryptionSecret !== identity.encryptionSecret
-            ) {
+            if (needsSharing(current, identity)) {
                 sharing = null;
                 await current?.stop();
                 sharing = await startSharing({
@@ -103,6 +104,7 @@ export function startHostedTerminal(options: {
                     onStatus: (status) => log(describeSharing(status)),
                 });
             }
+            sharing?.presentCredential(identity.computerCredential);
             const created = await createClaytonApi(identity.relayOrigin, fetch).createSharingLink(
                 identity.computerId,
                 identity.computerCredential,
@@ -152,6 +154,16 @@ export function startHostedTerminal(options: {
         exited,
         terminate: () => session.terminate(),
     };
+}
+
+/** Sharing starts anew when it ended, or when a revocation gave the Computer a new encryption secret. */
+function needsSharing(sharing: Sharing | null, identity: ComputerIdentity): boolean {
+    return (
+        sharing === null ||
+        sharing.status().kind === "ended" ||
+        sharing.identity.computerId !== identity.computerId ||
+        sharing.identity.encryptionSecret !== identity.encryptionSecret
+    );
 }
 
 function describeSharing(status: SharingStatus): string {

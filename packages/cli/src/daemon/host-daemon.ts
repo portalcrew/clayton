@@ -4,7 +4,7 @@ import { createServer, type Socket } from "node:net";
 import { join } from "node:path";
 import { ClaytonApiError, ClaytonError } from "@clayton/client";
 import * as v from "valibot";
-import { ensureIdentity } from "../state/computer-identity.ts";
+import { ensureIdentity, isCredentialReused, revokeAllAccess, rotateCredential } from "../state/computer-identity.ts";
 import { createIdentityStore } from "../state/identity-store.ts";
 import {
     acquireHostLock,
@@ -23,6 +23,10 @@ import {
 import { type HostedTerminal, startHostedTerminal } from "./hosted-terminal.ts";
 
 const MAX_LOG_BYTES = 1024 * 1024;
+/** How often a host that keeps sharing replaces the computer's credential. */
+const ROTATION_INTERVAL_MILLISECONDS = 24 * 60 * 60 * 1000;
+const REUSE_NOTICE =
+    "Clayton found this computer's credential used elsewhere, so every device and sharing link lost access and this computer was registered again.";
 
 export function hostLogPath(stateDirectory: string): string {
     return join(stateDirectory, "host.log");
@@ -45,11 +49,20 @@ export async function runHostDaemon(options: { readonly stateDirectory: string; 
     const lifetime = new AbortController();
     // The terminal this host shares; its program ending clears it.
     const hosted: { terminal: HostedTerminal | null } = { terminal: null };
-    // Share requests run one at a time, so two at once start one terminal, not two.
-    let sharing: Promise<unknown> = Promise.resolve();
+    // Credential work runs one operation at a time: sharing, rotation and revocation must never present a credential
+    // another one just replaced, and two share requests at once start one terminal, not two.
+    let queue: Promise<unknown> = Promise.resolve();
+    const serially = <T>(work: () => Promise<T>): Promise<T> => {
+        const result = queue.then(work);
+        queue = result.catch(() => undefined);
+        return result;
+    };
 
-    const share = async (request: Extract<ControlRequest, { kind: "share" }>): Promise<ControlResponse> => {
-        const identity = await ensureIdentity(identities, request.relayOrigin, lifetime.signal);
+    const shareOnce = async (
+        request: Extract<ControlRequest, { kind: "share" }>,
+        notice: string | undefined,
+    ): Promise<ControlResponse> => {
+        let identity = await ensureIdentity(identities, request.relayOrigin, lifetime.signal);
         if (hosted.terminal !== null && hosted.terminal.relayOrigin !== request.relayOrigin) {
             return {
                 kind: "error",
@@ -68,10 +81,64 @@ export async function runHostDaemon(options: { readonly stateDirectory: string; 
                 }
             });
         }
+        if (hosted.terminal.needsSharing(identity)) {
+            // A fresh credential for every new connection: a copy taken earlier stops working, and using it is noticed.
+            identity = await rotateCredential(identities, identity, lifetime.signal);
+        }
         const { link, expiresAt } = await hosted.terminal.share(identity, request.term, lifetime.signal);
         log(started ? "Created a sharing link for the new terminal." : "Created a sharing link for the terminal.");
-        return { kind: "shared", link, expiresAt, started, terminal: hosted.terminal.status() };
+        return {
+            kind: "shared",
+            link,
+            expiresAt,
+            started,
+            terminal: hosted.terminal.status(),
+            ...(notice === undefined ? {} : { notice }),
+        };
     };
+
+    const share = async (request: Extract<ControlRequest, { kind: "share" }>): Promise<ControlResponse> => {
+        try {
+            return await shareOnce(request, undefined);
+        } catch (error) {
+            if (!isCredentialReused(error)) {
+                throw error;
+            }
+            // The relay locked the Computer and ended every access; only a new Computer can be shared now.
+            await identities.remove(request.relayOrigin);
+            log(REUSE_NOTICE);
+            return await shareOnce(request, REUSE_NOTICE);
+        }
+    };
+
+    /** Rotates the credential of the Computer the terminal is shared as, keeping the connection open. */
+    const rotateShared = async () => {
+        const terminal = hosted.terminal;
+        if (terminal === null || terminal.status().sharing.kind === "ended") {
+            return;
+        }
+        const identity = await identities.read(terminal.relayOrigin);
+        if (identity === null) {
+            return;
+        }
+        try {
+            const rotated = await rotateCredential(identities, identity, lifetime.signal);
+            terminal.presentCredential(rotated.computerCredential);
+            log("Rotated this computer's credential.");
+        } catch (error) {
+            if (!isCredentialReused(error)) {
+                throw error;
+            }
+            await identities.remove(terminal.relayOrigin);
+            log(`${REUSE_NOTICE} Run clayton share to share again.`);
+        }
+    };
+    const rotation = setInterval(() => {
+        void serially(rotateShared).catch((error: unknown) =>
+            log(`Could not rotate this computer's credential; trying again later: ${String(error)}`),
+        );
+    }, ROTATION_INTERVAL_MILLISECONDS);
+    rotation.unref();
 
     const respond = async (socket: Socket, line: unknown): Promise<((line: unknown) => void) | null> => {
         if (!authorized(line, endpoint)) {
@@ -99,12 +166,18 @@ export async function runHostDaemon(options: { readonly stateDirectory: string; 
                     terminal: hosted.terminal?.status() ?? null,
                 });
                 return null;
-            case "share": {
-                const result = sharing.then(() => share(request));
-                sharing = result.catch(() => undefined);
-                reply(await result.catch(errorResponse));
+            case "share":
+                reply(await serially(() => share(request)).catch(errorResponse));
                 return null;
-            }
+            case "revoke":
+                reply(
+                    await serially(async (): Promise<ControlResponse> => {
+                        const relays = await revokeAllAccess(identities, lifetime.signal);
+                        log("Revoked every device and sharing link of this computer.");
+                        return { kind: "revoked", relays };
+                    }).catch(errorResponse),
+                );
+                return null;
             case "stop":
                 reply({ kind: "stopping" });
                 lifetime.abort();
@@ -173,6 +246,7 @@ export async function runHostDaemon(options: { readonly stateDirectory: string; 
             socket.destroy();
         }
         await new Promise<void>((resolve) => server.close(() => resolve()));
+        clearInterval(rotation);
         release();
         log("Host stopped.");
     }

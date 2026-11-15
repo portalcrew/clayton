@@ -20,10 +20,52 @@ export async function ensureIdentity(
 ): Promise<ComputerIdentity> {
     const existing = await identities.read(relayOrigin);
     if (existing !== null) {
-        return existing.pendingRevocation === undefined ? existing : await revoke(identities, existing, signal);
+        if (existing.pendingRevocation !== undefined) {
+            return await revoke(identities, existing, signal);
+        }
+        return existing.pendingRotation === undefined ? existing : await rotateCredential(identities, existing, signal);
     }
     const created = await createClaytonApi(relayOrigin, fetch).createComputer(signal);
     return await identities.create(newIdentity(relayOrigin, created.computerId, created.computerCredential));
+}
+
+/**
+ * Replaces the Computer credential with a new one, so a copy of the old one stops working. The successor is saved
+ * before the relay is asked, and asking again after an interruption finishes the same rotation. A relay that predates
+ * rotation keeps the credential as it is.
+ */
+export async function rotateCredential(
+    identities: IdentityStore,
+    identity: ComputerIdentity,
+    signal: AbortSignal,
+): Promise<ComputerIdentity> {
+    const successor = identity.pendingRotation?.computerCredential ?? generateSecret("computerCredential");
+    if (identity.pendingRotation === undefined) {
+        await identities.replace({ ...identity, pendingRotation: { computerCredential: successor } });
+    }
+    const { pendingRotation: _finished, ...settled } = identity;
+    try {
+        await createClaytonApi(identity.relayOrigin, fetch).rotateComputerCredential(
+            identity.computerId,
+            identity.computerCredential,
+            successor,
+            signal,
+        );
+    } catch (error) {
+        if (error instanceof ClaytonApiError && error.code === "operation_not_found") {
+            await identities.replace(settled);
+            return settled;
+        }
+        throw error;
+    }
+    const rotated: ComputerIdentity = { ...settled, computerCredential: successor };
+    await identities.replace(rotated);
+    return rotated;
+}
+
+/** Whether the relay locked this Computer because a replaced credential was used: its identity is worthless now. */
+export function isCredentialReused(error: unknown): boolean {
+    return error instanceof ClaytonApiError && error.code === "credential_reused";
 }
 
 /**
@@ -32,7 +74,24 @@ export async function ensureIdentity(
  */
 export async function revokeAllAccess(identities: IdentityStore, signal: AbortSignal): Promise<number> {
     const stored = await identities.list();
-    const results = await Promise.allSettled(stored.map((identity) => revoke(identities, identity, signal)));
+    const results = await Promise.allSettled(
+        stored.map(async (identity) => {
+            try {
+                // A rotation in progress is finished first: presenting the credential it replaced would be reuse.
+                const current =
+                    identity.pendingRotation === undefined
+                        ? identity
+                        : await rotateCredential(identities, identity, signal);
+                await revoke(identities, current, signal);
+            } catch (error) {
+                if (!isCredentialReused(error)) {
+                    throw error;
+                }
+                // The relay already ended every access when it locked the Computer; nothing is left to revoke there.
+                await identities.remove(identity.relayOrigin);
+            }
+        }),
+    );
     const failures = results.flatMap((result, index) =>
         result.status === "rejected" ? [{ relayOrigin: stored[index]?.relayOrigin, cause: result.reason }] : [],
     );

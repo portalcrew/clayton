@@ -17,6 +17,9 @@ import type { AccessStorage } from "../storage/access-storage.ts";
 
 const CONNECTION_TICKET_LIFETIME_MILLISECONDS = 60_000;
 
+/** Thrown inside a transaction when a replaced Computer credential is presented; the lockout commits after it. */
+class CredentialReuse extends Error {}
+
 /** Who is asking: the Computer itself, or a device that holds access now. */
 type Actor =
     | { readonly kind: "computer" }
@@ -37,6 +40,9 @@ export interface AdmittedViewer {
  *   and never grants access beyond the sharer's own: a device cannot extend its access by adding another.
  * - A device credential buys short-lived, single-use connection tickets for viewer sockets.
  *
+ * - The host rotates the Computer credential. Presenting a credential a rotation replaced means two parties hold it,
+ *   and the relay cannot tell which is the owner, so it ends every access and locks the Computer for good.
+ *
  * Every check runs synchronously in the same transaction as the change it authorizes, after all digests are
  * computed, so a revocation or disconnection cannot interleave.
  */
@@ -49,9 +55,40 @@ export class AccessService {
         this.#now = now;
     }
 
+    /** Runs a transaction; when it detects credential reuse, rolls it back, locks the Computer, and reports it. */
+    readonly #transaction = <T>(work: () => T): T => {
+        try {
+            return this.#storage.transaction(work);
+        } catch (error) {
+            if (!(error instanceof CredentialReuse)) {
+                throw error;
+            }
+            const now = this.#now();
+            this.#storage.transaction(() => {
+                this.#storage.lockComputer(now);
+                this.#storage.endAllAccess(now);
+            });
+            throw new RelayError("credential_reused");
+        }
+    };
+
+    /** Classifies a presented digest against the Computer credential; throws for a locked Computer or reuse. */
+    readonly #matchesComputerCredential = (
+        stored: NonNullable<ReturnType<AccessStorage["readComputer"]>>,
+        credentialHash: string,
+    ): boolean => {
+        if (stored.credentialReusedAt !== null) {
+            throw new RelayError("credential_reused");
+        }
+        if (stored.previousCredentialHash !== null && credentialHash === stored.previousCredentialHash) {
+            throw new CredentialReuse();
+        }
+        return credentialHash === stored.credentialHash;
+    };
+
     readonly initialize = (computerId: string, credentialHash: string): void => {
         const now = this.#now();
-        this.#storage.transaction(() => {
+        this.#transaction(() => {
             if (this.#storage.readComputer() !== undefined) {
                 throw new RelayError("invalid_request");
             }
@@ -75,13 +112,43 @@ export class AccessService {
         if (stored === undefined) {
             throw new RelayError("not_found");
         }
-        if (credentialHash !== stored.credentialHash) {
+        if (!this.#matchesComputerCredential(stored, credentialHash)) {
             throw new RelayError("unauthorized");
         }
     };
 
     readonly authenticateComputer = async (credential: string): Promise<void> => {
-        this.#requireComputerCredential(await sha256Hex(credential));
+        const credentialHash = await sha256Hex(credential);
+        this.#transaction(() => this.#requireComputerCredential(credentialHash));
+    };
+
+    /**
+     * Replaces the Computer credential with the successor the host generated and saved. Repeating the rotation that
+     * already happened succeeds, so a host that lost the response can finish it.
+     */
+    readonly rotateComputerCredential = async (credential: string, successor: string): Promise<number> => {
+        const currentHash = await sha256Hex(credential);
+        const successorHash = await sha256Hex(successor);
+        const now = this.#now();
+        return this.#transaction(() => {
+            const stored = this.#storage.readComputer();
+            if (stored === undefined) {
+                throw new RelayError("not_found");
+            }
+            if (
+                stored.credentialReusedAt === null &&
+                currentHash === stored.previousCredentialHash &&
+                successorHash === stored.credentialHash
+            ) {
+                return stored.credentialRotatedAt;
+            }
+            this.#requireComputerCredential(currentHash);
+            if (successorHash === currentHash) {
+                throw new RelayError("invalid_request");
+            }
+            this.#storage.rotateComputerCredential(successorHash, currentHash, now);
+            return now;
+        });
     };
 
     /** Identifies the Computer or a device with access from a credential digest. Synchronous by design. */
@@ -90,7 +157,7 @@ export class AccessService {
         if (stored === undefined) {
             throw new RelayError("not_found");
         }
-        if (credentialHash === stored.credentialHash) {
+        if (this.#matchesComputerCredential(stored, credentialHash)) {
             return { kind: "computer" };
         }
         const holder = this.#storage.readDeviceByCredential(credentialHash);
@@ -112,7 +179,7 @@ export class AccessService {
         const ticketHash = await sha256Hex(ticket);
         const linkId = generateIdentifier();
         const now = this.#now();
-        return this.#storage.transaction(() => {
+        return this.#transaction(() => {
             const actor = this.#requireActor(credentialHash, now);
             const sharerLimit = actor.kind === "device" ? actor.accessExpiresAt : Number.POSITIVE_INFINITY;
             const chosen = now + ACCESS_TERMS[request.term] * 1000;
@@ -146,7 +213,7 @@ export class AccessService {
         const credentialHash = await sha256Hex(deviceCredential);
         const deviceId = generateIdentifier();
         const now = this.#now();
-        const accessExpiresAt = this.#storage.transaction(() => {
+        const accessExpiresAt = this.#transaction(() => {
             const link = this.#storage.redeemSharingLink(ticketHash, now);
             if (link === undefined) {
                 throw new RelayError("sharing_link_invalid");
@@ -178,7 +245,7 @@ export class AccessService {
     readonly listDevices = async (credential: string): Promise<readonly DeviceSummary[]> => {
         const credentialHash = await sha256Hex(credential);
         const now = this.#now();
-        return this.#storage.transaction(() => {
+        return this.#transaction(() => {
             const actor = this.#requireActor(credentialHash, now);
             const active = this.#storage.readActiveDevices(now);
             const labels = new Map(active.map((device) => [device.id, device.label]));
@@ -212,7 +279,7 @@ export class AccessService {
     readonly endDevice = async (credential: string, deviceId: string): Promise<void> => {
         const credentialHash = await sha256Hex(credential);
         const now = this.#now();
-        this.#storage.transaction(() => {
+        this.#transaction(() => {
             this.#requireActor(credentialHash, now);
             if (this.#storage.readDevice(deviceId) === undefined) {
                 throw new RelayError("device_not_found");
@@ -227,7 +294,7 @@ export class AccessService {
         const ticketHash = await sha256Hex(connectionTicket);
         const now = this.#now();
         const expiresAt = now + CONNECTION_TICKET_LIFETIME_MILLISECONDS;
-        this.#storage.transaction(() => {
+        this.#transaction(() => {
             const stored = this.#storage.readDeviceByCredential(credentialHash);
             if (stored === undefined) {
                 throw new RelayError("unauthorized");
@@ -244,7 +311,7 @@ export class AccessService {
     readonly admitViewer = async (connectionTicket: string): Promise<AdmittedViewer> => {
         const ticketHash = await sha256Hex(connectionTicket);
         const now = this.#now();
-        return this.#storage.transaction(() => {
+        return this.#transaction(() => {
             const ticket = this.#storage.takeConnectionTicket(ticketHash);
             if (ticket === undefined || ticket.expiresAt <= now) {
                 throw new RelayError("unauthorized");
@@ -263,7 +330,7 @@ export class AccessService {
         const computerCredential = successor ?? generateSecret("computerCredential");
         const credentialHash = await sha256Hex(computerCredential);
         const now = this.#now();
-        this.#storage.transaction(() => {
+        this.#transaction(() => {
             this.#requireComputerCredential(currentHash);
             this.#storage.replaceComputerCredential(credentialHash, now);
             this.#storage.endAllAccess(now);

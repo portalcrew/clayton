@@ -30,7 +30,8 @@ export type RelayStatus = { readonly kind: "connected" } | { readonly kind: "rec
 export interface RelayConnectionOptions {
     readonly relayOrigin: string;
     readonly computerId: string;
-    readonly computerCredential: string;
+    /** Read at every connection attempt, so a reconnection presents the credential after a rotation. */
+    readonly computerCredential: () => string;
     readonly onFrame: (frame: RelayToHostFrame) => void;
     readonly onStatus: (status: RelayStatus) => void;
     /** Called when a connection ends, before any reconnection, so channel state can be discarded. */
@@ -92,7 +93,7 @@ export function connectRelay(options: RelayConnectionOptions): RelayConnection {
     const connectOnce = () =>
         new Promise<Outcome>((resolve) => {
             const current = new WebSocket(webSocketUrl(options.relayOrigin, apiPaths.host(options.computerId)), {
-                headers: { authorization: `Bearer ${options.computerCredential}` },
+                headers: { authorization: `Bearer ${options.computerCredential()}` },
                 maxPayload: 4 * 1024 * 1024,
             });
             socket = current;

@@ -9,6 +9,7 @@ const STATUS: Readonly<Record<ApiErrorCode, number>> = {
     sharing_link_invalid: 410,
     device_not_found: 404,
     access_ended: 403,
+    credential_reused: 401,
     rate_limited: 429,
     internal_error: 500,
 };
@@ -22,6 +23,8 @@ const MESSAGES: Readonly<Record<ApiErrorCode, string>> = {
     sharing_link_invalid: "This sharing link was already used, has expired, or was revoked.",
     device_not_found: "This device does not exist.",
     access_ended: "This device no longer has access.",
+    credential_reused:
+        "Someone used a credential this Computer had replaced, so every access ended and the Computer is locked.",
     rate_limited: "Too many requests. Try again in a minute.",
     internal_error: "Clayton could not complete the request.",
 };

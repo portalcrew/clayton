@@ -26,6 +26,8 @@ export const controlRequestSchema = v.variant("kind", [
         env: v.record(v.string(), v.string()),
     }),
     v.object({ kind: v.literal("stop") }),
+    /** Revokes all access through the host, so it never races the host's own credential rotation. */
+    v.object({ kind: v.literal("revoke") }),
     v.object({ kind: v.literal("attach"), size: sizeSchema }),
 ]);
 export type ControlRequest = v.InferOutput<typeof controlRequestSchema>;
@@ -72,7 +74,10 @@ export const controlResponseSchema = v.variant("kind", [
         /** Whether this request started the program, rather than sharing the terminal already running. */
         started: v.boolean(),
         terminal: terminalStatusSchema,
+        /** Something the person should know, such as the Computer having been registered again. */
+        notice: v.optional(v.string()),
     }),
+    v.object({ kind: v.literal("revoked"), relays: v.number() }),
     v.object({ kind: v.literal("stopping") }),
     v.object({ kind: v.literal("attached") }),
     v.object({ kind: v.literal("error"), code: v.string(), message: v.string() }),

@@ -55,6 +55,15 @@ vulnerability from intended behavior.
   file mode `0600`, and refuses a file another account could read. Concurrent first starts settle on one identity per
   relay, so revocation always reaches every shared terminal. On Windows it is
   in `%LOCALAPPDATA%\Clayton\v1`, protected by that per-user directory's access control list. The relay stores only digests of credentials and tickets.
+- **A stolen computer credential stops working, and using it is caught.** The background host replaces the
+  credential with one it generates each time it starts sharing and every 24 hours after, saving the new one before
+  asking the relay, so an interruption is finished rather than repeated. The relay remembers the credential each
+  rotation replaced. Anyone presenting it again, other than the host finishing that same rotation, means two parties
+  hold the computer's credential and the relay cannot tell which is the owner: it ends every device and sharing link,
+  disconnects every socket, and locks the Computer for good. The CLI then registers a new Computer on the next share.
+  A credential replaced by `revoke-all-access` is simply refused, so an old copy cannot be used to lock the owner out
+  after a revocation. Rotation and revocation run one at a time in the host, so the host never presents a credential
+  it has just replaced.
 - **Only your account can control the background host.** `clayton` commands reach the host through a Unix socket in a
   directory only your account may open, or on Windows a named pipe whose name derives from a secret in your state
   directory, so another account cannot create it first. Every request also carries that secret, compared in constant

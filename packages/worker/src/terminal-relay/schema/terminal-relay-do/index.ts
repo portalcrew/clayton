@@ -6,6 +6,10 @@ export const computer = sqliteTable("computer", {
     credentialHash: text("credential_hash").notNull(),
     createdAt: integer("created_at").notNull(),
     credentialRotatedAt: integer("credential_rotated_at").notNull(),
+    /** The digest the last rotation replaced: presenting that credential again is reuse. Revocation clears it. */
+    previousCredentialHash: text("previous_credential_hash"),
+    /** When reuse was detected. From then on every access has ended and no Computer credential works. */
+    credentialReusedAt: integer("credential_reused_at"),
 });
 
 /**

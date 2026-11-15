@@ -18,6 +18,11 @@ const identitySchema = v.object({
     pendingRevocation: v.optional(
         v.object({ computerCredential: secretSchema("computerCredential"), encryptionSecret: encryptionSecretSchema }),
     ),
+    /**
+     * A rotation in progress: the credential the host asked the relay to switch to, saved first so the host can finish
+     * the rotation instead of presenting the replaced credential, which the relay treats as theft.
+     */
+    pendingRotation: v.optional(v.object({ computerCredential: secretSchema("computerCredential") })),
 });
 export type ComputerIdentity = v.InferOutput<typeof identitySchema>;
 
@@ -39,6 +44,8 @@ export interface IdentityStore {
     readonly create: (identity: ComputerIdentity) => Promise<ComputerIdentity>;
     /** Replaces the stored identity for the same relay, for example with a rotated credential. */
     readonly replace: (identity: ComputerIdentity) => Promise<void>;
+    /** Forgets the identity for a relay, after the relay locked its Computer; the next share registers a new one. */
+    readonly remove: (relayOrigin: string) => Promise<void>;
 }
 
 export function createIdentityStore(stateDirectory: string): IdentityStore {
@@ -144,6 +151,14 @@ export function createIdentityStore(stateDirectory: string): IdentityStore {
                 await unlink(temporary).catch(() => undefined);
                 throw cause;
             }
+        },
+        remove: async (relayOrigin) => {
+            await prepare();
+            await unlink(pathFor(relayOrigin)).catch((error: unknown) => {
+                if (!isCode(error, "ENOENT")) {
+                    throw error;
+                }
+            });
         },
     };
 }

@@ -17,6 +17,8 @@ export interface Sharing {
     /** Delivers a host message to a viewer channel of this sharing; returns false for a channel it does not own. */
     readonly send: (channel: string, message: HostMessage) => boolean;
     readonly viewers: () => number;
+    /** Presents this credential from the next connection on, after the host rotated it. */
+    readonly presentCredential: (computerCredential: string) => void;
     /** Sends what is still queued for viewers, such as the exit notice, then closes the connection. */
     readonly stop: () => Promise<void>;
 }
@@ -29,6 +31,7 @@ export async function startSharing(options: {
     const { identity, session } = options;
     const key = await importTerminalKey(identity.encryptionSecret, identity.computerId);
     let status: SharingStatus = { kind: "connecting" };
+    let credential = identity.computerCredential;
     const report = (next: SharingStatus) => {
         status = next;
         options.onStatus(next);
@@ -38,7 +41,7 @@ export async function startSharing(options: {
     const connection = connectRelay({
         relayOrigin: identity.relayOrigin,
         computerId: identity.computerId,
-        computerCredential: identity.computerCredential,
+        computerCredential: () => credential,
         onFrame: (frame) => {
             switch (frame.type) {
                 case "frame":
@@ -73,6 +76,9 @@ export async function startSharing(options: {
             return true;
         },
         viewers: () => channels?.count() ?? 0,
+        presentCredential: (computerCredential) => {
+            credential = computerCredential;
+        },
         stop: async () => {
             await channels?.drain();
             lifetime.abort();

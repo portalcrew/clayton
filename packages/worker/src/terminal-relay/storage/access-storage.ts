@@ -21,7 +21,12 @@ export interface AccessStorage {
     /** Removes a connection ticket and returns it, so each ticket admits at most one socket. */
     readonly takeConnectionTicket: (ticketHash: string) => typeof connectionTicket.$inferSelect | undefined;
     readonly deleteExpiredConnectionTickets: (now: number) => void;
+    /** Replaces the credential after a revocation; the old one simply stops working. */
     readonly replaceComputerCredential: (credentialHash: string, now: number) => void;
+    /** Replaces the credential after a rotation, remembering the old one so its reuse is noticed. */
+    readonly rotateComputerCredential: (credentialHash: string, previousCredentialHash: string, now: number) => void;
+    /** Locks the Computer after reuse: no credential works again. */
+    readonly lockComputer: (now: number) => void;
     readonly endAllAccess: (now: number) => void;
     readonly transaction: <T>(work: () => T) => T;
 }
@@ -92,7 +97,16 @@ export function createAccessStorage(db: RelayDatabase, storage: DurableObjectSto
             db.delete(connectionTicket).where(lte(connectionTicket.expiresAt, now)).run();
         },
         replaceComputerCredential: (credentialHash, now) => {
-            db.update(computer).set({ credentialHash, credentialRotatedAt: now }).run();
+            db.update(computer).set({ credentialHash, previousCredentialHash: null, credentialRotatedAt: now }).run();
+        },
+        rotateComputerCredential: (credentialHash, previousCredentialHash, now) => {
+            db.update(computer).set({ credentialHash, previousCredentialHash, credentialRotatedAt: now }).run();
+        },
+        lockComputer: (now) => {
+            // No SHA-256 hex digest is empty, so no credential matches.
+            db.update(computer)
+                .set({ credentialHash: "", previousCredentialHash: null, credentialReusedAt: now })
+                .run();
         },
         endAllAccess: (now) => {
             db.update(device).set({ endedAt: now }).where(isNull(device.endedAt)).run();

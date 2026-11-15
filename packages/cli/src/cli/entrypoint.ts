@@ -6,6 +6,7 @@ import { Command, InvalidArgumentError } from "commander";
 import QRCode from "qrcode";
 import * as v from "valibot";
 import packageMetadata from "../../package.json" with { type: "json" };
+import { acquireHostLock } from "../daemon/control-endpoint.ts";
 import type { ControlResponse, TerminalStatus } from "../daemon/control-protocol.ts";
 import { attachHost, type Detachment, ensureHost, requestHost, stopHost } from "../daemon/host-client.ts";
 import { hostLogPath, runHostDaemon } from "../daemon/host-daemon.ts";
@@ -56,6 +57,9 @@ program
         );
         const minutes = Math.round((shared.expiresAt - Date.now()) / 60_000);
         const qr = interactive ? await QRCode.toString(shared.link, { type: "utf8", errorCorrectionLevel: "L" }) : "";
+        if (shared.notice !== undefined) {
+            process.stdout.write(`${shared.notice}\n`);
+        }
         const running = shared.started
             ? ""
             : `Sharing the terminal already running ${describeCommand(shared.terminal)}.\n`;
@@ -153,7 +157,7 @@ program
     .command("revoke-all-access")
     .description("End every device and sharing link of this computer and replace its credentials")
     .action(async () => {
-        const revoked = await revokeAllAccess(createIdentityStore(stateDirectory()), shutdownSignal());
+        const revoked = await revokeEverywhere(stateDirectory(), shutdownSignal());
         process.stdout.write(
             revoked > 0
                 ? "Every device and sharing link of this computer has lost access.\n"
@@ -164,6 +168,33 @@ program
 program.command("__host", { hidden: true }).action(async () => {
     await runHostDaemon({ stateDirectory: stateDirectory(), version: VERSION });
 });
+
+/**
+ * Revokes all access through the running host, which serializes it with its own credential rotation, or directly
+ * while holding the host lock, so no host can start and rotate meanwhile.
+ */
+async function revokeEverywhere(directory: string, signal: AbortSignal): Promise<number> {
+    for (;;) {
+        const answer = await requestHost(directory, { kind: "revoke" }, signal);
+        if (answer !== null) {
+            if (answer.kind === "revoked") {
+                return answer.relays;
+            }
+            throw answer.kind === "error"
+                ? new ClaytonError(answer.code, answer.message)
+                : new ClaytonError("invalid_host_response", "The Clayton host sent an unexpected response.");
+        }
+        const release = acquireHostLock(directory);
+        if (release !== null) {
+            try {
+                return await revokeAllAccess(createIdentityStore(directory), signal);
+            } finally {
+                release();
+            }
+        }
+        // A host started between the two checks; ask it.
+    }
+}
 
 /** The exit code a command that showed the terminal ends with: the program's, once it exited. */
 function report(detachment: Detachment): number {

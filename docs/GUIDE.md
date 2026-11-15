@@ -63,6 +63,10 @@ that same terminal; it does not start another program.
 - **You are told before access ends.** An hour before this device's access ends, the page says when.
 - **A device keeps access for a term.** One day by default; choose with `--term 1h`, `1d`, `7d` or `30d`.
 - **Anyone with access can type into the terminal.** Treat a link like a password.
+- **A copied computer credential is caught.** The background host replaces this computer's credential every time it
+  starts sharing and every day after. If anyone uses a credential it replaced, Clayton cannot tell who the owner is,
+  so it ends every device and link at once. The next `clayton share` registers the computer again and says so;
+  share new links with the people who should have access.
 - **Revoke everything at once.** `clayton revoke-all-access` ends every device and unused link on every relay this
   machine has shared through, disconnects every viewer and stops the current sharing. The terminal itself keeps running
   locally.

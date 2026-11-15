@@ -8,6 +8,7 @@ import {
     connectionTicketResponseSchema,
     createComputerResponseSchema,
     createSharingLinkResponseSchema,
+    credentialRotationResponseSchema,
     type DeviceSummary,
     endDeviceResponseSchema,
     type JoinDeviceResponse,
@@ -61,6 +62,12 @@ export interface ClaytonApi {
         request: { readonly successor?: string },
         signal: AbortSignal,
     ) => Promise<RevocationResponse>;
+    readonly rotateComputerCredential: (
+        computerId: string,
+        computerCredential: string,
+        successor: string,
+        signal: AbortSignal,
+    ) => Promise<void>;
 }
 
 export function createClaytonApi(origin: string, fetch: Fetch): ClaytonApi {
@@ -166,6 +173,15 @@ export function createClaytonApi(origin: string, fetch: Fetch): ClaytonApi {
                 revocationResponseSchema,
                 signal,
             ),
+        rotateComputerCredential: async (computerId, computerCredential, successor, signal) => {
+            await call(
+                "credential rotation",
+                apiPaths.credentialRotations(computerId),
+                { credential: computerCredential, body: { successor } },
+                credentialRotationResponseSchema,
+                signal,
+            );
+        },
     };
 }
 

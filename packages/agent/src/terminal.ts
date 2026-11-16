@@ -60,6 +60,13 @@ export interface OpenTerminal {
     readonly close: () => Promise<void>;
 }
 
+interface TerminalOptions {
+    /** Ask the host for the computer's files as well as the terminal. */
+    readonly files?: boolean;
+    /** Keep the connection until `close`, rather than only as long as one call may take. */
+    readonly untilClosed?: boolean;
+}
+
 /** Failures of the network, not of the terminal or the access, that one more attempt often gets past. */
 const TRANSIENT_CODES = new Set(["network_unavailable", "connection_lost", "operation_timed_out"]);
 
@@ -73,7 +80,7 @@ export async function openTerminal(
     access: TerminalAccess,
     timeout: number,
     outer: AbortSignal | undefined,
-    options: { readonly files?: boolean } = {},
+    options: TerminalOptions = {},
 ): Promise<OpenTerminal> {
     const startedAt = Date.now();
     try {
@@ -95,10 +102,15 @@ async function openOnce(
     access: TerminalAccess,
     timeout: number,
     outer: AbortSignal | undefined,
-    options: { readonly files?: boolean },
+    options: TerminalOptions,
 ): Promise<OpenTerminal> {
     const lifetime = new AbortController();
-    const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(timeout + 15_000), ...optional(outer)]);
+    // A one-off call's connection ends shortly after its own timeout; a session's lasts until the session closes.
+    const signal = AbortSignal.any([
+        lifetime.signal,
+        ...(options.untilClosed === true ? [] : [AbortSignal.timeout(timeout + 15_000)]),
+        ...optional(outer),
+    ]);
     const screen = new Terminal({
         cols: FALLBACK_SIZE.cols,
         rows: FALLBACK_SIZE.rows,

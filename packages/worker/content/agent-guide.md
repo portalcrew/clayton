@@ -114,7 +114,8 @@ so check `programStatus.state` is not `none` first.
 `waitFor: { text: [...] }` waits for whichever of several texts appears first and names it in `matchedText`.
 `waitFor: { until: (screen) => boolean }` waits for your own condition on the screen, checked now and after every
 change, and reports `condition-met`: use it when the program shows "done" by something disappearing, such as its
-busy line. `history: 200` also returns up to that many lines that scrolled off above the screen in `screen.history`,
+busy line. Programs can look done for a moment between two steps; `holdMilliseconds: 3000` ends the wait only once
+the condition has held that long. `history: 200` also returns up to that many lines that scrolled off above the screen in `screen.history`,
 oldest first, for output longer than one screen (at most 1000; full-screen programs such as vim have none).
 How `waitFor.text` works: the helper looks for the text in the rendered screen, rows joined by newlines, each time
 output arrives. After input it waits for your input's effect, so the text must appear more often than it did before
@@ -171,7 +172,7 @@ await session.interact({ text: "Summarize the build scripts in this repository."
 let result;
 do {
     result = await session.interact({
-        waitFor: { until: (screen) => !busy(screen) },
+        waitFor: { until: (screen) => !busy(screen), holdMilliseconds: 3_000 },
         timeoutMilliseconds: 600_000,
         history: 300,
     });

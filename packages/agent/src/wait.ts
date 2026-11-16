@@ -1,11 +1,13 @@
 import type { ProgramState } from "@clayton/client";
-import type { OpenTerminal } from "./terminal.ts";
+import type { OpenTerminal, TerminalScreen } from "./terminal.ts";
 
 /**
- * Why `interact` returned: the awaited text appeared, the program reported an awaited status, the program exited,
- * output went quiet, output kept changing past the settle limit, the timeout passed, or it did not wait.
+ * Why `interact` returned: your condition held, the awaited text appeared, the program reported an awaited status, the
+ * program exited, output went quiet, output kept changing past the settle limit, the timeout passed, or it did not
+ * wait.
  */
 export type WaitOutcome =
+    | "condition-met"
     | "text-appeared"
     | "status-reported"
     | "program-exited"
@@ -39,6 +41,11 @@ export type WaitFor =
            * the input; without input, the current status counts.
            */
           readonly programStatus?: readonly ProgramState[];
+          /**
+           * Your own condition on the screen, checked now and after every change, such as a program's busy line having
+           * gone: `(screen) => !screen.lines.some((line) => /esc to interrupt/.test(line))`. Ends with `condition-met`.
+           */
+          readonly until?: (screen: TerminalScreen) => boolean;
       }
     | "nothing";
 
@@ -56,6 +63,7 @@ interface WaitPlan {
     readonly settle: number | null;
     readonly exit: boolean;
     readonly statuses: readonly ProgramState[] | null;
+    readonly until: ((screen: TerminalScreen) => boolean) | null;
     readonly afterInput: boolean;
     readonly timeout: number;
 }
@@ -70,9 +78,10 @@ export function planWait(waitFor: WaitFor | undefined, afterInput: boolean, time
     const exit = waitFor?.exit === true;
     const statuses =
         waitFor?.programStatus === undefined || waitFor.programStatus.length === 0 ? null : waitFor.programStatus;
-    const awaitsEvent = texts.length > 0 || exit || statuses !== null;
+    const until = waitFor?.until ?? null;
+    const awaitsEvent = texts.length > 0 || exit || statuses !== null || until !== null;
     const settle = waitFor?.settleMilliseconds ?? (afterInput && !awaitsEvent ? DEFAULT_SETTLE_MILLISECONDS : null);
-    return !awaitsEvent && settle === null ? null : { texts, settle, exit, statuses, afterInput, timeout };
+    return !awaitsEvent && settle === null ? null : { texts, settle, exit, statuses, until, afterInput, timeout };
 }
 
 /**
@@ -84,10 +93,12 @@ export function planWait(waitFor: WaitFor | undefined, afterInput: boolean, time
  */
 export async function waitForOutput(terminal: OpenTerminal, plan: WaitPlan): Promise<WaitResult> {
     const shown = async () => {
-        const screen = (await terminal.read()).lines.join("\n");
-        return plan.texts.map((text) => occurrences(screen, text));
+        const screen = await terminal.read();
+        const joined = screen.lines.join("\n");
+        return { counts: plan.texts.map((text) => occurrences(joined, text)), met: plan.until?.(screen) === true };
     };
-    const before = await shown();
+    const initial = await shown();
+    const before = initial.counts;
     const reportsBefore = terminal.programStatus().reports;
     const reported = () => {
         const { status, reports } = terminal.programStatus();
@@ -99,6 +110,9 @@ export async function waitForOutput(terminal: OpenTerminal, plan: WaitPlan): Pro
     // After input, a text counts once it appears more often than before; without input, once it appears at all.
     const appeared = (counts: readonly number[]) =>
         plan.texts.find((_text, index) => (counts[index] ?? 0) > (plan.afterInput ? (before[index] ?? 0) : 0)) ?? null;
+    if (initial.met) {
+        return { outcome: "condition-met", matchedText: null };
+    }
     const already = appeared(before);
     if (already !== null) {
         return { outcome: "text-appeared", matchedText: already };
@@ -128,9 +142,11 @@ export async function waitForOutput(terminal: OpenTerminal, plan: WaitPlan): Pro
             settleTimer = after(plan.settle, "output-settled");
         };
         const stop = terminal.onChange(() => {
-            void shown().then((counts) => {
+            void shown().then(({ counts, met }) => {
                 const matched = appeared(counts);
-                if (matched !== null) {
+                if (met) {
+                    finish("condition-met");
+                } else if (matched !== null) {
                     finish("text-appeared", matched);
                 } else if (reported()) {
                     finish("status-reported");
@@ -154,7 +170,13 @@ export async function waitForOutput(terminal: OpenTerminal, plan: WaitPlan): Pro
             resolve({ outcome, matchedText });
         }
         after(plan.timeout, "timed-out");
-        if (plan.texts.length === 0 && !plan.exit && plan.statuses === null && plan.settle !== null) {
+        if (
+            plan.texts.length === 0 &&
+            plan.until === null &&
+            !plan.exit &&
+            plan.statuses === null &&
+            plan.settle !== null
+        ) {
             after(Math.min(CONTINUING_LIMIT_MILLISECONDS, plan.timeout), "output-continuing");
         }
         restartSettle();

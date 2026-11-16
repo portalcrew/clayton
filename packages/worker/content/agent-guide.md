@@ -81,9 +81,10 @@ await interact({ access, keys: ["escape"], waitFor: "nothing" });
 
 `interact` returns `{ screen, waited, matchedText, exitCode, programStatus, sharedProgram }`:
 
-- `screen` is `{ title, cols, rows, cursor: { row, col }, lines }`: one string per visible row, without trailing
-  spaces, taken between two redraws so a program that keeps redrawing shows a whole frame.
-- `waited` is `text-appeared`, `status-reported`, `program-exited`, `output-settled` (quiet for the settle time),
+- `screen` is `{ title, cols, rows, cursor: { row, col }, lines, history }`: one string per visible row, without
+  trailing spaces, taken between two redraws so a program that keeps redrawing shows a whole frame; `history` holds
+  the lines above the screen you asked for with `history`, otherwise none.
+- `waited` is `condition-met`, `text-appeared`, `status-reported`, `program-exited`, `output-settled` (quiet for the settle time),
   `output-continuing` (still changing after five seconds), `timed-out`, or `not-waited`. None of them is an error;
   read the screen and decide.
 - `matchedText` is which awaited text appeared when `waited` is `text-appeared`, otherwise `null`.
@@ -111,6 +112,10 @@ count. For Claude Code, send a prompt with `keys: ["enter"]` and wait for `["idl
 them rather than granting it yourself, unless they told you to. A program that reports nothing never ends this wait,
 so check `programStatus.state` is not `none` first.
 `waitFor: { text: [...] }` waits for whichever of several texts appears first and names it in `matchedText`.
+`waitFor: { until: (screen) => boolean }` waits for your own condition on the screen, checked now and after every
+change, and reports `condition-met`: use it when the program shows "done" by something disappearing, such as its
+busy line. `history: 200` also returns up to that many lines that scrolled off above the screen in `screen.history`,
+oldest first, for output longer than one screen (at most 1000; full-screen programs such as vim have none).
 How `waitFor.text` works: the helper looks for the text in the rendered screen, rows joined by newlines, each time
 output arrives. After input it waits for your input's effect, so the text must appear more often than it did before
 the call; a marker an earlier command left on screen does not count. Without input it waits for a state, so text
@@ -139,15 +144,46 @@ terminal and waiting for output: 30 seconds by default, at most 600. Opening the
 a network failure; nothing is typed until it is open. You never change the terminal's size: you see it
 at the size the people using it chose.
 
+## Many steps: one session
+
+Each `interact` call joins the terminal anew, which suits steps run as separate processes. For a sequence of steps in
+one process, such as watching a long task, open a session: one connection for reading, typing, waiting and files.
+Calls run one at a time. If the connection ends, for example because the person restarted Clayton, later calls fail
+with `connection_lost`; open a new session.
+
+```js
+import { loadAccess, openSession } from "./clayton-agent.mjs";
+await using session = await openSession({ access: await loadAccess("./access.json") });
+const { screen } = await session.interact({ history: 100 });
+const { entries } = await session.listFiles();
+```
+
 ## Drive a coding agent in the terminal
 
 When the terminal runs another coding agent, such as Claude Code or CodeBuddy, give it the work rather than doing it
-keystroke by keystroke through its screen: type the task as a prompt with `keys: ["enter"]`, then wait for its
-done line or its permission prompt together, for example `waitFor: { text: ["Do you want to proceed?", "Worked for"] }`
-with a long timeout, and repeat until it is done. Such programs collapse long command output on screen, so ask them
-for a short summary, or read the files yourself as below. Each permission prompt is the person's decision: approve
-only what they asked for (for example read-only commands when they asked you to look at something), and show them
-anything else.
+keystroke by keystroke through its screen. Type the task as a prompt with `keys: ["enter"]`, then wait in a session
+until it is done or asks for something, as long as the task needs, and read its answer with enough history, because
+answers often run longer than one screen:
+
+```js
+const busy = (screen) => screen.lines.some((line) => /esc to interrupt|\(\d+s · /.test(line)); // this program's busy line
+await session.interact({ text: "Summarize the build scripts in this repository.", keys: ["enter"], waitFor: "nothing" });
+let result;
+do {
+    result = await session.interact({
+        waitFor: { until: (screen) => !busy(screen) },
+        timeoutMilliseconds: 600_000,
+        history: 300,
+    });
+} while (result.waited === "timed-out");
+console.log([...result.screen.history, ...result.screen.lines].join("\n"));
+```
+
+Learn the program's busy line, done line and permission prompt from its screen first; they differ between programs.
+Such programs collapse long command output, so ask them for a short answer, or read the files yourself as below.
+Each permission prompt is the person's decision: approve only what they asked for (for example read-only commands
+when they asked you to look at something), and show them anything else. Check `sharedProgram` before quitting
+anything: if it is the agent itself, quitting ends the shared terminal.
 
 ## Files
 

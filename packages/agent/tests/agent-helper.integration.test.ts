@@ -307,3 +307,67 @@ test("Given an agent with access, When it uploads, lists and downloads a file, T
         helper.uploadFile({ access, directory: folder.path, name: "notes.bin", bytes: new Uint8Array([1]) }),
     ).rejects.toMatchObject({ code: expect.any(String) });
 });
+
+test("Given output longer than the screen, When an agent asks for history, Then it reads the lines that scrolled off", async () => {
+    await using shared = await startSharedTerminal(relay.origin, testShell.command);
+    const access = await helper.joinTerminal({ link: shared.link.href });
+
+    const result = await helper.interact({
+        access,
+        text: `node -e "for (let i = 1; i <= 80; i += 1) console.log('row-' + i)"`,
+        keys: ["enter"],
+        waitFor: { text: "row-80" },
+        history: 200,
+    });
+
+    expect(result.waited).toBe("text-appeared");
+    expect([...result.screen.history, ...result.screen.lines]).toEqual(
+        expect.arrayContaining(["row-1", "row-40", "row-80"]),
+    );
+    expect(result.screen.lines).not.toContain("row-1");
+});
+
+test("Given an agent with its own idea of done, When it waits until a condition on the screen holds, Then the call returns as soon as it does", async () => {
+    await using shared = await startSharedTerminal(relay.origin, testShell.command);
+    const access = await helper.joinTerminal({ link: shared.link.href });
+
+    const result = await helper.interact({
+        access,
+        text: testShell.printSum("until", 2, 3),
+        keys: ["enter"],
+        waitFor: { until: (screen) => screen.lines.some((line) => line.trim() === "until-5") },
+    });
+
+    expect(result.waited).toBe("condition-met");
+});
+
+test("Given an agent working through many steps, When it uses one session, Then it types, reads and moves files over one connection until it closes", async () => {
+    await using shared = await startSharedTerminal(relay.origin, testShell.command);
+    await using folder = await temporaryStateDirectory();
+    const access = await helper.joinTerminal({ link: shared.link.href });
+    const session = await helper.openSession({ access });
+
+    const first = await session.interact({
+        text: testShell.printSum("step", 1, 1),
+        keys: ["enter"],
+        waitFor: { text: "step-2" },
+    });
+    const saved = await session.uploadFile({
+        directory: folder.path,
+        name: "plan.txt",
+        bytes: new TextEncoder().encode("ship it"),
+    });
+    const listing = await session.listFiles({ path: folder.path });
+    const downloaded = await session.downloadFile({ path: saved });
+    const second = await session.interact({
+        text: testShell.printSum("step", 2, 2),
+        keys: ["enter"],
+        waitFor: { text: "step-4" },
+    });
+    await session.close();
+
+    expect([first.waited, second.waited]).toEqual(["text-appeared", "text-appeared"]);
+    expect(listing.entries.map((entry) => entry.name)).toEqual(["plan.txt"]);
+    expect(new TextDecoder().decode(downloaded.bytes)).toBe("ship it");
+    await expect(session.interact()).rejects.toMatchObject({ code: "session_closed" });
+});

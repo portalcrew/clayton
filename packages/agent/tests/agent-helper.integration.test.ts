@@ -180,9 +180,10 @@ test("Given a program that never stops redrawing, When an agent quits it and wai
     // As the guide says: wait for the first frame. A key pressed before the program reads keys may never reach it.
     await helper.interact({ access, waitFor: { text: "Redrawing TUI" } });
 
-    const result = await helper.interact({ access, text: "q", waitFor: { exit: true } });
+    // Shorter than the scenario's timeout, so a wait that never sees the exit reports what the screen showed.
+    const result = await helper.interact({ access, text: "q", waitFor: { exit: true }, timeoutMilliseconds: 15_000 });
 
-    expect(result.waited).toBe("program-exited");
+    expect(result.waited, `screen:\n${result.screen.lines.join("\n")}`).toBe("program-exited");
     expect(result.exitCode).toBe(0);
 });
 

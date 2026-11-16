@@ -21,12 +21,13 @@ afterAll(async () => {
 });
 
 /**
- * The setup command exactly as /doc/setup.md tells an agent to run it, with the working directory filled in. The
- * guide names the deployment's own origin; the scenario points it at the local relay instead.
+ * The CLI arguments from /doc/setup.md, with the working directory filled in. Accept the previous executable prefix
+ * and the npm invocation while the documentation is rolled out separately. The scenario runs the current workspace
+ * CLI against the local relay; installed-archive acceptance covers distribution.
  */
 async function setupCommandFromGuide(cwd: string): Promise<string[]> {
     const guide = await (await fetch(new URL("/doc/setup.md", relay.origin))).text();
-    const line = /^clayton (setup .+)$/mu.exec(guide)?.[1];
+    const line = /^(?:clayton|npx --yes @portalcrew\/clayton@latest) (setup .+)$/mu.exec(guide)?.[1];
     if (line === undefined) {
         throw new Error("The setup guide shows no clayton setup command");
     }

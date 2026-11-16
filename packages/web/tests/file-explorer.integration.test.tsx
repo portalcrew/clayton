@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import {
     type LocalRelay,
@@ -43,7 +43,7 @@ test("Given a shared terminal, When a person browses files and uploads a PDF, Th
     await within(panel).findByText("Uploaded example.pdf");
     expect(await readFile(join(workspace.path, "documents", "example.pdf"), "utf8")).toBe("%PDF-1.7\nexample");
     await app.user.click(await within(panel).findByRole("button", { name: "Copy path for example.pdf" }));
-    expect(await navigator.clipboard.readText()).toBe(join(workspace.path, "documents", "example.pdf"));
+    expect(await navigator.clipboard.readText()).toBe(await realpath(join(workspace.path, "documents", "example.pdf")));
     await app.user.upload(
         await within(panel).findByLabelText("Upload files"),
         new File(["replacement"], "example.pdf"),

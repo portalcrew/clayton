@@ -1,0 +1,209 @@
+import * as v from "valibot";
+import { decodeBase64Url, encodeBase64Url } from "./encoding.ts";
+import { ClaytonCancellationError, ClaytonError, ClaytonTimeoutError } from "./errors.ts";
+import {
+    type DirectoryListing,
+    FILE_CHUNK_BYTES,
+    type FileReply,
+    type FileRequest,
+    type FileResult,
+    fileRequestSchema,
+    MAX_FILE_BYTES,
+} from "./files.ts";
+import { generateIdentifier } from "./identifiers.ts";
+
+export interface FileClient {
+    readonly root: () => string | null;
+    readonly list: (path: string, signal: AbortSignal, offset?: number) => Promise<DirectoryListing>;
+    readonly upload: (
+        directory: string,
+        name: string,
+        bytes: Uint8Array,
+        signal: AbortSignal,
+        progress: (bytes: number) => void,
+    ) => Promise<string>;
+    readonly download: (
+        path: string,
+        signal: AbortSignal,
+        progress: (bytes: number, total: number) => void,
+    ) => Promise<{ readonly name: string; readonly bytes: Uint8Array }>;
+}
+function checkAbort(signal: AbortSignal): void {
+    if (!signal.aborted) {
+        return;
+    }
+    const reason: unknown = signal.reason;
+    if (typeof reason === "object" && reason !== null && Reflect.get(reason, "name") === "TimeoutError") {
+        throw new ClaytonTimeoutError("file transfer");
+    }
+    throw new ClaytonCancellationError({ cause: reason });
+}
+async function digest(bytes: Uint8Array): Promise<string> {
+    return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes.slice().buffer)), (byte) =>
+        byte.toString(16).padStart(2, "0"),
+    ).join("");
+}
+export function createFileClient(send: (requestId: string, request: FileRequest) => void) {
+    let capability:
+        | { readonly kind: "unavailable" }
+        | { readonly kind: "ready"; readonly root: string }
+        | { readonly kind: "closed" } = { kind: "unavailable" };
+    const pending = new Map<
+        string,
+        { readonly resolve: (value: FileResult) => void; readonly reject: (cause: unknown) => void }
+    >();
+    const call = async (request: FileRequest, outer: AbortSignal): Promise<FileResult> => {
+        checkAbort(outer);
+        if (!v.safeParse(fileRequestSchema, request).success) {
+            throw new ClaytonError("invalid_file_request", "Check the filename, folder path and file size.");
+        }
+        if (capability.kind === "closed") {
+            throw new ClaytonError("file_connection_closed", "The file connection closed. Reconnect and try again.");
+        }
+        if (capability.kind === "unavailable") {
+            throw new ClaytonError("files_unsupported", "File explorer needs an updated Clayton CLI on this computer.");
+        }
+        if (pending.size >= 8) {
+            throw new ClaytonError("files_busy", "Another file operation is still running.");
+        }
+        const id = generateIdentifier();
+        const signal = AbortSignal.any([outer, AbortSignal.timeout(20_000)]);
+        const value = await new Promise<FileResult>((resolve, reject) => {
+            const finish = () => {
+                pending.delete(id);
+                signal.removeEventListener("abort", abort);
+            };
+            const abort = () => {
+                finish();
+                reject(
+                    outer.aborted && !(outer.reason instanceof DOMException && outer.reason.name === "TimeoutError")
+                        ? new ClaytonCancellationError()
+                        : new ClaytonTimeoutError("file request"),
+                );
+            };
+            pending.set(id, {
+                resolve: (result) => {
+                    finish();
+                    resolve(result);
+                },
+                reject: (error) => {
+                    finish();
+                    reject(error);
+                },
+            });
+            signal.addEventListener("abort", abort, { once: true });
+            try {
+                send(id, request);
+            } catch (cause) {
+                finish();
+                reject(cause);
+            }
+        });
+        if (value.kind === "error") {
+            throw new ClaytonError(value.code, value.message);
+        }
+        return value;
+    };
+    const invalid = () => new ClaytonError("invalid_file_reply", "The computer returned an invalid file response.");
+    const cancel = (id: string) => {
+        if (capability.kind === "ready") {
+            send(generateIdentifier(), { operation: "cancel", id });
+        }
+    };
+    const client: FileClient = {
+        root: () => (capability.kind === "ready" ? capability.root : null),
+        list: async (path, signal, offset = 0) => {
+            const result = await call({ operation: "list", path, offset }, signal);
+            if (result.kind !== "directory") {
+                throw invalid();
+            }
+            return result;
+        },
+        upload: async (directory, name, bytes, outer, progress) => {
+            if (bytes.byteLength > MAX_FILE_BYTES) {
+                throw new ClaytonError("file_too_large", "Files must be 32 MiB or smaller.");
+            }
+            const id = generateIdentifier();
+            const signal = AbortSignal.any([outer, AbortSignal.timeout(120_000)]);
+            try {
+                const hash = await digest(bytes);
+                checkAbort(signal);
+                const accepted = await call(
+                    { operation: "upload", id, directory, name, size: bytes.byteLength, hash },
+                    signal,
+                );
+                if (accepted.kind !== "accepted") {
+                    throw invalid();
+                }
+                for (let offset = 0; offset < bytes.byteLength; offset += FILE_CHUNK_BYTES) {
+                    const chunk = bytes.subarray(offset, offset + FILE_CHUNK_BYTES);
+                    const result = await call({ operation: "write", id, offset, data: encodeBase64Url(chunk) }, signal);
+                    if (result.kind !== "accepted") {
+                        throw invalid();
+                    }
+                    progress(offset + chunk.byteLength);
+                }
+                const result = await call({ operation: "commit", id }, signal);
+                if (result.kind !== "saved") {
+                    throw invalid();
+                }
+                return result.path;
+            } finally {
+                cancel(id);
+            }
+        },
+        download: async (path, outer, progress) => {
+            const id = generateIdentifier();
+            const signal = AbortSignal.any([outer, AbortSignal.timeout(120_000)]);
+            try {
+                const file = await call({ operation: "download", id, path }, signal);
+                if (file.kind !== "file") {
+                    throw invalid();
+                }
+                const bytes = new Uint8Array(file.size);
+                let offset = 0;
+                for (;;) {
+                    const result = await call({ operation: "read", id, offset }, signal);
+                    if (result.kind !== "chunk" || result.offset !== offset) {
+                        throw invalid();
+                    }
+                    const chunk = decodeBase64Url(result.data);
+                    if (
+                        chunk === null ||
+                        offset + chunk.byteLength > bytes.byteLength ||
+                        (chunk.byteLength === 0 && result.hash === undefined)
+                    ) {
+                        throw invalid();
+                    }
+                    bytes.set(chunk, offset);
+                    offset += chunk.byteLength;
+                    progress(offset, file.size);
+                    if (result.hash !== undefined) {
+                        if (offset !== bytes.byteLength || (await digest(bytes)) !== result.hash) {
+                            throw invalid();
+                        }
+                        checkAbort(signal);
+                        return { name: file.name, bytes };
+                    }
+                }
+            } finally {
+                cancel(id);
+            }
+        },
+    };
+    return {
+        client,
+        enable: (path: string | null) => {
+            capability = path === null ? { kind: "unavailable" } : { kind: "ready", root: path };
+        },
+        receive: (reply: FileReply) => pending.get(reply.requestId)?.resolve(reply.result),
+        close: () => {
+            capability = { kind: "closed" };
+            for (const value of [...pending.values()]) {
+                value.reject(
+                    new ClaytonError("file_connection_closed", "The file connection closed. Reconnect and try again."),
+                );
+            }
+        },
+    };
+}

@@ -65,7 +65,11 @@ export async function joinDevice(link: URL): Promise<JoinedDevice> {
 export async function joinAsViewer(
     link: URL,
     size: TerminalSize = { cols: 80, rows: 24 },
-    options: { readonly passive?: boolean; readonly followProgramStatus?: boolean } = {},
+    options: {
+        readonly passive?: boolean;
+        readonly fileExplorer?: boolean;
+        readonly followProgramStatus?: boolean;
+    } = {},
 ): Promise<TestViewer> {
     const grant = parseSharingGrant(link.hash);
     const computerId = computerIdFromLink(link);
@@ -82,7 +86,7 @@ async function connectAsDevice(
     deviceCredential: string,
     encryptionSecret: string,
     size: TerminalSize,
-    options: { readonly passive?: boolean; readonly followProgramStatus?: boolean },
+    options: { readonly passive?: boolean; readonly fileExplorer?: boolean; readonly followProgramStatus?: boolean },
 ): Promise<TestViewer> {
     const computerId = computerIdFromLink(link);
     const api = createClaytonApi(link.origin, fetch);

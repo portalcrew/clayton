@@ -105,6 +105,7 @@ export function startHostedTerminal(options: {
                 await current?.stop();
                 sharing = await startSharing({
                     identity,
+                    cwd: options.cwd,
                     session,
                     onStatus: (status) => log(describeSharing(status)),
                 });

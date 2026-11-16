@@ -16,6 +16,7 @@ import type { DeviceAccess } from "../../services/device-access-storage.ts";
 import type { ClaytonApplication } from "../clayton-application.ts";
 import { composeInput, typeLines } from "./composed-input.ts";
 import { createDevicesStore, type DevicesStore } from "./devices-store.ts";
+import { createFileExplorerStore, type FileExplorerStore } from "./file-explorer-store.ts";
 import { createSharingStore, type SharingStore } from "./sharing-store.ts";
 
 /** Where the page is in reaching the shared terminal. */
@@ -62,6 +63,7 @@ export type DeviceAccessView =
 /** The dialog over the terminal, with the store that runs it. */
 export type TerminalPanel =
     | { readonly kind: "none" }
+    | { readonly kind: "files"; readonly store: FileExplorerStore }
     | { readonly kind: "sharing"; readonly store: SharingStore }
     | { readonly kind: "devices"; readonly store: DevicesStore };
 
@@ -72,6 +74,7 @@ interface TerminalState {
     readonly panel: TerminalPanel;
     readonly openSharing: () => void;
     readonly openDevices: () => void;
+    readonly openFiles: () => void;
     readonly closePanel: () => void;
     readonly composer: ComposerState;
     readonly toggleComposer: () => void;
@@ -167,6 +170,7 @@ export function createTerminalStore(application: ClaytonApplication, computerId:
                     deviceCredential: access.deviceCredential,
                     key,
                     size: viewport ?? DEFAULT_SIZE,
+                    fileExplorer: true,
                     signal,
                     events: {
                         onHostOffline: () => setPhase({ kind: "host-offline" }),
@@ -383,6 +387,15 @@ export function createTerminalStore(application: ClaytonApplication, computerId:
                 set({ composer: { ...get().composer, confirmation: { kind: "none" } } });
             },
             cancelComposed: () => set({ composer: { ...get().composer, confirmation: { kind: "none" } } }),
+            openFiles: () => {
+                closePanel();
+                if (connection === null) {
+                    return;
+                }
+                const store = createFileExplorerStore(() => connection?.files ?? null, application.clipboard);
+                set({ panel: { kind: "files", store } });
+                store.getState().open();
+            },
             openSharing: () => {
                 closePanel();
                 const store = createSharingStore(application, computerId, endAccess);

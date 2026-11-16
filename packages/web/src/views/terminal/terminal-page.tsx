@@ -13,6 +13,7 @@ import type {
     TerminalStore,
 } from "../../view-models/terminal/terminal-store.ts";
 import { DevicesDialog } from "./devices-dialog.tsx";
+import { FileExplorer } from "./file-explorer.tsx";
 import { SharingDialog } from "./sharing-dialog.tsx";
 import { ProgramWaiting } from "./terminal-status.tsx";
 import { TerminalToolbar } from "./terminal-toolbar.tsx";
@@ -36,6 +37,7 @@ export function TerminalPage({
         viewportSize,
         openSharing,
         openDevices,
+        openFiles,
         closePanel,
         toggleComposer,
         sendComposed,
@@ -53,6 +55,7 @@ export function TerminalPage({
                 onToggleComposer={toggleComposer}
                 onShare={openSharing}
                 onDevices={openDevices}
+                onFiles={openFiles}
             />
             <AccessReminder access={access} />
             <main className="min-h-0 flex-1">
@@ -120,6 +123,8 @@ function PanelDialog({ panel, onClose }: { readonly panel: TerminalPanel; readon
     switch (panel.kind) {
         case "none":
             return null;
+        case "files":
+            return <FileExplorer store={panel.store} onClose={onClose} />;
         case "sharing":
             return <SharingDialog store={panel.store} onClose={onClose} />;
         case "devices":
@@ -149,8 +154,8 @@ function PhaseContent({
         case "host-offline":
             return (
                 <Notice title="The terminal is not shared right now">
-                    Run <code className="font-mono text-zinc-200">clayton share</code> on the computer again. This page
-                    connects as soon as it is back.
+                    Run <code className="font-mono text-zinc-200">npx @portalcrew/clayton@latest share</code> on the
+                    computer again. This page connects as soon as it is back.
                 </Notice>
             );
         case "live":

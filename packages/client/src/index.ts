@@ -3,6 +3,8 @@ export * from "./api-client.ts";
 export * from "./encoding.ts";
 export * from "./encryption.ts";
 export * from "./errors.ts";
+export * from "./file-client.ts";
+export * from "./files.ts";
 export * from "./identifiers.ts";
 export * from "./relay-frames.ts";
 export * from "./sharing.ts";

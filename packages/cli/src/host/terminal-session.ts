@@ -52,6 +52,7 @@ type Participation = { readonly kind: "participant"; readonly size: TerminalSize
 export interface Viewer {
     readonly participation: Participation;
     readonly followsProgramStatus: boolean;
+    readonly fileExplorerRoot?: string;
 }
 
 /** A viewer waits for its snapshot while later output is held back for it, then follows the terminal live. */
@@ -185,7 +186,13 @@ export function startTerminalSession(options: TerminalSessionOptions): TerminalS
                     return;
                 }
                 const [first = "", ...rest] = chunkText(serializer.serialize(), MAX_SNAPSHOT_CHUNK_LENGTH);
-                send(channel, { kind: "snapshot", size, title, data: first });
+                send(channel, {
+                    kind: "snapshot",
+                    ...(viewer.fileExplorerRoot === undefined ? {} : { fileExplorerRoot: viewer.fileExplorerRoot }),
+                    size,
+                    title,
+                    data: first,
+                });
                 if (state.followsProgramStatus) {
                     send(channel, { kind: "status", status: programStatus });
                 }

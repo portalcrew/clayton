@@ -7,7 +7,7 @@ import {
     temporaryStateDirectory,
     testShell,
 } from "@clayton/test-support";
-import { cleanup, screen, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, expect, test } from "vitest";
 import { renderApplication } from "./infra/test-app.tsx";
 
@@ -80,4 +80,15 @@ test("Given a computer running the published 0.1.0 CLI, When a person opens File
     expect(within(panel).queryByLabelText("Upload files")).toBeNull();
     await app.user.click(within(panel).getByRole("button", { name: "Close files" }));
     expect(screen.getByRole("button", { name: "Compose" })).toBeTruthy();
+});
+
+test("Given an open file explorer, When a person presses Escape, Then focus returns to the Files button", async () => {
+    await using shared = await startSharedTerminal(relay.origin, testShell.command);
+    const app = renderApplication(shared.link.href);
+    await app.user.click(await screen.findByRole("button", { name: "Files" }));
+    await screen.findByRole("dialog", { name: "Files" });
+    await app.user.keyboard("{Escape}");
+    await waitFor(() => {
+        expect(document.activeElement).toBe(screen.getByRole("button", { name: "Files" }));
+    });
 });

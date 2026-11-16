@@ -34,6 +34,26 @@ background host and prints the link and a QR code. Open it on your phone; from t
 `claude --continue` to pick up the conversation. Later, ask the agent to revoke all Clayton access from this computer,
 and it runs `npx @portalcrew/clayton@latest revoke-all-access`.
 
+## Files
+
+Choose **Files** in the terminal toolbar. It starts in the directory where the shared terminal was launched; it does
+not track `cd` commands or interpret the program running in the terminal. Enter a folder path, open a folder, or use
+**Up** to navigate. Large directories load in pages with **Load more**; refresh if another program changes them.
+
+Choose **Upload** to send images, PDFs or other files into the displayed folder. Uploads become ordinary files on the
+computer and remain there when the terminal ends. Existing filenames are never overwritten: rename your local file
+before uploading it again. **Copy path** copies the full computer-side path so you can reference it with your CLI's
+normal file features. Nothing is automatically typed or submitted to the terminal.
+
+Use the download button beside a file to save it to your browser. Each file can be up to 32 MiB. Transfers show
+progress and can be cancelled; interrupted uploads are not presented as completed files. The relay forwards
+encrypted chunks and does not store file contents. Access is as the operating-system account running Clayton, not
+restricted to the starting directory. Desktop browsers use a side panel; phones use a full-screen panel.
+
+An older host keeps working for terminal access and shows an update message in **Files**. The owner can run
+`npx @portalcrew/clayton@latest restart` to update it; restarting ends the current terminal. Newer browsers do not
+send file requests to hosts that have not advertised support.
+
 ## Working across screens
 
 - **The terminal follows the screen you used last.** When you type on your phone, the terminal resizes to fit the phone;

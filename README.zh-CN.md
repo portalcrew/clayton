@@ -17,15 +17,15 @@ Clayton 之于终端,就像 [Morty](https://github.com/portalcrew/morty) 之于 
 ## 怎么用
 
 ```sh
-clayton share --relay https://<你的-clayton-地址> -- claude
+npx @portalcrew/clayton@latest share --relay https://<你的-clayton-地址> -- claude
 ```
 
-1. `clayton share` 在你的机器上用一个终端运行命令,由后台进程保持运行,并打印链接和二维码。关掉窗口后终端仍在运行,
-   `clayton attach` 可以重新打开。
+1. `npx @portalcrew/clayton@latest share` 在你的机器上用一个终端运行命令,由后台进程保持运行,并打印链接和二维码。关掉窗口后终端仍在运行,
+   `npx @portalcrew/clayton@latest attach` 可以重新打开。
 2. 在手机或另一台电脑上打开链接,就能实时看到同一个终端并在里面输入。
 3. 两边都可以继续用。终端尺寸跟随你最近一次使用的屏幕。
 
-也可以直接告诉你的 AI agent:"阅读 https://<你的-clayton-地址>/doc/setup.md,帮我设置 Clayton。"它会运行 `clayton setup`,
+也可以直接告诉你的 AI agent:"阅读 https://<你的-clayton-地址>/doc/setup.md,帮我设置 Clayton。"它会运行 `npx @portalcrew/clayton@latest setup`,
 把链接交给你。
 
 授权期限、撤销访问和已知限制见[使用指南](docs/GUIDE.md)(英文)。
@@ -38,7 +38,7 @@ clayton share --relay https://<你的-clayton-地址> -- claude
 - **需要你时会提示。** Claude Code 等会报告自身状态的程序,页面上会显示它是在工作、已完成,还是在等你确认权限。
 - **一个终端,多块屏幕。** 多台设备可以同时查看和输入。后加入的设备从当前画面开始。断线会自动重连。
 - **不需要开放入站端口。** 你的机器和浏览器都主动连到 Cloudflare Durable Object 上的中继,在 NAT 和防火墙后面也能用。
-- **访问权限由你控制。** 分享链接 10 分钟内有效,只能在一台设备上用一次。设备的访问期限由你选择。可以直接在浏览器里分享给另一个人,查看所有有访问权的设备并断开其中任意一台;`clayton revoke-all-access` 可以一次性全部撤销。
+- **访问权限由你控制。** 分享链接 10 分钟内有效,只能在一台设备上用一次。设备的访问期限由你选择。可以直接在浏览器里分享给另一个人,查看所有有访问权的设备并断开其中任意一台;`npx @portalcrew/clayton@latest revoke-all-access` 可以一次性全部撤销。
 - **交给 AI agent。** 可以分享给 agent:它会拿到一份说明文档、一个负责加密的辅助脚本,以及 OpenAPI 和 AsyncAPI 契约,用来查看并操作同一个终端;你在旁边看得到,也可以随时断开它。
 
 ## 你的数据

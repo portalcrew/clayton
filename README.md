@@ -21,15 +21,15 @@ Claude Code, Codex, vim, htop, a plain shell.
 ## How it works
 
 ```sh
-clayton share --relay https://<your-clayton-origin> -- claude
+npx @portalcrew/clayton@latest share --relay https://<your-clayton-origin> -- claude
 ```
 
-1. `clayton share` runs the command in a terminal on your machine, kept by a background host, and prints a link and a
-   QR code. The terminal keeps running when you close the window; `clayton attach` opens it again.
+1. `npx @portalcrew/clayton@latest share` runs the command in a terminal on your machine, kept by a background host, and prints a link and a
+   QR code. The terminal keeps running when you close the window; `npx @portalcrew/clayton@latest attach` opens it again.
 2. Open the link on your phone or another computer. You see the same terminal, live, and can type into it.
 3. Keep using it from either screen. The terminal follows the size of whichever screen you used last.
 
-Or ask your AI agent: "Read https://<your-clayton-origin>/doc/setup.md and set up Clayton." It runs `clayton setup`
+Or ask your AI agent: "Read https://<your-clayton-origin>/doc/setup.md and set up Clayton." It runs `npx @portalcrew/clayton@latest setup`
 and hands you the link.
 
 See the [usage guide](docs/GUIDE.md) for access terms, revocation and known limitations.
@@ -49,7 +49,7 @@ See the [usage guide](docs/GUIDE.md) for access terms, revocation and known limi
   works behind NAT and firewalls.
 - **Access you control.** A sharing link works once, on one device, within 10 minutes. Devices keep access for a term
   you choose. Share with another person right from the browser, see every device with access, and disconnect any of
-  them; `clayton revoke-all-access` ends all of it at once.
+  them; `npx @portalcrew/clayton@latest revoke-all-access` ends all of it at once.
 - **Hand off to an AI agent.** Share with an agent, and it gets a guide, an encrypted helper, and OpenAPI and AsyncAPI
   contracts to read and type into the same terminal, while you watch and can disconnect it.
 

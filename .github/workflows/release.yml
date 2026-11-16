@@ -1,0 +1,179 @@
+name: CLI release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Public version (for example 0.1.0)
+        required: true
+        type: string
+      publish:
+        description: Publish the tested archive to npm (requires npm trusted publisher)
+        default: false
+        type: boolean
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - packages/cli/**
+      - packages/test-support/**
+      - pnpm-lock.yaml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: clayton-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    if: github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/ci.yml
+
+  pack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - name: Set the version before bundling
+        env:
+          RELEASE_VERSION: ${{ inputs.version || '0.0.0' }}
+        run: |
+          node --input-type=module <<'JS'
+          import { readFile, writeFile } from 'node:fs/promises';
+          const version = process.env.RELEASE_VERSION;
+          if (!/^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/.test(version ?? '')) {
+            throw new Error('Use an explicit stable major.minor.patch version');
+          }
+          const file = 'packages/cli/package.json';
+          const manifest = JSON.parse(await readFile(file, 'utf8'));
+          if (manifest.name !== '@portalcrew/clayton') throw new Error('Unexpected package');
+          manifest.version = version;
+          await writeFile(file, `${JSON.stringify(manifest, null, 4)}\n`);
+          JS
+      - run: pnpm build:cli
+      - name: Pack the archive once
+        run: |
+          mkdir release
+          cd packages/cli
+          npm pack --json --pack-destination ../../release > ../../release/pack.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: clayton-npm
+          path: release/
+          if-no-files-found: error
+          retention-days: 30
+
+  installed:
+    needs: pack
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        node: ['22.19.0', '24.20.0']
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: clayton-npm
+          path: release
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Install the actual archive outside the workspace
+        run: |
+          npm install --prefix "$RUNNER_TEMP/clayton-installed" --ignore-scripts --no-audit --no-fund "$GITHUB_WORKSPACE"/release/*.tgz
+          node --input-type=module <<'JS'
+          import { appendFile } from 'node:fs/promises';
+          import { join } from 'node:path';
+          await appendFile(process.env.GITHUB_ENV, `CLAYTON_TEST_CLI_ENTRY=${join(process.env.RUNNER_TEMP, 'clayton-installed/node_modules/@portalcrew/clayton/dist/cli.js')}\n`);
+          JS
+      - run: node "$CLAYTON_TEST_CLI_ENTRY" --version
+      - name: Exercise the installed CLI through real terminals and relay
+        run: node node_modules/vitest/vitest.mjs run --config vitest.config.ts
+        working-directory: packages/cli
+      - name: Exercise agent access through the installed CLI
+        run: node node_modules/vitest/vitest.mjs run --config vitest.config.ts
+        working-directory: packages/agent
+      - name: Install browser
+        if: matrix.os == 'ubuntu-latest' && matrix.node == '24.20.0'
+        run: pnpm --filter @clayton/e2e exec playwright install --with-deps chromium
+      - name: Exercise desktop and phone journeys through the installed CLI
+        if: matrix.os == 'ubuntu-latest' && matrix.node == '24.20.0'
+        run: pnpm test:e2e
+
+  publish:
+    needs: [checks, installed]
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.repository_id == '1456309184' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: clayton-npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          registry-url: https://registry.npmjs.org
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: clayton-npm
+          path: release
+      - name: Refuse stale releases
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh api repos/portalcrew/clayton/commits/main --jq .sha)" = "$GITHUB_SHA"
+          node --input-type=module <<'JS'
+          const response = await fetch('https://registry.npmjs.org/@portalcrew%2fclayton/latest', {signal: AbortSignal.timeout(30000)});
+          if (response.status === 404) process.exit(0);
+          if (!response.ok) throw new Error(`Registry returned ${response.status}`);
+          const current = await response.json();
+          if (!/^\d+\.\d+\.\d+$/.test(current.version)) throw new Error('Unexpected latest version');
+          const next = process.env.RELEASE_VERSION.split('.').map(Number);
+          const delta = current.version.split('.').map((part, index) => next[index] - Number(part)).find(part => part !== 0) ?? 0;
+          if (delta <= 0) throw new Error('The release must be newer than npm latest');
+          JS
+      - name: Publish tested bytes using npm trusted publishing
+        env:
+          REPOSITORY_VISIBILITY: ${{ github.event.repository.visibility }}
+        run: |
+          # npm provenance requires public source; OIDC also works with private repositories.
+          provenance=false
+          if test "$REPOSITORY_VISIBILITY" = public; then provenance=true; fi
+          npm publish release/*.tgz --access public --provenance="$provenance"
+      - name: Verify registry archive integrity
+        run: |
+          node --input-type=module <<'JS'
+          import { readFile } from 'node:fs/promises';
+          const [packed] = JSON.parse(await readFile('release/pack.json', 'utf8'));
+          const response = await fetch(`https://registry.npmjs.org/@portalcrew%2fclayton/${packed.version}`, {signal: AbortSignal.timeout(30000)});
+          if (!response.ok) throw new Error(`Registry returned ${response.status}; verify this published version before retrying`);
+          const published = await response.json();
+          if (published.dist?.integrity !== packed.integrity) throw new Error('Published archive differs from the tested archive');
+          console.log(`Verified @portalcrew/clayton@${packed.version}`);
+          JS

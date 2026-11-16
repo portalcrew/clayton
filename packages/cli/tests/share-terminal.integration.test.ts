@@ -206,35 +206,6 @@ test("Given a computer that shared through two relays, When the owner revokes al
     }
 });
 
-test("Given an installation that saved its identity before identities were kept per relay, When it shares and then revokes all access, Then the earlier Computer's devices lose access", async () => {
-    await using state = await temporaryStateDirectory();
-    const stateDirectory = state.path;
-    const api = createClaytonApi(relay.origin, fetch);
-    const computer = await api.createComputer(AbortSignal.timeout(10_000));
-    const encryptionSecret = generateEncryptionSecret();
-    await writeFile(
-        join(stateDirectory, "identity.json"),
-        JSON.stringify({ version: 1, relayOrigin: relay.origin, ...computer, encryptionSecret }),
-        { mode: 0o600 },
-    );
-    const { ticket } = await api.createSharingLink(
-        computer.computerId,
-        computer.computerCredential,
-        { term: "1h" },
-        AbortSignal.timeout(10_000),
-    );
-    const earlierDevice = await joinDevice(
-        new URL(sharingLink(relay.origin, computer.computerId, { ticket, encryptionSecret })),
-    );
-    await using shared = await startSharedTerminal(relay.origin, testShell.command, { stateDirectory });
-    expect(computerIdFromLink(shared.link)).toBe(computer.computerId);
-
-    const revoke = await runClayton(["revoke-all-access"], stateDirectory);
-
-    expect(revoke.code).toBe(0);
-    expect(await earlierDevice.canConnect()).toBe(false);
-});
-
 test("Given a revocation the relay applied before the CLI could save its result, When the owner revokes all access again, Then it completes and the computer can share again", async () => {
     await using state = await temporaryStateDirectory();
     const first = await startSharedTerminal(relay.origin, testShell.command, { stateDirectory: state.path });

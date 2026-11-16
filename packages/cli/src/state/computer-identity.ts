@@ -31,8 +31,7 @@ export async function ensureIdentity(
 
 /**
  * Replaces the Computer credential with a new one, so a copy of the old one stops working. The successor is saved
- * before the relay is asked, and asking again after an interruption finishes the same rotation. A relay that predates
- * rotation keeps the credential as it is.
+ * before the relay is asked, and asking again after an interruption finishes the same rotation.
  */
 export async function rotateCredential(
     identities: IdentityStore,
@@ -43,21 +42,13 @@ export async function rotateCredential(
     if (identity.pendingRotation === undefined) {
         await identities.replace({ ...identity, pendingRotation: { computerCredential: successor } });
     }
+    await createClaytonApi(identity.relayOrigin, fetch).rotateComputerCredential(
+        identity.computerId,
+        identity.computerCredential,
+        successor,
+        signal,
+    );
     const { pendingRotation: _finished, ...settled } = identity;
-    try {
-        await createClaytonApi(identity.relayOrigin, fetch).rotateComputerCredential(
-            identity.computerId,
-            identity.computerCredential,
-            successor,
-            signal,
-        );
-    } catch (error) {
-        if (error instanceof ClaytonApiError && error.code === "operation_not_found") {
-            await identities.replace(settled);
-            return settled;
-        }
-        throw error;
-    }
     const rotated: ComputerIdentity = { ...settled, computerCredential: successor };
     await identities.replace(rotated);
     return rotated;
@@ -122,28 +113,25 @@ async function revoke(
         await identities.replace({ ...identity, pendingRevocation: pending });
     }
     const api = createClaytonApi(identity.relayOrigin, fetch);
-    let computerCredential: string;
     try {
-        // A relay that predates successors answers with a credential of its own; that one is kept.
-        ({ computerCredential } = await api.revokeAllAccess(
+        await api.revokeAllAccess(
             identity.computerId,
             identity.computerCredential,
             { successor: pending.computerCredential },
             signal,
-        ));
+        );
     } catch (error) {
         if (!(error instanceof ClaytonApiError && error.code === "unauthorized")) {
             throw error;
         }
         // The relay may already have switched to the successor before this process could save that it did.
         await api.listDevices(identity.computerId, pending.computerCredential, signal);
-        computerCredential = pending.computerCredential;
     }
     const revoked: ComputerIdentity = {
         version: 1,
         relayOrigin: identity.relayOrigin,
         computerId: identity.computerId,
-        computerCredential,
+        computerCredential: pending.computerCredential,
         encryptionSecret: pending.encryptionSecret,
     };
     await identities.replace(revoked);

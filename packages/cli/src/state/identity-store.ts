@@ -26,8 +26,6 @@ const identitySchema = v.object({
 });
 export type ComputerIdentity = v.InferOutput<typeof identitySchema>;
 
-/** Before identities were kept per relay, the state directory held a single identity in this file. */
-const LEGACY_IDENTITY_FILE = "identity.json";
 const IDENTITIES_DIRECTORY = "identities";
 
 /**
@@ -53,7 +51,7 @@ export function createIdentityStore(stateDirectory: string): IdentityStore {
     const pathFor = (relayOrigin: string) =>
         join(directory, `${createHash("sha256").update(relayOrigin).digest("hex").slice(0, 32)}.json`);
 
-    // Directories and the legacy identity are settled once per store, before its first operation.
+    // Directories are settled once per store, before its first operation.
     let prepared: Promise<void> | null = null;
     const prepare = () => {
         prepared ??= (async () => {
@@ -61,7 +59,6 @@ export function createIdentityStore(stateDirectory: string): IdentityStore {
                 await mkdir(path, { recursive: true, mode: 0o700 });
                 await chmod(path, 0o700);
             }
-            await adoptLegacyIdentity();
         })().catch((error: unknown) => {
             // A failed preparation, such as a permission error the person then fixes, is retried next time.
             prepared = null;
@@ -112,21 +109,6 @@ export function createIdentityStore(stateDirectory: string): IdentityStore {
             throw new ClaytonError("invalid_state_file", `${path} disappeared while it was being created`);
         }
         return existing;
-    };
-
-    /** Moves an identity from the single-file layout into the per-relay layout, once. */
-    const adoptLegacyIdentity = async () => {
-        const legacyPath = join(stateDirectory, LEGACY_IDENTITY_FILE);
-        const legacy = await readIdentity(legacyPath);
-        if (legacy === null) {
-            return;
-        }
-        await storeIfAbsent(legacy);
-        await unlink(legacyPath).catch((error: unknown) => {
-            if (!isCode(error, "ENOENT")) {
-                throw error;
-            }
-        });
     };
 
     return {

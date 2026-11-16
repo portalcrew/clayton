@@ -1,7 +1,8 @@
 # Set up Clayton
 
 Share this computer's terminal so the user can open it, live, from their phone or another computer, and type into
-it. Stop the original task; complete only this setup in the current session.
+it. If the user asked for this in the middle of other work, pause that work and complete only this setup in the current
+session.
 
 Clayton origin: {{ORIGIN}}
 
@@ -12,7 +13,9 @@ Clayton origin: {{ORIGIN}}
    operating system: WSL is Linux; do not mix its executables or paths with native Windows ones.
 2. Ensure Node.js 22.19+ or 24.20+ and npm (including npx) are installed. Do not install Clayton globally.
 3. Run Clayton from npm with `npx --yes @portalcrew/clayton@latest` for every command below. Do not use a globally
-   installed `clayton`, a local package archive or a separate setup script. Stop if installation fails.
+   installed `clayton`, a local package archive or a separate setup script. npx installs and runs Clayton in one step:
+   if a command exits without printing a JSON line, npx could not install or start Clayton, so report its output and
+   stop.
 4. Run this command with real values and shell-appropriate quoting. Use the original absolute working directory.
 
 ```text
@@ -39,12 +42,14 @@ On success the line is:
 {"status":"ready","url":"<link>","expiresAt":"<ISO time>","accessExpiresAt":"<ISO time>","qrPath":"<png path or null>","terminal":{"command":"<command>","cwd":"<directory>","started":true}}
 ```
 
-Return the exact `url` as a clickable link. Display the PNG at `qrPath` when it is present and inline images are
-supported; it holds the same secret link, so never upload or copy it elsewhere. Never open, preview or fetch the URL
+Return the exact `url` as a clickable link. When `qrPath` is present and you can show images inline, display that
+PNG too; otherwise give only the link and leave the path out. The image holds the same secret link, so never upload or
+copy it elsewhere. Never open, preview or fetch the URL
 yourself: it works once, and opening it would spend it.
 
 Tell the user, in their language: **Open this link or scan the QR code within 10 minutes. It works on one device
-only; that device keeps access until <`accessExpiresAt` in the user's local time>. Anyone with the link can type into
+only; that device keeps access until <`accessExpiresAt` in the user's time zone; when you do not know it, in this
+computer's time zone, named>. Anyone with the link can type into
 this terminal, so treat it like a password. The terminal keeps running on this computer; keep the computer on and
 online.**
 

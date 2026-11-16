@@ -74,10 +74,11 @@ test("Given a credential the owner revoked, When someone uses it, Then it is ref
     const computer = await registerComputer(relay.origin);
     const successor = generateSecret("computerCredential");
     await rotate(computer, computer.computerCredential, successor);
-    const { computerCredential } = await computer.api.revokeAllAccess(
+    const computerCredential = generateSecret("computerCredential");
+    await computer.api.revokeAllAccess(
         computer.computerId,
         successor,
-        {},
+        { successor: computerCredential },
         AbortSignal.timeout(10_000),
     );
 

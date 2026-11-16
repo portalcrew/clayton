@@ -1,4 +1,4 @@
-import { apiPaths, generateIdentifier } from "@clayton/client";
+import { apiPaths, generateIdentifier, generateSecret } from "@clayton/client";
 import { type LocalRelay, startLocalRelay } from "@clayton/test-support";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { joinDevice, openSocket, registerComputer } from "./support/relay-client.ts";
@@ -115,10 +115,11 @@ test("Given a device of a Computer, When the owner revokes all access, Then the 
         AbortSignal.timeout(10_000),
     );
 
-    const { computerCredential } = await computer.api.revokeAllAccess(
+    const computerCredential = generateSecret("computerCredential");
+    await computer.api.revokeAllAccess(
         computer.computerId,
         computer.computerCredential,
-        {},
+        { successor: computerCredential },
         AbortSignal.timeout(10_000),
     );
 
@@ -136,26 +137,6 @@ test("Given a device of a Computer, When the owner revokes all access, Then the 
             AbortSignal.timeout(10_000),
         ),
     ).rejects.toMatchObject({ code: "unauthorized" });
-    await expect(
-        computer.api.createSharingLink(
-            computer.computerId,
-            computerCredential,
-            { term: "1h" },
-            AbortSignal.timeout(10_000),
-        ),
-    ).resolves.toMatchObject({ ticket: expect.stringMatching(/^clayton_share_v1_/u) });
-});
-
-test("Given a CLI that predates successor credentials, When it revokes all access without a body, Then the relay generates the next credential", async () => {
-    const computer = await registerComputer(relay.origin);
-
-    const response = await fetch(`${relay.origin}/api/v1/computers/${computer.computerId}/revocations`, {
-        method: "POST",
-        headers: { authorization: `Bearer ${computer.computerCredential}` },
-    });
-
-    expect(response.status).toBe(201);
-    const { computerCredential } = await response.json();
     await expect(
         computer.api.createSharingLink(
             computer.computerId,

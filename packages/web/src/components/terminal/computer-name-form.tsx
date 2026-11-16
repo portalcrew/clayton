@@ -38,10 +38,12 @@ export function ComputerNameForm({
                 </p>
             )}
             <div className="flex justify-end gap-2">
-                <Button variant="secondary" onClick={onCancel}>
+                <Button variant="secondary" className="min-h-11" onClick={onCancel}>
                     Cancel
                 </Button>
-                <Button onClick={() => onSave(draft)}>Save name</Button>
+                <Button className="min-h-11" onClick={() => onSave(draft)}>
+                    Save name
+                </Button>
             </div>
         </form>
     );

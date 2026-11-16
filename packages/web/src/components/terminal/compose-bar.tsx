@@ -55,7 +55,7 @@ export function ComposeBar({
         <div className={cn("flex items-end gap-2 px-2 py-2", className)}>
             <textarea
                 aria-label="Message to the terminal"
-                placeholder="Write here, Enter to send"
+                placeholder="Type a message…"
                 rows={Math.min(Math.max(text.split("\n").length, 1), 6)}
                 value={text}
                 onChange={(event) => {
@@ -63,7 +63,7 @@ export function ComposeBar({
                     setText(event.target.value);
                 }}
                 onKeyDown={onKeyDown}
-                className="min-h-10 flex-1 resize-none rounded-lg border border-white/15 bg-black/40 px-3 py-2 font-mono text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-emerald-400/70 focus:outline-none"
+                className="min-h-11 min-w-0 flex-1 resize-none rounded-lg border border-white/15 bg-black/40 px-3 py-2 font-mono text-base text-zinc-100 sm:text-sm placeholder:text-zinc-500 focus:border-emerald-400/70 focus:outline-none"
             />
             <button
                 type="button"
@@ -71,7 +71,7 @@ export function ComposeBar({
                 title="Send without Enter"
                 onPointerDown={(event) => event.preventDefault()}
                 onClick={() => send(false)}
-                className="rounded-lg border border-white/15 bg-white/5 p-2.5 text-zinc-300 hover:bg-white/10"
+                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-white/15 bg-white/5 p-2.5 text-zinc-300 hover:bg-white/10"
             >
                 <TextCursorInput aria-hidden="true" className="size-4" />
             </button>
@@ -81,7 +81,7 @@ export function ComposeBar({
                 title="Send and press Enter"
                 onPointerDown={(event) => event.preventDefault()}
                 onClick={() => send(true)}
-                className="rounded-lg bg-emerald-400/90 p-2.5 text-zinc-950 hover:bg-emerald-300"
+                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg bg-emerald-400/90 p-2.5 text-zinc-950 hover:bg-emerald-300"
             >
                 <CornerDownLeft aria-hidden="true" className="size-4" />
             </button>

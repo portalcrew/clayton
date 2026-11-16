@@ -47,11 +47,12 @@ export function HomePage({ store }: { readonly store: HomeStore }) {
                 <summary className="cursor-pointer font-medium text-zinc-200">Review what setup does</summary>
                 <ul className="mt-3 list-disc space-y-2 pl-5 text-zinc-400">
                     <li>
-                        Uses the installed Clayton CLI, or runs <code>@portalcrew/clayton</code> with npx.
+                        Runs <code>npx @portalcrew/clayton@latest</code> from npm without a global installation.
                     </li>
                     <li>
                         Starts a shell in a background host. Closing the window leaves it running;{" "}
-                        <code>clayton attach</code> opens it again and <code>clayton stop</code> ends it.
+                        <code>npx @portalcrew/clayton@latest attach</code> opens it again and{" "}
+                        <code>npx @portalcrew/clayton@latest stop</code> ends it.
                     </li>
                     <li>Keeps this computer's identity in your user data folder.</li>
                     <li>

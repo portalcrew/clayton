@@ -19,7 +19,7 @@ export type HomeStore = StoreApi<HomeState>;
 /** Setup is handed to the agent on the user's computer; the browser never executes the instructions. */
 export function createHomeStore(application: ClaytonApplication): HomeStore {
     const instructionsUrl = new URL("/doc/setup.md", application.origin).href;
-    const prompt = `Fetch ${instructionsUrl} and follow its instructions to complete the Clayton setup for me. You may install missing prerequisites and share this computer's terminal. Return the private link without opening it yourself.`;
+    const prompt = `Fetch ${instructionsUrl} and follow its instructions to complete the Clayton setup for me. Use npx @portalcrew/clayton@latest to run Clayton. You may install missing prerequisites and share this computer's terminal. Return the private link without opening it yourself.`;
     const computerId = application.deviceAccess.lastComputer(Date.now());
     let copying: AbortController | null = null;
     return createStore<HomeState>()((set) => ({

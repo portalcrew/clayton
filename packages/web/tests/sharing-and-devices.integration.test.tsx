@@ -111,7 +111,8 @@ test("Given another device with access, When the person disconnects it from Devi
     );
     const { user } = await openTerminalPage(computer);
 
-    await user.click(screen.getByRole("button", { name: "Devices" }));
+    await user.click(screen.getByRole("button", { name: /Switch computer/u }));
+    await user.click(screen.getByRole("menuitem", { name: "Devices with access" }));
     const dialog = await screen.findByRole("dialog", { name: "Devices with access" });
     const row = await within(dialog).findByRole("listitem", { name: "iPhone · Safari" });
     expect(within(row).getByText("Added from the computer")).toBeTruthy();
@@ -129,7 +130,8 @@ test("Given a device with access, When the person leaves from Devices, Then the 
     const computer = await sharedComputer();
     const { user } = await openTerminalPage(computer);
 
-    await user.click(screen.getByRole("button", { name: "Devices" }));
+    await user.click(screen.getByRole("button", { name: /Switch computer/u }));
+    await user.click(screen.getByRole("menuitem", { name: "Devices with access" }));
     const dialog = await screen.findByRole("dialog", { name: "Devices with access" });
     await user.click(await within(dialog).findByRole("button", { name: "Leave" }));
     await user.click(within(dialog).getByRole("button", { name: "Leave" }));

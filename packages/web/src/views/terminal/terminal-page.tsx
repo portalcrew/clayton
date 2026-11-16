@@ -1,14 +1,11 @@
-import type { ProgramStatus } from "@clayton/client";
-import { MessageSquareText, MonitorSmartphone, Share2 } from "lucide-react";
-import type { ReactNode } from "react";
 import { useStore } from "zustand";
 import { ComposeBar } from "../../components/terminal/compose-bar.tsx";
 import { KeyBar } from "../../components/terminal/key-bar.tsx";
 import { TerminalSurface, type TerminalSurfaceProps } from "../../components/terminal/terminal-surface.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import { Notice } from "../../components/ui/notice.tsx";
-import { cn } from "../../components/utils/class-names.ts";
 import { formatMoment } from "../../components/utils/time.ts";
+import type { ComputerNavigationStore } from "../../view-models/terminal/computer-navigation-store.ts";
 import type {
     DeviceAccessView,
     TerminalPanel,
@@ -17,8 +14,16 @@ import type {
 } from "../../view-models/terminal/terminal-store.ts";
 import { DevicesDialog } from "./devices-dialog.tsx";
 import { SharingDialog } from "./sharing-dialog.tsx";
+import { ProgramWaiting } from "./terminal-status.tsx";
+import { TerminalToolbar } from "./terminal-toolbar.tsx";
 
-export function TerminalPage({ store }: { readonly store: TerminalStore }) {
+export function TerminalPage({
+    store,
+    navigation,
+}: {
+    readonly store: TerminalStore;
+    readonly navigation: ComputerNavigationStore;
+}) {
     const phase = useStore(store, (state) => state.phase);
     const access = useStore(store, (state) => state.access);
     const panel = useStore(store, (state) => state.panel);
@@ -40,29 +45,15 @@ export function TerminalPage({ store }: { readonly store: TerminalStore }) {
     const typing = phase.kind === "live" && phase.exitCode === null;
     return (
         <div className="flex h-dvh flex-col bg-[#0b0d10] text-zinc-200">
-            <header className="flex items-center justify-between gap-3 border-b border-white/10 px-3 py-2 text-sm">
-                <span className="min-w-0 truncate font-medium">
-                    {phase.kind === "live" && phase.title !== "" ? phase.title : "Clayton"}
-                </span>
-                <div className="flex shrink-0 items-center gap-1">
-                    <StatusBadge phase={phase} />
-                    {typing ? (
-                        <HeaderButton label="Compose" pressed={composer.open} onClick={toggleComposer}>
-                            <MessageSquareText aria-hidden="true" className="size-4" />
-                        </HeaderButton>
-                    ) : null}
-                    {access.kind === "held" ? (
-                        <>
-                            <HeaderButton label="Share" onClick={openSharing}>
-                                <Share2 aria-hidden="true" className="size-4" />
-                            </HeaderButton>
-                            <HeaderButton label="Devices" onClick={openDevices}>
-                                <MonitorSmartphone aria-hidden="true" className="size-4" />
-                            </HeaderButton>
-                        </>
-                    ) : null}
-                </div>
-            </header>
+            <TerminalToolbar
+                navigation={navigation}
+                phase={phase}
+                access={access}
+                composerOpen={composer.open}
+                onToggleComposer={toggleComposer}
+                onShare={openSharing}
+                onDevices={openDevices}
+            />
             <AccessReminder access={access} />
             <main className="min-h-0 flex-1">
                 <PhaseContent
@@ -83,30 +74,6 @@ export function TerminalPage({ store }: { readonly store: TerminalStore }) {
             {typing ? <KeyBar onKey={input} className="border-t border-white/10" /> : null}
             <PanelDialog panel={panel} onClose={closePanel} />
         </div>
-    );
-}
-
-function HeaderButton({
-    label,
-    onClick,
-    pressed,
-    children,
-}: {
-    readonly label: string;
-    readonly onClick: () => void;
-    readonly pressed?: boolean;
-    readonly children: ReactNode;
-}) {
-    return (
-        <button
-            type="button"
-            onClick={onClick}
-            aria-pressed={pressed}
-            className="ml-1 inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-zinc-300 hover:bg-white/10 hover:text-zinc-50"
-        >
-            {children}
-            <span className="max-sm:sr-only">{label}</span>
-        </button>
     );
 }
 
@@ -220,82 +187,5 @@ function PhaseContent({
             return <Notice title={phase.message} action={<Button onClick={onRetry}>Try again</Button>} />;
         default:
             return phase satisfies never;
-    }
-}
-
-/** The connection, and once the program reports its status, what it is doing, such as waiting for permission. */
-function StatusBadge({ phase }: { readonly phase: TerminalPhase }) {
-    const live = phase.kind === "live" && phase.exitCode === null;
-    const program = live && phase.programStatus.state !== "none" ? programStatusLook(phase.programStatus) : null;
-    return (
-        <span
-            role="status"
-            title={program === null || !live ? undefined : phase.programStatus.message}
-            className="flex items-center gap-1.5 text-xs text-zinc-400"
-        >
-            <span
-                aria-hidden="true"
-                className={cn(
-                    "size-2 rounded-full",
-                    live ? (program?.dot ?? "bg-emerald-400") : "bg-zinc-600",
-                    program?.pulse === true ? "animate-pulse" : undefined,
-                )}
-            />
-            {live ? (program?.label ?? "Live") : "Not connected"}
-        </span>
-    );
-}
-
-/** A strip above the input that says what the program waits for, so a person on a phone sees it without scrolling. */
-function ProgramWaiting({ status }: { readonly status: ProgramStatus }) {
-    return (
-        <section
-            aria-label="The program is waiting for you"
-            className="flex items-baseline gap-2 border-t border-amber-400/30 bg-amber-400/10 px-3 py-2 text-sm text-amber-100"
-        >
-            <span className="shrink-0 font-medium">{programStatusLook(status).label}</span>
-            {status.message === undefined ? null : <span className="min-w-0 break-words">{status.message}</span>}
-        </section>
-    );
-}
-
-function programStatusLook(status: ProgramStatus): {
-    readonly label: string;
-    readonly dot: string;
-    readonly pulse: boolean;
-} {
-    switch (status.state) {
-        case "none":
-        case "idle":
-            return { label: "Ready", dot: "bg-emerald-400", pulse: false };
-        case "working":
-            return {
-                label: status.progress === undefined ? "Working" : `Working ${status.progress}%`,
-                dot: "bg-sky-400",
-                pulse: true,
-            };
-        case "done":
-            return { label: "Done", dot: "bg-emerald-400", pulse: false };
-        case "blocked":
-            return { label: blockedLabel(status.kind), dot: "bg-amber-400", pulse: true };
-        case "error":
-            return { label: "Error", dot: "bg-red-400", pulse: false };
-        default:
-            return status.state satisfies never;
-    }
-}
-
-function blockedLabel(kind: ProgramStatus["kind"]): string {
-    switch (kind) {
-        case "permission":
-            return "Needs permission";
-        case "question":
-            return "Has a question";
-        case "auth":
-            return "Needs sign-in";
-        case undefined:
-            return "Needs you";
-        default:
-            return kind satisfies never;
     }
 }

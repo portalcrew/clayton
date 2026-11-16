@@ -37,7 +37,7 @@ export function Dialog({
                         </div>
                         <DialogPrimitive.Close
                             aria-label="Close"
-                            className="rounded-md p-1 text-zinc-400 hover:bg-white/10 hover:text-zinc-100"
+                            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-zinc-400 outline-none hover:bg-white/10 hover:text-zinc-100 focus-visible:ring-2 focus-visible:ring-emerald-400"
                         >
                             <X aria-hidden="true" className="size-4" />
                         </DialogPrimitive.Close>

@@ -34,7 +34,7 @@ export function KeyBar({
                     // Keep focus, and with it the phone keyboard, on the terminal.
                     onPointerDown={(event) => event.preventDefault()}
                     onClick={() => onKey(TERMINAL_KEYS[key.key])}
-                    className="shrink-0 rounded-md border border-white/10 bg-white/5 px-3 py-1.5 font-mono text-xs text-zinc-200 active:bg-white/15"
+                    className="min-h-11 min-w-11 shrink-0 rounded-md border border-white/10 bg-white/5 px-3 py-1.5 font-mono text-xs text-zinc-200 outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 active:bg-white/15"
                 >
                     {key.label}
                 </button>

@@ -321,6 +321,7 @@ export function createTerminalStore(application: ClaytonApplication, computerId:
                 }
                 holdAccess(stored);
             }
+            application.deviceAccess.visit(computerId);
             setPhase({ kind: "connecting" });
             await connect(signal, 0);
         };

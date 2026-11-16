@@ -1,7 +1,7 @@
 import { render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { StrictMode } from "react";
-import { createClipboard } from "../../src/services/clipboard.ts";
+import { type Clipboard, createClipboard } from "../../src/services/clipboard.ts";
 import { createDeviceAccessStorage } from "../../src/services/device-access-storage.ts";
 import { describeBrowser } from "../../src/services/device-label.ts";
 import { createPageLocation } from "../../src/services/page-location.ts";
@@ -12,14 +12,14 @@ import { assembleClayton } from "../../src/views/bootstrap.tsx";
  * Renders the complete application at a URL, with production services against a real relay. Node's fetch carries
  * API requests, as a same-origin browser request would.
  */
-export function renderApplication(url: string) {
+export function renderApplication(url: string, options: { readonly clipboard?: Clipboard } = {}) {
     visit(url);
     const application = createClaytonApplication({
         origin: new URL(url).origin,
         fetch: (request) => fetch(request),
         deviceAccess: createDeviceAccessStorage(window.localStorage),
         location: createPageLocation(window),
-        clipboard: createClipboard(window.navigator),
+        clipboard: options.clipboard ?? createClipboard(window.navigator),
         deviceLabel: describeBrowser(window.navigator.userAgent),
         prefersComposer: false,
     });

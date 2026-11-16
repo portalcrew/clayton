@@ -2,6 +2,7 @@ import {
     ClaytonError,
     connectViewer,
     createClaytonApi,
+    type FileClient,
     importTerminalKey,
     type ProgramStatus,
     type TerminalSize,
@@ -42,21 +43,52 @@ export interface OpenTerminal {
     readonly exitCode: () => number | null;
     /** The program's latest status report, and how many reports have arrived since the terminal opened. */
     readonly programStatus: () => { readonly status: ProgramStatus; readonly reports: number };
+    /** The command line the terminal was shared with; when that program exits, the shared terminal ends. */
+    readonly sharedProgram: () => string | null;
+    /** The computer's files, when the terminal was opened with `files` and the host supports them. */
+    readonly files: () => FileClient | null;
     /** Calls `listener` after each output is rendered, on each status report, and on exit; returns how to stop. */
     readonly onChange: (listener: () => void) => () => void;
     /** Sends whatever input is still being encrypted, then closes the channel. */
     readonly close: () => Promise<void>;
 }
 
+/** Failures of the network, not of the terminal or the access, that one more attempt often gets past. */
+const TRANSIENT_CODES = new Set(["network_unavailable", "connection_lost", "operation_timed_out"]);
+
 /**
  * Opens an encrypted channel as an observer and renders the screen from the host's snapshot and later output. The
  * person may have just run `clayton share`, whose connection can follow the link by a moment, so an offline host is
- * awaited until the timeout.
+ * awaited until the timeout. Opening sends nothing to the terminal, so a network failure is retried once while time
+ * remains.
  */
 export async function openTerminal(
     access: TerminalAccess,
     timeout: number,
     outer: AbortSignal | undefined,
+    options: { readonly files?: boolean } = {},
+): Promise<OpenTerminal> {
+    const startedAt = Date.now();
+    try {
+        return await openOnce(access, timeout, outer, options);
+    } catch (error) {
+        const remaining = timeout - (Date.now() - startedAt);
+        if (
+            !(error instanceof ClaytonError && TRANSIENT_CODES.has(error.code)) ||
+            remaining < 1_000 ||
+            outer?.aborted
+        ) {
+            throw error;
+        }
+        return await openOnce(access, remaining, outer, options);
+    }
+}
+
+async function openOnce(
+    access: TerminalAccess,
+    timeout: number,
+    outer: AbortSignal | undefined,
+    options: { readonly files?: boolean },
 ): Promise<OpenTerminal> {
     const lifetime = new AbortController();
     const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(timeout + 15_000), ...optional(outer)]);
@@ -77,6 +109,7 @@ export async function openTerminal(
             screen.write(data, resolve);
         });
     let title = "";
+    let program: string | null = null;
     let lastOutputAt = 0;
     let exitCode: number | null = null;
     let programStatus: ProgramStatus = { state: "none" };
@@ -102,6 +135,7 @@ export async function openTerminal(
                     key,
                     size: FALLBACK_SIZE,
                     passive: true,
+                    fileExplorer: options.files === true,
                     signal,
                     events: {
                         onHostOffline: () => {
@@ -109,6 +143,7 @@ export async function openTerminal(
                         },
                         onSnapshot: (snapshot) => {
                             title = snapshot.title;
+                            program = snapshot.program ?? null;
                             statusAwaited = true;
                             screen.reset();
                             screen.resize(snapshot.size.cols, snapshot.size.rows);
@@ -180,6 +215,8 @@ export async function openTerminal(
         sendInput: (input) => connection?.sendInput(input),
         exitCode: () => exitCode,
         programStatus: () => ({ status: programStatus, reports: statusReports }),
+        sharedProgram: () => program,
+        files: () => connection?.files ?? null,
         onChange: (listener) => {
             listeners.add(listener);
             return () => listeners.delete(listener);

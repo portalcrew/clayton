@@ -79,21 +79,27 @@ await interact({ access, keys: ["down", "enter"] });
 await interact({ access, keys: ["escape"], waitFor: "nothing" });
 ```
 
-`interact` returns `{ screen, waited, exitCode, programStatus }`:
+`interact` returns `{ screen, waited, matchedText, exitCode, programStatus, sharedProgram }`:
 
 - `screen` is `{ title, cols, rows, cursor: { row, col }, lines }`: one string per visible row, without trailing
   spaces, taken between two redraws so a program that keeps redrawing shows a whole frame.
 - `waited` is `text-appeared`, `status-reported`, `program-exited`, `output-settled` (quiet for the settle time),
   `output-continuing` (still changing after five seconds), `timed-out`, or `not-waited`. None of them is an error;
   read the screen and decide.
+- `matchedText` is which awaited text appeared when `waited` is `text-appeared`, otherwise `null`.
 - `exitCode` is the shared program's exit code once it has exited, otherwise `null`.
+- `sharedProgram` is the command line the terminal was shared with, such as `pwsh.exe` or `claude`. When that program
+  exits, the shared terminal ends and nobody can restart it remotely: if the person shared a program directly rather
+  than a shell, never quit it (with `/exit`, `ctrl-c`, `ctrl-d` or the like) unless they asked you to and understand
+  they must share again.
 - `programStatus` is what the program last reported about itself, for programs that report their status, such as
   Claude Code: `{ state, kind, progress, app, message }` with `state` one of `idle`, `working`, `done`, `blocked` or
   `error`, or `none` for a program that reports nothing, which on a Windows computer is every program. `blocked`
   means it waits for the person, with `kind` `permission`, `question` or `auth`, and `message` saying what it asks.
   Only `state` is always present.
 
-Options: `text` is typed as is; `keys` are pressed after it, from `enter`, `tab`, `shift-tab`, `escape`, `backspace`,
+Options: `text` is typed as is; `keys` are pressed after it, each sent on its own a moment apart so a program does not
+take them for a paste (Enter submits rather than adding a line, and two `ctrl-c` stay two keys); from `enter`, `tab`, `shift-tab`, `escape`, `backspace`,
 `up`, `down`, `left`, `right`, `ctrl-c`, `ctrl-d`, `ctrl-z`. Without `waitFor`, a call that types waits until output is
 quiet for one second (`waitFor.settleMilliseconds` changes that), and a call that only reads does not wait.
 `waitFor: "nothing"` returns as soon as the input is sent. `waitFor: { exit: true }` waits until the shared program
@@ -104,6 +110,7 @@ count. For Claude Code, send a prompt with `keys: ["enter"]` and wait for `["idl
 `idle` means it finished, `blocked` that it needs an answer. A permission request is the person's decision: show it to
 them rather than granting it yourself, unless they told you to. A program that reports nothing never ends this wait,
 so check `programStatus.state` is not `none` first.
+`waitFor: { text: [...] }` waits for whichever of several texts appears first and names it in `matchedText`.
 How `waitFor.text` works: the helper looks for the text in the rendered screen, rows joined by newlines, each time
 output arrives. After input it waits for your input's effect, so the text must appear more often than it did before
 the call; a marker an earlier command left on screen does not count. Without input it waits for a state, so text
@@ -128,8 +135,37 @@ held for the whole timeout. To drive such a program:
   they exit. Use a done marker, as above, to know you are back at the prompt.
 
 `timeoutMilliseconds` bounds both waiting for the
-terminal and waiting for output: 30 seconds by default, at most 120. You never change the terminal's size: you see it
+terminal and waiting for output: 30 seconds by default, at most 600. Opening the terminal retries once by itself after
+a network failure; nothing is typed until it is open. You never change the terminal's size: you see it
 at the size the people using it chose.
+
+## Drive a coding agent in the terminal
+
+When the terminal runs another coding agent, such as Claude Code or CodeBuddy, give it the work rather than doing it
+keystroke by keystroke through its screen: type the task as a prompt with `keys: ["enter"]`, then wait for its
+done line or its permission prompt together, for example `waitFor: { text: ["Do you want to proceed?", "Worked for"] }`
+with a long timeout, and repeat until it is done. Such programs collapse long command output on screen, so ask them
+for a short summary, or read the files yourself as below. Each permission prompt is the person's decision: approve
+only what they asked for (for example read-only commands when they asked you to look at something), and show them
+anything else.
+
+## Files
+
+Read and write files on the shared computer directly, without typing into the terminal. Paths are the computer's own;
+`listFiles` without `path` lists the directory the shared terminal started in. Access is the person's
+operating-system account, so the same care applies as in the terminal. Each file can be up to 32 MiB.
+
+```js
+import { downloadFile, listFiles, uploadFile } from "./clayton-agent.mjs";
+
+const { path, entries, truncated } = await listFiles({ access }); // entries: { name, path, kind, size }
+const { bytes } = await downloadFile({ access, path: entries[0].path });
+const text = new TextDecoder().decode(bytes);
+const saved = await uploadFile({ access, directory: path, name: "notes.md", bytes: new TextEncoder().encode("…") });
+```
+
+`uploadFile` never replaces an existing file; it fails, and you choose another name. A listing stops at 5000 entries
+and says `truncated`. `files_unsupported` means the computer runs a Clayton too old for files.
 
 ## Leave
 

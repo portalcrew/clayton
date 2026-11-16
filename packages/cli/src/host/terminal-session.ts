@@ -1,6 +1,7 @@
 import {
     type HostMessage,
     MAX_OUTPUT_CHUNK_LENGTH,
+    MAX_PROGRAM_LENGTH,
     MAX_SNAPSHOT_CHUNK_LENGTH,
     MAX_TERMINAL_COLUMNS,
     MAX_TERMINAL_ROWS,
@@ -76,6 +77,7 @@ export function startTerminalSession(options: TerminalSessionOptions): TerminalS
     let title = "";
     let programStatus: ProgramStatus = { state: "none" };
 
+    const program = [options.command, ...options.args].join(" ").slice(0, MAX_PROGRAM_LENGTH);
     const child = pty.spawn(options.command, [...options.args], {
         name: "xterm-256color",
         cols: size.cols,
@@ -191,6 +193,7 @@ export function startTerminalSession(options: TerminalSessionOptions): TerminalS
                     ...(viewer.fileExplorerRoot === undefined ? {} : { fileExplorerRoot: viewer.fileExplorerRoot }),
                     size,
                     title,
+                    program,
                     data: first,
                 });
                 if (state.followsProgramStatus) {

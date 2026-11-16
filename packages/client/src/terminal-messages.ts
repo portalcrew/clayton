@@ -7,6 +7,7 @@ const MAX_INPUT_LENGTH = 64 * 1024;
 export const MAX_OUTPUT_CHUNK_LENGTH = 64 * 1024;
 /** A snapshot longer than one chunk continues in `output` messages. */
 export const MAX_SNAPSHOT_CHUNK_LENGTH = 64 * 1024;
+export const MAX_PROGRAM_LENGTH = 1024;
 export const MAX_TERMINAL_COLUMNS = 500;
 export const MAX_TERMINAL_ROWS = 200;
 
@@ -76,6 +77,11 @@ export const hostMessageSchema = v.variant("kind", [
         fileExplorerRoot: v.optional(v.pipe(v.string(), v.maxLength(32768))),
         size: terminalSizeSchema,
         title: v.pipe(v.string(), v.maxLength(256)),
+        /**
+         * The command line the terminal was shared with, such as a shell or `claude`. When that program exits, the
+         * shared terminal ends. Hosts that predate it leave it out.
+         */
+        program: v.optional(v.pipe(v.string(), v.maxLength(MAX_PROGRAM_LENGTH))),
         data: v.pipe(v.string(), v.maxLength(MAX_SNAPSHOT_CHUNK_LENGTH)),
     }),
     v.object({ kind: v.literal("output"), data: v.pipe(v.string(), v.maxLength(MAX_OUTPUT_CHUNK_LENGTH)) }),

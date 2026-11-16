@@ -171,9 +171,18 @@ jobs:
           node --input-type=module <<'JS'
           import { readFile } from 'node:fs/promises';
           const [packed] = JSON.parse(await readFile('release/pack.json', 'utf8'));
-          const response = await fetch(`https://registry.npmjs.org/@portalcrew%2fclayton/${packed.version}`, {signal: AbortSignal.timeout(30000)});
-          if (!response.ok) throw new Error(`Registry returned ${response.status}; verify this published version before retrying`);
-          const published = await response.json();
-          if (published.dist?.integrity !== packed.integrity) throw new Error('Published archive differs from the tested archive');
-          console.log(`Verified @portalcrew/clayton@${packed.version}`);
+          // npm accepts a publish before its registry has finished processing the version.
+          for (let attempt = 0; attempt < 12; attempt++) {
+            const response = await fetch(`https://registry.npmjs.org/@portalcrew%2fclayton/${packed.version}`, {signal: AbortSignal.timeout(15000)});
+            if (response.ok) {
+              const published = await response.json();
+              if (published.dist?.integrity !== packed.integrity) throw new Error('Published archive differs from the tested archive');
+              console.log(`Verified @portalcrew/clayton@${packed.version}`);
+              process.exit(0);
+            }
+            if (![404, 429, 502, 503, 504].includes(response.status)) throw new Error(`Registry returned ${response.status}`);
+            await response.body?.cancel();
+            if (attempt < 11) await new Promise(resolve => setTimeout(resolve, 15000));
+          }
+          throw new Error('Registry has not exposed the accepted version yet; verify it before retrying a publish');
           JS

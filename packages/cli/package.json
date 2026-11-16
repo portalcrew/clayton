@@ -50,6 +50,7 @@
     },
     "devDependencies": {
         "@clayton/client": "workspace:*",
+        "@clayton/legacy-cli": "npm:@portalcrew/clayton@0.1.0",
         "@clayton/test-support": "workspace:*",
         "@types/node": "catalog:",
         "@types/qrcode": "catalog:",

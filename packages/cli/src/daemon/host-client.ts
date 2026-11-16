@@ -203,6 +203,7 @@ export async function attachHost(
                 case "exited":
                     finish({ kind: "exited", exitCode: message.output.exitCode });
                     return;
+                case "files.reply":
                 case "resized":
                 case "status":
                 case "challenge":
@@ -250,6 +251,10 @@ async function connectHost(stateDirectory: string, signal: AbortSignal): Promise
 }
 
 async function nextResponse(socket: Socket, signal: AbortSignal): Promise<ControlResponse> {
+    // Another stop can close this socket while the control credential is being read, before listeners attach.
+    if (socket.destroyed || socket.readableEnded) {
+        throw new ClaytonError("host_connection_lost", "The Clayton host closed the connection.");
+    }
     return await new Promise((resolve, reject) => {
         const abort = () => reject(signal.reason);
         signal.addEventListener("abort", abort, { once: true });

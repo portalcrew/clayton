@@ -1,4 +1,5 @@
 import * as v from "valibot";
+import { fileReplyMessageSchema, fileRequestMessageSchema } from "./files.ts";
 import { encryptionSecretSchema } from "./identifiers.ts";
 
 /** Messages inside encrypted boxes. Only the host and authorized viewers can read them. */
@@ -46,6 +47,7 @@ export type ProgramStatus = v.InferOutput<typeof programStatusSchema>;
  * later host process.
  */
 export const viewerMessageSchema = v.variant("kind", [
+    fileRequestMessageSchema,
     v.object({
         kind: v.literal("hello"),
         size: terminalSizeSchema,
@@ -67,9 +69,11 @@ export const viewerMessageSchema = v.variant("kind", [
 export type ViewerMessage = v.InferOutput<typeof viewerMessageSchema>;
 
 export const hostMessageSchema = v.variant("kind", [
+    fileReplyMessageSchema,
     v.object({ kind: v.literal("challenge"), challenge: nonceSchema }),
     v.object({
         kind: v.literal("snapshot"),
+        fileExplorerRoot: v.optional(v.pipe(v.string(), v.maxLength(32768))),
         size: terminalSizeSchema,
         title: v.pipe(v.string(), v.maxLength(256)),
         data: v.pipe(v.string(), v.maxLength(MAX_SNAPSHOT_CHUNK_LENGTH)),

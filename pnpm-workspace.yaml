@@ -1,5 +1,8 @@
 engineStrict: true
 minimumReleaseAge: 1440
+# The exact first-party release used to verify old-host compatibility.
+minimumReleaseAgeExclude:
+  - "@portalcrew/clayton@0.1.0"
 # Security floors for transitive dependencies of the Cloudflare and Drizzle toolchains.
 overrides:
   undici@>=7.0.0 <7.30.1: 7.30.1
@@ -65,4 +68,3 @@ allowBuilds:
   workerd: true
   bufferutil: false
   utf-8-validate: false
-  node-pty: set this to true or false

@@ -31,16 +31,20 @@ export interface SharedTerminal extends AsyncDisposable {
 export async function startSharedTerminal(
     relayOrigin: string,
     command: readonly string[],
-    options: { readonly stateDirectory?: string } = {},
+    options: { readonly stateDirectory?: string; readonly cliEntry?: string } = {},
 ): Promise<SharedTerminal> {
     // A scenario that passes no state directory gets its own, removed when the terminal stops.
     const owned = options.stateDirectory === undefined ? await temporaryStateDirectory() : null;
     const stateDirectory = options.stateDirectory ?? owned?.path ?? "";
-    const shared = await runClayton(["share", "--relay", relayOrigin, "--", ...command], stateDirectory);
+    const shared = await runClayton(
+        ["share", "--relay", relayOrigin, "--", ...command],
+        stateDirectory,
+        options.cliEntry,
+    );
     const output = shared.stdout + shared.stderr;
     const match = /(https?:\/\/\S+\/terminal\/\S+#\S+)/u.exec(shared.stdout);
     if (shared.code !== 0 || match?.[1] === undefined) {
-        await stopHost(stateDirectory);
+        await stopHost(stateDirectory, options.cliEntry);
         await owned?.[Symbol.asyncDispose]();
         throw new Error(`clayton share exited with ${String(shared.code)}:\n${output}`);
     }
@@ -48,7 +52,7 @@ export async function startSharedTerminal(
         const deadline = Date.now() + 20_000;
         let last = "";
         while (Date.now() < deadline) {
-            const result = await runClayton(["status", "--json"], stateDirectory);
+            const result = await runClayton(["status", "--json"], stateDirectory, options.cliEntry);
             last = result.stdout;
             const status: unknown = JSON.parse(result.stdout);
             const terminal =
@@ -66,7 +70,7 @@ export async function startSharedTerminal(
             return;
         }
         stopped = true;
-        await stopHost(stateDirectory);
+        await stopHost(stateDirectory, options.cliEntry);
         await owned?.[Symbol.asyncDispose]();
     };
     return {
@@ -81,8 +85,8 @@ export async function startSharedTerminal(
 }
 
 /** Stops the background host of a state directory, ending its shared program. */
-async function stopHost(stateDirectory: string): Promise<void> {
-    const result = await runClayton(["stop"], stateDirectory);
+async function stopHost(stateDirectory: string, cliEntry = entrypoint): Promise<void> {
+    const result = await runClayton(["stop"], stateDirectory, cliEntry);
     if (result.code !== 0) {
         throw new Error(`clayton stop exited with ${String(result.code)}:\n${result.stdout}${result.stderr}`);
     }
@@ -92,8 +96,9 @@ async function stopHost(stateDirectory: string): Promise<void> {
 export async function runClayton(
     args: readonly string[],
     stateDirectory: string,
+    cliEntry = entrypoint,
 ): Promise<{ readonly code: number | null; readonly stdout: string; readonly stderr: string }> {
-    const child = spawn(process.execPath, [entrypoint, ...args], {
+    const child = spawn(process.execPath, [cliEntry, ...args], {
         env: { ...process.env, CLAYTON_STATE_DIRECTORY: stateDirectory },
         stdio: ["ignore", "pipe", "pipe"],
     });

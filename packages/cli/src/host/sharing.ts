@@ -26,6 +26,7 @@ export interface Sharing {
 export async function startSharing(options: {
     readonly identity: ComputerIdentity;
     readonly session: TerminalSession;
+    readonly cwd: string;
     readonly onStatus: (status: SharingStatus) => void;
 }): Promise<Sharing> {
     const { identity, session } = options;
@@ -58,7 +59,7 @@ export async function startSharing(options: {
         onDisconnected: () => channels?.reset(),
         signal: lifetime.signal,
     });
-    channels = createViewerChannels(key, session, (frame) => connection.send(frame));
+    channels = createViewerChannels(key, session, (frame) => connection.send(frame), options.cwd);
     void connection.ended.then((end) => {
         channels?.reset();
         if (end.kind !== "stopped") {
@@ -80,9 +81,11 @@ export async function startSharing(options: {
             credential = computerCredential;
         },
         stop: async () => {
+            channels?.cancelFiles();
             await channels?.drain();
             lifetime.abort();
             await connection.ended;
+            await channels?.drain();
         },
     };
 }

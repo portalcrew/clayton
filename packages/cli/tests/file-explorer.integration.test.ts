@@ -1,0 +1,138 @@
+import { readdir, readFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { FILE_CHUNK_BYTES } from "@clayton/client";
+import {
+    type LocalRelay,
+    startLocalRelay,
+    startSharedTerminal,
+    temporaryStateDirectory,
+    testShell,
+} from "@clayton/test-support";
+import { afterAll, beforeAll, expect, test } from "vitest";
+import { joinAsViewer } from "./support/test-viewer.ts";
+
+let relay: LocalRelay;
+beforeAll(async () => {
+    relay = await startLocalRelay();
+});
+afterAll(async () => {
+    await relay.close();
+});
+const signal = () => AbortSignal.timeout(30_000);
+async function ready(viewer: Awaited<ReturnType<typeof joinAsViewer>>) {
+    viewer.connection.sendInput(`${testShell.printSum("file-ready", 1, 2)}\r`);
+    await viewer.waitForScreen(/file-ready-3/u);
+}
+
+test("Given an authorized file explorer, When it uploads and downloads a multi-chunk binary file, Then both copies match and existing files and unsafe names are refused", async () => {
+    await using workspace = await temporaryStateDirectory();
+    await using shared = await startSharedTerminal(relay.origin, testShell.command);
+    const viewer = await joinAsViewer(shared.link, undefined, { fileExplorer: true });
+    try {
+        await ready(viewer);
+        const files = viewer.connection.files;
+        const bytes = Uint8Array.from({ length: FILE_CHUNK_BYTES * 2 + 31 }, (_, i) => i % 251);
+        const path = await files.upload(workspace.path, "binary.pdf", bytes, signal(), () => {});
+        expect(new Uint8Array(await readFile(path))).toEqual(bytes);
+        expect((await files.list(workspace.path, signal())).entries.map((entry) => entry.name)).toEqual(["binary.pdf"]);
+        const downloaded = await files.download(path, signal(), () => {});
+        expect(downloaded.name).toBe("binary.pdf");
+        expect(downloaded.bytes).toEqual(bytes);
+        await expect(
+            files.upload(workspace.path, "binary.pdf", new Uint8Array([9]), signal(), () => {}),
+        ).rejects.toMatchObject({ code: "file_exists" });
+        expect(new Uint8Array(await readFile(path))).toEqual(bytes);
+        await expect(files.upload(workspace.path, "../escape.pdf", bytes, signal(), () => {})).rejects.toMatchObject({
+            code: "invalid_file_name",
+        });
+        const empty = await files.upload(workspace.path, "empty.txt", new Uint8Array(0), signal(), () => {});
+        expect((await files.download(empty, signal(), () => {})).bytes).toHaveLength(0);
+        await expect(files.download(workspace.path, signal(), () => {})).rejects.toMatchObject({
+            code: "not_a_file",
+        });
+    } finally {
+        viewer.connection.close();
+    }
+});
+
+test("Given a partially uploaded file, When its viewer cancels, Then no final or temporary file remains and another transfer can complete", async () => {
+    await using workspace = await temporaryStateDirectory();
+    await using shared = await startSharedTerminal(relay.origin, testShell.command);
+    const viewer = await joinAsViewer(shared.link, undefined, { fileExplorer: true });
+    try {
+        await ready(viewer);
+        const controller = new AbortController();
+        await expect(
+            viewer.connection.files.upload(
+                workspace.path,
+                "cancelled.pdf",
+                new Uint8Array(FILE_CHUNK_BYTES * 3),
+                controller.signal,
+                () => controller.abort(),
+            ),
+        ).rejects.toMatchObject({ code: "operation_cancelled" });
+        await viewer.connection.files.list(workspace.path, signal());
+        expect(await readdir(workspace.path)).toEqual([]);
+        await viewer.connection.files.upload(
+            workspace.path,
+            "complete.txt",
+            new Uint8Array([1, 2]),
+            signal(),
+            () => {},
+        );
+        expect([...(await readFile(join(workspace.path, "complete.txt")))]).toEqual([1, 2]);
+    } finally {
+        viewer.connection.close();
+    }
+});
+
+test("Given a viewer that predates file explorer, When it connects to the new host, Then terminal input works and no file capability is advertised", async () => {
+    await using shared = await startSharedTerminal(relay.origin, testShell.command);
+    const viewer = await joinAsViewer(shared.link);
+    try {
+        await ready(viewer);
+        expect(viewer.connection.files.root()).toBeNull();
+        await expect(viewer.connection.files.list("", signal())).rejects.toMatchObject({ code: "files_unsupported" });
+    } finally {
+        viewer.connection.close();
+    }
+});
+
+test("Given the published 0.1.0 host, When a new file explorer connects, Then file operations explain the required update while terminal input still works", async () => {
+    const legacyEntry = join(
+        dirname(fileURLToPath(import.meta.resolve("@clayton/legacy-cli/package.json"))),
+        "dist/cli.js",
+    );
+    await using shared = await startSharedTerminal(relay.origin, testShell.command, { cliEntry: legacyEntry });
+    const viewer = await joinAsViewer(shared.link, undefined, { fileExplorer: true });
+    try {
+        await ready(viewer);
+        expect(viewer.connection.files.root()).toBeNull();
+        await expect(viewer.connection.files.list("", signal())).rejects.toMatchObject({ code: "files_unsupported" });
+        viewer.connection.sendInput(`${testShell.printSum("legacy-still-live", 3, 4)}\r`);
+        await viewer.waitForScreen(/legacy-still-live-7/u);
+    } finally {
+        viewer.connection.close();
+    }
+});
+
+test("Given bytes that change during an upload, When the transfer commits, Then integrity verification rejects it without leaving a file", async () => {
+    await using workspace = await temporaryStateDirectory();
+    await using shared = await startSharedTerminal(relay.origin, testShell.command);
+    const viewer = await joinAsViewer(shared.link, undefined, { fileExplorer: true });
+    try {
+        await ready(viewer);
+        const bytes = new Uint8Array(FILE_CHUNK_BYTES * 2);
+        await expect(
+            viewer.connection.files.upload(workspace.path, "corrupt.pdf", bytes, signal(), () => {
+                bytes[FILE_CHUNK_BYTES] = 1;
+            }),
+        ).rejects.toMatchObject({ code: "file_integrity_failed" });
+        expect(await readdir(workspace.path)).toEqual([]);
+        viewer.connection.sendInput(`${testShell.printSum("still-live", 4, 5)}\r`);
+        await viewer.waitForScreen(/still-live-9/u);
+    } finally {
+        viewer.connection.close();
+    }
+});

@@ -3,6 +3,8 @@ import { apiPaths } from "./api.ts";
 import { type ClaytonApi, webSocketUrl } from "./api-client.ts";
 import { createChannelCipher, E2EError, type TerminalKey } from "./encryption.ts";
 import { ClaytonCancellationError, ClaytonError, ClaytonTimeoutError } from "./errors.ts";
+import { createFileClient, type FileClient } from "./file-client.ts";
+import { FILE_EXPLORER_FEATURE } from "./files.ts";
 import { generateIdentifier } from "./identifiers.ts";
 import {
     closeCodes,
@@ -49,6 +51,7 @@ interface ViewerEvents {
 }
 
 export interface ViewerConnection {
+    readonly files: FileClient;
     readonly sendInput: (data: string) => void;
     readonly resize: (size: TerminalSize) => void;
     /** Resolves once everything sent so far is encrypted and handed to the socket, so closing next loses nothing. */
@@ -67,6 +70,7 @@ interface ViewerConnectionOptions {
     readonly passive?: boolean;
     /** Whether to receive the program's status reports; true unless set, as for every current viewer. */
     readonly followProgramStatus?: boolean;
+    readonly fileExplorer?: boolean;
     readonly events: ViewerEvents;
     readonly signal: AbortSignal;
 }
@@ -114,6 +118,7 @@ export async function connectViewer(options: ViewerConnectionOptions): Promise<V
         }
         state = { kind: "ended" };
         cipher.close();
+        files.close();
         clearInterval(heartbeat);
         clearHeartbeatDeadline();
         signal.removeEventListener("abort", abort);
@@ -138,6 +143,12 @@ export async function connectViewer(options: ViewerConnectionOptions): Promise<V
         void sealed.finally(() => sealing.delete(sealed));
     };
 
+    const files = createFileClient((requestId, request) => {
+        if (state.kind === "live") {
+            send({ kind: "files.request", requestId, request });
+        }
+    });
+
     socket.addEventListener("close", (event) => {
         end(closureFor(event.code));
     });
@@ -158,7 +169,10 @@ export async function connectViewer(options: ViewerConnectionOptions): Promise<V
                     send({
                         kind: "hello",
                         size,
-                        features: options.followProgramStatus === false ? [] : [PROGRAM_STATUS_FEATURE],
+                        features: [
+                            ...(options.followProgramStatus === false ? [] : [PROGRAM_STATUS_FEATURE]),
+                            ...(options.fileExplorer === true ? [FILE_EXPLORER_FEATURE] : []),
+                        ],
                         ...(options.passive === true ? { passive: true } : {}),
                     });
                 } else {
@@ -202,6 +216,7 @@ export async function connectViewer(options: ViewerConnectionOptions): Promise<V
                 }
                 return;
             case "snapshot":
+                files.enable(message.fileExplorerRoot ?? null);
                 state = { kind: "live" };
                 events.onSnapshot(message);
                 if (typeAhead.length > 0) {
@@ -218,6 +233,9 @@ export async function connectViewer(options: ViewerConnectionOptions): Promise<V
             case "exited":
                 events.onExited(message.exitCode);
                 return;
+            case "files.reply":
+                files.receive(message);
+                return;
             case "status":
                 events.onProgramStatus(message.status);
                 return;
@@ -227,6 +245,7 @@ export async function connectViewer(options: ViewerConnectionOptions): Promise<V
     };
 
     return {
+        files: files.client,
         sendInput: (data) => {
             if (state.kind === "live") {
                 send({ kind: "input", data });

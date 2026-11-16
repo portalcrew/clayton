@@ -1,4 +1,4 @@
-import { MessageSquareText, Share2 } from "lucide-react";
+import { FolderOpen, MessageSquareText, Share2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { useStore } from "zustand";
 import { ComputerNameForm } from "../../components/terminal/computer-name-form.tsx";
@@ -19,6 +19,7 @@ export function TerminalToolbar({
     onToggleComposer,
     onShare,
     onDevices,
+    onFiles,
 }: {
     readonly navigation: ComputerNavigationStore;
     readonly phase: TerminalPhase;
@@ -27,6 +28,7 @@ export function TerminalToolbar({
     readonly onToggleComposer: () => void;
     readonly onShare: () => void;
     readonly onDevices: () => void;
+    readonly onFiles: () => void;
 }) {
     const computer = useStore(navigation);
     const name = currentComputerName(computer);
@@ -48,6 +50,11 @@ export function TerminalToolbar({
                     />
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
+                    {typing ? (
+                        <HeaderButton label="Files" onClick={onFiles}>
+                            <FolderOpen aria-hidden="true" className="size-4" />
+                        </HeaderButton>
+                    ) : null}
                     {typing ? (
                         <HeaderButton label="Compose" pressed={composerOpen} onClick={onToggleComposer}>
                             <MessageSquareText aria-hidden="true" className="size-4" />

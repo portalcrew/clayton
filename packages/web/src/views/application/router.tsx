@@ -3,6 +3,7 @@ import { createRootRoute, createRoute, createRouter, Outlet, redirect } from "@t
 import * as v from "valibot";
 import type { ClaytonApplication } from "../../view-models/clayton-application.ts";
 import { createHomeStore } from "../../view-models/home/home-store.ts";
+import { createComputerNavigationStore } from "../../view-models/terminal/computer-navigation-store.ts";
 import { createTerminalStore } from "../../view-models/terminal/terminal-store.ts";
 import { HomePage } from "../home/home-page.tsx";
 import { TerminalPage } from "../terminal/terminal-page.tsx";
@@ -46,14 +47,20 @@ export function createApplicationRouter(application: ClaytonApplication) {
                 return null;
             }
             const store = createTerminalStore(application, computerId.output);
+            const navigation = createComputerNavigationStore(application, computerId.output);
+            navigation.getState().refresh();
             store.getState().open();
-            return store;
+            return { terminal: store, navigation };
         },
-        staleTime: Number.POSITIVE_INFINITY,
-        onLeave: ({ loaderData }) => loaderData?.getState().close(),
+        staleTime: 0,
+        onLeave: ({ loaderData }) => loaderData?.terminal.getState().close(),
         component: function TerminalRoute() {
             const store = terminal.useLoaderData();
-            return store === null ? <NotFoundPage /> : <TerminalPage store={store} />;
+            return store === null ? (
+                <NotFoundPage />
+            ) : (
+                <TerminalPage store={store.terminal} navigation={store.navigation} />
+            );
         },
     });
     return createRouter({ routeTree: root.addChildren([home, setup, terminal]) });

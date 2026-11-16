@@ -65,7 +65,9 @@ test("Given an existing browser credential, When the person returns home, Then t
 test("Given remembered access, When the person chooses to connect another computer, Then setup offers a way back", async () => {
     const computerId = await rememberTerminal();
     const app = renderApplication(relay.origin);
-    await app.user.click(await screen.findByRole("link", { name: "Connect another computer" }));
+    expect(screen.queryByRole("link", { name: "Connect another computer" })).toBeNull();
+    await app.user.click(await screen.findByRole("button", { name: /Switch computer/u }));
+    await app.user.click(screen.getByRole("menuitem", { name: "Connect another computer" }));
     expect(await screen.findByRole("button", { name: "Copy setup prompt" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Back to your terminal" }).getAttribute("href")).toBe(
         `/terminal/${computerId}`,
@@ -106,4 +108,21 @@ test("Given clipboard permission is denied, When setup is copied, Then a selecta
         "value",
         expect.stringContaining(`${relay.origin}/doc/setup.md`),
     );
+});
+
+test("Given two remembered computers, When one is named and another is opened, Then the computer menu keeps both identities separate", async () => {
+    const first = await rememberTerminal();
+    const second = await rememberTerminal();
+    const app = renderApplication(`${relay.origin}/terminal/${first}`);
+    await app.user.click(await screen.findByRole("button", { name: /Switch computer/u }));
+    await app.user.click(screen.getByRole("menuitem", { name: "Rename this computer" }));
+    await app.user.clear(screen.getByRole("textbox", { name: "Computer name" }));
+    await app.user.type(screen.getByRole("textbox", { name: "Computer name" }), "Work PC");
+    await app.user.click(screen.getByRole("button", { name: "Save name" }));
+    await app.user.click(await screen.findByRole("button", { name: "Switch computer, Work PC" }));
+    await app.user.click(screen.getByRole("menuitem", { name: `Computer ${second.slice(0, 6)}` }));
+    expect(await screen.findByRole("button", { name: `Switch computer, Computer ${second.slice(0, 6)}` })).toBeTruthy();
+    await app.user.click(screen.getByRole("button", { name: /Switch computer/u }));
+    await app.user.click(screen.getByRole("menuitem", { name: "Work PC" }));
+    expect(await screen.findByRole("button", { name: "Switch computer, Work PC" })).toBeTruthy();
 });

@@ -1,4 +1,4 @@
-import { computerIdSchema, encryptionSecretSchema, secretSchema } from "@clayton/client";
+import { ClaytonError, computerIdSchema, encryptionSecretSchema, secretSchema } from "@clayton/client";
 import * as v from "valibot";
 
 /** What this browser keeps to reopen one Computer's terminal: its device credential and the encryption secret. */
@@ -14,16 +14,25 @@ const deviceAccessSchema = v.object({
     accessExpiresAt: v.pipe(v.number(), v.integer()),
 });
 
+export interface RememberedComputer {
+    readonly computerId: string;
+    readonly name: string;
+}
+
 export interface DeviceAccessStorage {
     readonly read: (computerId: string) => DeviceAccess | null;
     /** Last visited Computer with readable, unexpired access, including pre-existing browser records. */
     readonly lastComputer: (now: number) => string | null;
+    readonly computers: (now: number) => readonly RememberedComputer[];
+    readonly rename: (computerId: string, name: string) => void;
     readonly write: (computerId: string, access: DeviceAccess) => void;
     readonly remove: (computerId: string) => void;
 }
 
 const PREFIX = "clayton:device-access:v1:";
 const LAST = "clayton:last-terminal:v1";
+const nameKey = (computerId: string) => `clayton:computer-name:v1:${computerId}`;
+const nameSchema = v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(60));
 const key = (computerId: string) => `${PREFIX}${computerId}`;
 
 /** Device access in `localStorage`. Stored values are untrusted and validated on every read. */
@@ -47,24 +56,36 @@ export function createDeviceAccessStorage(storage: Storage): DeviceAccessStorage
         }
         return parsed.output;
     };
+    const computers = (now: number): readonly RememberedComputer[] => {
+        const keys = Array.from({ length: storage.length }, (_, index) => storage.key(index));
+        const candidates = [
+            storage.getItem(LAST),
+            ...keys.filter((entry) => entry?.startsWith(PREFIX)).map((entry) => entry?.slice(PREFIX.length)),
+        ];
+        const result: RememberedComputer[] = [];
+        for (const computerId of candidates) {
+            if (!v.is(computerIdSchema, computerId) || result.some((computer) => computer.computerId === computerId)) {
+                continue;
+            }
+            const access = read(computerId);
+            if (access === null || access.accessExpiresAt <= now) {
+                continue;
+            }
+            const name = v.safeParse(nameSchema, storage.getItem(nameKey(computerId)));
+            result.push({ computerId, name: name.success ? name.output : `Computer ${computerId.slice(0, 6)}` });
+        }
+        return result;
+    };
     return {
         read,
-        lastComputer: (now) => {
-            const keys = Array.from({ length: storage.length }, (_, index) => storage.key(index));
-            const candidates = [
-                storage.getItem(LAST),
-                ...keys.filter((entry) => entry?.startsWith(PREFIX)).map((entry) => entry?.slice(PREFIX.length)),
-            ];
-            for (const computerId of candidates) {
-                if (!v.is(computerIdSchema, computerId)) {
-                    continue;
-                }
-                const access = read(computerId);
-                if (access !== null && access.accessExpiresAt > now) {
-                    return computerId;
-                }
+        computers,
+        lastComputer: (now) => computers(now)[0]?.computerId ?? null,
+        rename: (computerId, name) => {
+            const parsed = v.safeParse(nameSchema, name);
+            if (!v.is(computerIdSchema, computerId) || !parsed.success) {
+                throw new ClaytonError("invalid_computer_name", "Enter a computer name between 1 and 60 characters.");
             }
-            return null;
+            storage.setItem(nameKey(computerId), parsed.output);
         },
         write: (computerId, access) => {
             storage.setItem(key(computerId), JSON.stringify(access));

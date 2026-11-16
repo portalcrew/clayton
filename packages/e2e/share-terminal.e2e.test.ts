@@ -9,11 +9,11 @@ import { expect, test } from "@playwright/test";
 
 let relay: LocalRelay;
 
-test.beforeAll(async () => {
+test.beforeEach(async () => {
     relay = await startLocalRelay({ built: true });
 });
 
-test.afterAll(async () => {
+test.afterEach(async () => {
     await relay.close();
 });
 
@@ -193,8 +193,69 @@ test("Given a browser that joined a terminal, When it returns home, Then it reop
     await expect(page.getByText("Live", { exact: true })).toBeVisible();
     await expect(page).toHaveURL(new URL(shared.link.pathname, relay.origin).href);
     await expect(page.getByRole("button", { name: "Copy setup prompt" })).toHaveCount(0);
-    await page.getByRole("link", { name: "Connect another computer" }).click();
+    await page.getByRole("button", { name: /Switch computer/u }).click();
+    await page.getByRole("menuitem", { name: "Connect another computer" }).click();
     await expect(page.getByRole("button", { name: "Copy setup prompt" })).toBeVisible();
     await page.getByRole("link", { name: "Back to your terminal" }).click();
     await expect(page.getByText("Live", { exact: true })).toBeVisible();
+});
+
+test("Given a terminal at a narrow viewport, When the person names its computer and returns, Then the toolbar stays usable and remembers the name", async ({
+    page,
+}) => {
+    await using shared = await startSharedTerminal(relay.origin, testShell.command);
+    await page.setViewportSize({ width: 320, height: 760 });
+    await page.goto(shared.link.href);
+    await expect(page.getByText("Live", { exact: true })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Connect another computer" })).toHaveCount(0);
+    await page.getByRole("button", { name: /Switch computer/u }).click();
+    await page.getByRole("menuitem", { name: "Rename this computer" }).click();
+    await page.getByRole("textbox", { name: "Computer name" }).fill("My Windows computer");
+    await page.getByRole("button", { name: "Save name" }).click();
+    await page.reload();
+    await expect(page.getByRole("button", { name: "Switch computer, My Windows computer" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Compose", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Share", exact: true })).toBeVisible();
+    const toolbar = page.getByRole("banner");
+    expect(await toolbar.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+    const switcher = page.getByRole("button", { name: "Switch computer, My Windows computer" });
+    await switcher.focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(page.getByRole("menu")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(switcher).toBeFocused();
+    for (const button of [
+        switcher,
+        page.getByRole("button", { name: "Compose", exact: true }),
+        page.getByRole("button", { name: "Share", exact: true }),
+    ]) {
+        const bounds = await button.boundingBox();
+        expect(bounds?.height).toBeGreaterThanOrEqual(44);
+    }
+});
+
+test("Given two shared computers, When a person switches away and back, Then input still reaches the selected terminal", async ({
+    page,
+}) => {
+    await using first = await startSharedTerminal(relay.origin, testShell.command);
+    await using second = await startSharedTerminal(relay.origin, testShell.command);
+    await page.goto(first.link.href);
+    await expect(page.getByText("Live", { exact: true })).toBeVisible();
+    await page.goto(second.link.href);
+    await expect(page.getByText("Live", { exact: true })).toBeVisible();
+    const firstId = first.link.pathname.split("/").at(-1);
+    const secondId = second.link.pathname.split("/").at(-1);
+    if (firstId === undefined || secondId === undefined) {
+        throw new Error("Missing Computer address");
+    }
+    for (const id of [firstId, secondId, firstId]) {
+        await page.getByRole("button", { name: /Switch computer/u }).click();
+        await page.getByRole("menuitem", { name: `Computer ${id.slice(0, 6)}`, exact: true }).click();
+        await expect(page.getByText("Live", { exact: true })).toBeVisible();
+        await expect(page).toHaveURL(new URL(`/terminal/${id}`, relay.origin).href);
+    }
+    const composer = await openComposer(page);
+    await composer.fill(testShell.printSum("switched", 20, 22));
+    await composer.press("Enter");
+    await expect(page.getByTestId("terminal-surface")).toContainText("switched-42");
 });

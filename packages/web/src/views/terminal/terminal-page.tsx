@@ -1,15 +1,18 @@
 import type { ProgramStatus } from "@clayton/client";
-import { Link } from "@tanstack/react-router";
-import { MessageSquareText, MonitorSmartphone, Share2 } from "lucide-react";
+import { MessageSquareText, Share2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { useStore } from "zustand";
 import { ComposeBar } from "../../components/terminal/compose-bar.tsx";
+import { ComputerMenu } from "../../components/terminal/computer-menu.tsx";
+import { ComputerNameForm } from "../../components/terminal/computer-name-form.tsx";
 import { KeyBar } from "../../components/terminal/key-bar.tsx";
 import { TerminalSurface, type TerminalSurfaceProps } from "../../components/terminal/terminal-surface.tsx";
 import { Button } from "../../components/ui/button.tsx";
+import { Dialog } from "../../components/ui/dialog.tsx";
 import { Notice } from "../../components/ui/notice.tsx";
 import { cn } from "../../components/utils/class-names.ts";
 import { formatMoment } from "../../components/utils/time.ts";
+import type { ComputerNavigationStore } from "../../view-models/terminal/computer-navigation-store.ts";
 import type {
     DeviceAccessView,
     TerminalPanel,
@@ -19,7 +22,15 @@ import type {
 import { DevicesDialog } from "./devices-dialog.tsx";
 import { SharingDialog } from "./sharing-dialog.tsx";
 
-export function TerminalPage({ store }: { readonly store: TerminalStore }) {
+export function TerminalPage({
+    store,
+    navigation,
+}: {
+    readonly store: TerminalStore;
+    readonly navigation: ComputerNavigationStore;
+}) {
+    const computer = useStore(navigation);
+    const { refresh, startRename, cancelRename, saveName } = navigation.getState();
     const phase = useStore(store, (state) => state.phase);
     const access = useStore(store, (state) => state.access);
     const panel = useStore(store, (state) => state.panel);
@@ -41,35 +52,46 @@ export function TerminalPage({ store }: { readonly store: TerminalStore }) {
     const typing = phase.kind === "live" && phase.exitCode === null;
     return (
         <div className="flex h-dvh flex-col bg-[#0b0d10] text-zinc-200">
-            <header className="flex items-center justify-between gap-3 border-b border-white/10 px-3 py-2 text-sm">
-                <span className="min-w-0 truncate font-medium">
-                    {phase.kind === "live" && phase.title !== "" ? phase.title : "Clayton"}
-                </span>
+            <header className="flex min-w-0 items-center gap-2 border-b border-white/10 px-2 py-1 text-sm sm:px-3">
+                <div className="min-w-0 flex-1">
+                    <ComputerMenu
+                        computerId={computer.computerId}
+                        name={computer.currentName}
+                        computers={computer.computers}
+                        status={<StatusBadge phase={phase} />}
+                        terminalTitle={phase.kind === "live" && phase.title !== "" ? phase.title : null}
+                        onRefresh={refresh}
+                        onRename={startRename}
+                        onDevices={access.kind === "held" ? openDevices : null}
+                    />
+                </div>
                 <div className="flex shrink-0 items-center gap-1">
-                    <StatusBadge phase={phase} />
                     {typing ? (
                         <HeaderButton label="Compose" pressed={composer.open} onClick={toggleComposer}>
                             <MessageSquareText aria-hidden="true" className="size-4" />
                         </HeaderButton>
                     ) : null}
                     {access.kind === "held" ? (
-                        <>
-                            <HeaderButton label="Share" onClick={openSharing}>
-                                <Share2 aria-hidden="true" className="size-4" />
-                            </HeaderButton>
-                            <HeaderButton label="Devices" onClick={openDevices}>
-                                <MonitorSmartphone aria-hidden="true" className="size-4" />
-                            </HeaderButton>
-                        </>
+                        <HeaderButton label="Share" onClick={openSharing}>
+                            <Share2 aria-hidden="true" className="size-4" />
+                        </HeaderButton>
                     ) : null}
                 </div>
             </header>
-            <Link
-                to="/setup"
-                className="border-b border-white/10 px-3 py-1 text-xs text-zinc-400 underline hover:text-zinc-200"
-            >
-                Connect another computer
-            </Link>
+            {computer.phase.kind === "renaming" ? (
+                <Dialog
+                    title="Name this computer"
+                    description="This name is saved only in this browser. It does not change access to the computer."
+                    onClose={cancelRename}
+                >
+                    <ComputerNameForm
+                        name={computer.currentName}
+                        problem={computer.phase.problem}
+                        onSave={saveName}
+                        onCancel={cancelRename}
+                    />
+                </Dialog>
+            ) : null}
             <AccessReminder access={access} />
             <main className="min-h-0 flex-1">
                 <PhaseContent
@@ -109,7 +131,8 @@ function HeaderButton({
             type="button"
             onClick={onClick}
             aria-pressed={pressed}
-            className="ml-1 inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-zinc-300 hover:bg-white/10 hover:text-zinc-50"
+            title={label}
+            className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-lg px-3 text-zinc-300 outline-none hover:bg-white/10 hover:text-zinc-50 focus-visible:ring-2 focus-visible:ring-emerald-400"
         >
             {children}
             <span className="max-sm:sr-only">{label}</span>
@@ -248,7 +271,7 @@ function StatusBadge({ phase }: { readonly phase: TerminalPhase }) {
                     program?.pulse === true ? "animate-pulse" : undefined,
                 )}
             />
-            {live ? (program?.label ?? "Live") : "Not connected"}
+            {live ? (program?.label ?? "Live") : connectionLabel(phase)}
         </span>
     );
 }
@@ -304,5 +327,29 @@ function blockedLabel(kind: ProgramStatus["kind"]): string {
             return "Needs you";
         default:
             return kind satisfies never;
+    }
+}
+
+function connectionLabel(phase: TerminalPhase): string {
+    switch (phase.kind) {
+        case "opening":
+        case "connecting":
+            return "Connecting";
+        case "reconnecting":
+            return "Reconnecting";
+        case "host-offline":
+            return "Offline";
+        case "live":
+            return "Program ended";
+        case "no-access":
+            return "No access";
+        case "link-invalid":
+            return "Invalid link";
+        case "access-ended":
+            return "Access ended";
+        case "failed":
+            return "Connection failed";
+        default:
+            return phase satisfies never;
     }
 }

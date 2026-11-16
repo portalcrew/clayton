@@ -11,7 +11,7 @@ import * as pty from "@lydell/node-pty";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { joinAsViewer } from "./support/test-viewer.ts";
 
-const entrypoint = join(import.meta.dirname, "../src/cli/entrypoint.ts");
+const entrypoint = process.env["CLAYTON_TEST_CLI_ENTRY"] ?? join(import.meta.dirname, "../src/cli/entrypoint.ts");
 let relay: LocalRelay;
 
 beforeAll(async () => {

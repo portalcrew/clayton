@@ -2,7 +2,8 @@ import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { temporaryStateDirectory } from "./state-directory.ts";
 
-const entrypoint = join(import.meta.dirname, "../../cli/src/cli/entrypoint.ts");
+const entrypoint =
+    process.env["CLAYTON_TEST_CLI_ENTRY"] ?? join(import.meta.dirname, "../../cli/src/cli/entrypoint.ts");
 
 /** What `clayton status --json` reports about the shared terminal, or null when nothing is shared. */
 interface SharedTerminalStatus {

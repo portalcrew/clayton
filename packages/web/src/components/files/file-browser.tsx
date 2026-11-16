@@ -1,7 +1,7 @@
 import type { DirectoryListing } from "@clayton/client";
 import { ArrowUp, Clipboard, Download, File as FileIcon, Folder, RefreshCw, Upload, X } from "lucide-react";
 import { Dialog } from "radix-ui";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 
 export function FileExplorerPanel({
     children,
@@ -10,6 +10,7 @@ export function FileExplorerPanel({
     readonly children: ReactNode;
     readonly onClose: () => void;
 }) {
+    const opener = useRef<HTMLElement | null>(null);
     return (
         <Dialog.Root
             open
@@ -21,7 +22,20 @@ export function FileExplorerPanel({
         >
             <Dialog.Portal>
                 <Dialog.Overlay className="fixed inset-0 z-40 bg-black/40" />
-                <Dialog.Content className="fixed inset-0 z-50 flex min-w-0 flex-col border-l border-white/10 bg-zinc-950 text-zinc-200 shadow-2xl sm:left-auto sm:w-[min(42rem,85vw)]">
+                <Dialog.Content
+                    onOpenAutoFocus={() => {
+                        if (opener.current === null && document.activeElement instanceof HTMLElement) {
+                            opener.current = document.activeElement;
+                        }
+                    }}
+                    onCloseAutoFocus={(event) => {
+                        if (opener.current?.isConnected) {
+                            event.preventDefault();
+                            opener.current.focus();
+                        }
+                    }}
+                    className="fixed inset-0 z-50 flex min-w-0 flex-col border-l border-white/10 bg-zinc-950 text-zinc-200 shadow-2xl sm:left-auto sm:w-[min(42rem,85vw)]"
+                >
                     <header className="flex items-start gap-4 border-b border-white/10 p-4">
                         <div className="min-w-0 flex-1">
                             <Dialog.Title className="text-lg font-semibold">Files</Dialog.Title>

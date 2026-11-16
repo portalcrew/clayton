@@ -165,7 +165,7 @@ jobs:
           # npm provenance requires public source; OIDC also works with private repositories.
           provenance=false
           if test "$REPOSITORY_VISIBILITY" = public; then provenance=true; fi
-          npm publish release/*.tgz --access public --provenance="$provenance"
+          npm publish ./release/*.tgz --access public --provenance="$provenance"
       - name: Verify registry archive integrity
         run: |
           node --input-type=module <<'JS'

@@ -5,9 +5,9 @@ start with the [usage guide](GUIDE.md).
 
 ## How the main concepts relate
 
-A person runs `clayton share` on a Linux, macOS or Windows **Computer**. It starts a **shared terminal** and prints a **sharing link**.
+A person runs `npx @portalcrew/clayton@latest share` on a Linux, macOS or Windows **Computer**. It starts a **shared terminal** and prints a **sharing link**.
 Opening the link makes the browser a **device** of that Computer. The device opens a **viewer channel** through the
-**relay** to the **host**, the background process `clayton share` starts. Everything inside the channel is end-to-end encrypted.
+**relay** to the **host**, the background process `npx @portalcrew/clayton@latest share` starts. Everything inside the channel is end-to-end encrypted.
 
 ## Computer
 
@@ -18,9 +18,9 @@ several relays is one Computer on each. Access to one Computer never grants acce
 
 ## Host
 
-The background process `clayton share` starts, one per installation. It runs one command in a pseudo-terminal, keeps
+The background process `npx @portalcrew/clayton@latest share` starts, one per installation. It runs one command in a pseudo-terminal, keeps
 a headless copy of the screen for snapshots, holds one WebSocket to the relay, and serves local windows that
-`clayton attach`. `clayton` commands reach it through a local control endpoint only the same account can use. At most one host per
+`npx @portalcrew/clayton@latest attach`. `clayton` commands reach it through a local control endpoint only the same account can use. At most one host per
 Computer is connected; a newer one replaces the older.
 
 ## Shared terminal
@@ -60,5 +60,5 @@ terminal contents.
 
 ## Revoke all access
 
-`clayton revoke-all-access` replaces the Computer credential and encryption secret, ends every device and unused
+`npx @portalcrew/clayton@latest revoke-all-access` replaces the Computer credential and encryption secret, ends every device and unused
 sharing link, and disconnects every viewer and the running host.

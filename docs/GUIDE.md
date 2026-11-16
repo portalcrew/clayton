@@ -5,34 +5,34 @@ overview, see the [README](../README.md). To contribute, see [CONTRIBUTING.md](C
 
 ## Share a terminal
 
-On your Linux, macOS or Windows machine, run the program you want to reach from elsewhere through `clayton share`:
+On your Linux, macOS or Windows machine, run the program you want to reach from elsewhere through `npx @portalcrew/clayton@latest share`:
 
 ```sh
-clayton share --relay https://<your-clayton-origin> -- claude
+npx @portalcrew/clayton@latest share --relay https://<your-clayton-origin> -- claude
 ```
 
 Without a command, Clayton shares your login shell on Linux and macOS. On Windows it shares PowerShell 7 (`pwsh`) when it is
-installed, and Windows PowerShell otherwise. Any other program works too, for example `clayton share -- cmd` for the
+installed, and Windows PowerShell otherwise. Any other program works too, for example `npx @portalcrew/clayton@latest share -- cmd` for the
 Command Prompt. Set `CLAYTON_RELAY` to skip `--relay`.
 
 Clayton starts the program in a background host, prints a QR code and a link, then waits for Enter so you have time
 to scan it. Open the link on your phone or another computer. After Enter, the terminal opens in the window you ran
-`clayton share` in, and you can type in either place.
+`npx @portalcrew/clayton@latest share` in, and you can type in either place.
 
 The program runs in the background host, not in your window. Press Ctrl-] to leave the window and keep the program
-running; `clayton attach` opens it again. Closing the window has the same effect. `clayton stop` ends the program.
+running; `npx @portalcrew/clayton@latest attach` opens it again. Closing the window has the same effect. `npx @portalcrew/clayton@latest stop` ends the program.
 
-Run without an interactive terminal, for example by an AI agent, `clayton share` prints the link and returns at once,
-leaving the terminal running in the background. Running `clayton share` while a terminal is shared prints a new link to
+Run without an interactive terminal, for example by an AI agent, `npx @portalcrew/clayton@latest share` prints the link and returns at once,
+leaving the terminal running in the background. Running `npx @portalcrew/clayton@latest share` while a terminal is shared prints a new link to
 that same terminal; it does not start another program.
 
 ### Let your AI agent set it up
 
 Tell your coding agent, such as Claude Code: "Read https://<your-clayton-origin>/doc/setup.md and set up Clayton."
-The guide has it run `clayton setup` with npx, which shares your shell in the agent's working directory through the
+The guide has it run `npx @portalcrew/clayton@latest setup`, which shares your shell in the agent's working directory through the
 background host and prints the link and a QR code. Open it on your phone; from there you can, for example, run
 `claude --continue` to pick up the conversation. Later, ask the agent to revoke all Clayton access from this computer,
-and it runs `clayton revoke-all-access`.
+and it runs `npx @portalcrew/clayton@latest revoke-all-access`.
 
 ## Working across screens
 
@@ -51,12 +51,12 @@ and it runs `clayton revoke-all-access`.
   what it asks.
 - **Several screens can watch at once.** Every device sees the same terminal. A device that joins later starts from the
   current screen and recent scrollback.
-- **Connections recover.** If the network drops, the browser reconnects by itself. If `clayton share` stops, the page
+- **Connections recover.** If the network drops, the browser reconnects by itself. If `npx @portalcrew/clayton@latest share` stops, the page
   says the terminal is not shared and connects again when you share from the same machine.
 
 ## Access
 
-- **A link works once, on one device, within 10 minutes.** Run `clayton share` again for another link, or choose
+- **A link works once, on one device, within 10 minutes.** Run `npx @portalcrew/clayton@latest share` again for another link, or choose
   **Share** in the browser.
 - **Share with another person from the browser.** **Share** shows a link and a QR code for one more device. Choose how
   long it keeps access; it never outlasts your own. Choosing another term replaces the link, and the previous one
@@ -73,9 +73,9 @@ and it runs `clayton revoke-all-access`.
 - **Anyone with access can type into the terminal.** Treat a link like a password.
 - **A copied computer credential is caught.** The background host replaces this computer's credential every time it
   starts sharing and every day after. If anyone uses a credential it replaced, Clayton cannot tell who the owner is,
-  so it ends every device and link at once. The next `clayton share` registers the computer again and says so;
+  so it ends every device and link at once. The next `npx @portalcrew/clayton@latest share` registers the computer again and says so;
   share new links with the people who should have access.
-- **Revoke everything at once.** `clayton revoke-all-access` ends every device and unused link on every relay this
+- **Revoke everything at once.** `npx @portalcrew/clayton@latest revoke-all-access` ends every device and unused link on every relay this
   machine has shared through, disconnects every viewer and stops the current sharing. The terminal itself keeps running
   locally.
 - **An exited program stays on screen.** When the shared program exits, the page keeps its final screen and exit code.
@@ -93,7 +93,7 @@ and it runs `clayton revoke-all-access`.
 
 ## Command reference
 
-Run `clayton <command> --help` for the authoritative options.
+Run `npx @portalcrew/clayton@latest <command> --help` for the authoritative options.
 
 | Command | What it does |
 | --- | --- |
@@ -110,10 +110,10 @@ Run `clayton <command> --help` for the authoritative options.
 
 ## Known limitations
 
-- One shared terminal per computer at a time, through one relay. To share a different program, `clayton stop` the
+- One shared terminal per computer at a time, through one relay. To share a different program, `npx @portalcrew/clayton@latest stop` the
   current one first.
 - The shared terminal lives as long as the background host. It does not survive a restart of the computer, and
-  `clayton restart`, which updates the host, ends it.
+  `npx @portalcrew/clayton@latest restart`, which updates the host, ends it.
 - Linux, macOS, and Windows 10 1809 or later (Windows uses ConPTY), with Node.js 22.19 or later, or 24.20 or later.
 - On Windows, the page does not show what a program such as Claude Code is doing. The Windows console drops the
   terminal's answer to the program's question about whether status reports are understood, so the program never

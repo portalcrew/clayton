@@ -11,12 +11,12 @@ Clayton origin: {{ORIGIN}}
    Windows 10 1809 or later. Keep Node, Clayton and the working directory in the same
    operating system: WSL is Linux; do not mix its executables or paths with native Windows ones.
 2. Ensure Node.js 22.19+ or 24.20+ and npm (including npx) are installed. Do not install Clayton globally.
-3. Use the installed `clayton` CLI. If it is not installed, run `npx --yes @portalcrew/clayton@latest` instead of
-   `clayton` in every command below. Do not download or run a separate setup script. Stop if installation fails.
+3. Run Clayton from npm with `npx --yes @portalcrew/clayton@latest` for every command below. Do not use a globally
+   installed `clayton`, a local package archive or a separate setup script. Stop if installation fails.
 4. Run this command with real values and shell-appropriate quoting. Use the original absolute working directory.
 
 ```text
-clayton setup --relay {{ORIGIN}} --cwd <absolute-current-working-directory>
+npx --yes @portalcrew/clayton@latest setup --relay {{ORIGIN}} --cwd <absolute-current-working-directory>
 ```
 
 The terminal runs the user's shell in that directory, where they can start any program, such as `claude --continue`
@@ -49,7 +49,7 @@ this terminal, so treat it like a password. The terminal keeps running on this c
 online.**
 
 When `terminal.started` is false, also say that the link opens the terminal already shared, running
-`terminal.command` in `terminal.cwd`. To share a fresh one instead, `clayton stop` ends that terminal and the program
+`terminal.command` in `terminal.cwd`. To share a fresh one instead, `npx --yes @portalcrew/clayton@latest stop` ends that terminal and the program
 in it; run it only after the user explicitly agrees, then run setup again.
 
 When `notice` is present, tell the user its content: it reports something that changed, such as earlier links having
@@ -64,21 +64,21 @@ On failure the line is `{"status":"error","error":{"code":"<code>","message":"<m
 with code 1. Branch on `code`, not the message.
 
 - `shared_through_another_relay`: this computer already shares a terminal through another Clayton origin. Tell the
-  user; `clayton stop` ends it, but only run it after the user explicitly agrees.
+  user; `npx --yes @portalcrew/clayton@latest stop` ends it, but only run it after the user explicitly agrees.
 - `invalid_cwd`: pass the original working directory as an absolute path.
-- `host_not_started` or `host_not_stopped`: run `clayton logs` and report what it says.
+- `host_not_started` or `host_not_stopped`: run `npx --yes @portalcrew/clayton@latest logs` and report what it says.
 - `network_unavailable` or `operation_timed_out`: check the connection to {{ORIGIN}}, then retry once.
 - Anything else: report the message.
 
 ## Later requests
 
-Run these as the same operating-system user on the same computer as setup, with the same CLI installation.
+Run these as the same operating-system user on the same computer as setup, using the same npm command prefix.
 
 - **Revoke all access**: when the user asks to revoke everything shared from this computer, run
-  `clayton revoke-all-access`. It ends every device and unused link on every Clayton origin this computer shared
+  `npx --yes @portalcrew/clayton@latest revoke-all-access`. It ends every device and unused link on every Clayton origin this computer shared
   through, and replaces this computer's credentials. The terminal keeps running unshared; run setup again for a new
   link.
-- **Status**: `clayton status --json` reports whether the background host runs and what it shares.
-- **Stop**: `clayton stop` ends the shared terminal and the program in it. Run it only when the user asks.
-- **Update**: `clayton restart` restarts the background host from the invoked release, which also ends the shared
+- **Status**: `npx --yes @portalcrew/clayton@latest status --json` reports whether the background host runs and what it shares.
+- **Stop**: `npx --yes @portalcrew/clayton@latest stop` ends the shared terminal and the program in it. Run it only when the user asks.
+- **Update**: `npx --yes @portalcrew/clayton@latest restart` restarts the background host from the invoked release, which also ends the shared
   terminal. Run it only when the user asks.

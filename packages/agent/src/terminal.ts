@@ -31,14 +31,19 @@ export interface TerminalScreen {
     readonly rows: number;
     readonly cursor: { readonly row: number; readonly col: number };
     readonly lines: readonly string[];
+    /** Lines that scrolled off above the screen, oldest first, as many as were asked for; otherwise empty. */
+    readonly history: readonly string[];
 }
+
+/** Lines kept above the screen, as many as the host keeps, so a reader can see output longer than one screen. */
+const SCROLLBACK_LINES = 1_000;
 
 /** A terminal this helper has open: its rendered screen, and the program's output as it arrives. */
 export interface OpenTerminal {
     /** The screen as rendered so far, for checks while waiting. */
     readonly read: () => Promise<TerminalScreen>;
-    /** The screen between two redraws, for what the agent sees: see `FRAME_GAP_MILLISECONDS`. */
-    readonly readFrame: () => Promise<TerminalScreen>;
+    /** The screen between two redraws, for what the agent sees, with `history` lines above it. */
+    readonly readFrame: (history?: number) => Promise<TerminalScreen>;
     readonly sendInput: (input: string) => void;
     readonly exitCode: () => number | null;
     /** The program's latest status report, and how many reports have arrived since the terminal opened. */
@@ -49,6 +54,8 @@ export interface OpenTerminal {
     readonly files: () => FileClient | null;
     /** Calls `listener` after each output is rendered, on each status report, and on exit; returns how to stop. */
     readonly onChange: (listener: () => void) => () => void;
+    /** Why the connection ended after it opened, such as `host-restarted`; null while it is open. */
+    readonly ended: () => string | null;
     /** Sends whatever input is still being encrypted, then closes the channel. */
     readonly close: () => Promise<void>;
 }
@@ -95,7 +102,7 @@ async function openOnce(
     const screen = new Terminal({
         cols: FALLBACK_SIZE.cols,
         rows: FALLBACK_SIZE.rows,
-        scrollback: 0,
+        scrollback: SCROLLBACK_LINES,
         allowProposedApi: true,
     });
     const listeners = new Set<() => void>();
@@ -117,6 +124,7 @@ async function openOnce(
     // The host sends the current status right after the snapshot; reports count only after that.
     let statusAwaited = false;
     let hostOffline = false;
+    let endedBecause: string | null = null;
     let connection: ViewerConnection | null = null;
     const release = () => {
         connection?.close();
@@ -169,6 +177,7 @@ async function openOnce(
                             void written("").then(announce);
                         },
                         onClosed: (closure) => {
+                            endedBecause = closure.kind;
                             if (closure.kind === "access-ended") {
                                 reject(new ClaytonError("access_ended", "This agent no longer has access."));
                             } else if (closure.kind !== "closed") {
@@ -203,19 +212,20 @@ async function openOnce(
             await written("");
             return readScreen(screen, title);
         },
-        readFrame: async () => {
+        readFrame: async (history = 0) => {
             const deadline = Date.now() + FRAME_WAIT_MILLISECONDS;
             for (let quiet = Date.now() - lastOutputAt; quiet < FRAME_GAP_MILLISECONDS && Date.now() < deadline; ) {
                 await new Promise((resolve) => setTimeout(resolve, FRAME_GAP_MILLISECONDS - quiet));
                 quiet = Date.now() - lastOutputAt;
             }
             await written("");
-            return readScreen(screen, title);
+            return readScreen(screen, title, history);
         },
         sendInput: (input) => connection?.sendInput(input),
         exitCode: () => exitCode,
         programStatus: () => ({ status: programStatus, reports: statusReports }),
         sharedProgram: () => program,
+        ended: () => endedBecause,
         files: () => connection?.files ?? null,
         onChange: (listener) => {
             listeners.add(listener);
@@ -231,8 +241,12 @@ async function openOnce(
     };
 }
 
-function readScreen(screen: InstanceType<typeof Terminal>, title: string): TerminalScreen {
+function readScreen(screen: InstanceType<typeof Terminal>, title: string, history = 0): TerminalScreen {
     const buffer = screen.buffer.active;
+    const above: string[] = [];
+    for (let row = Math.max(buffer.viewportY - history, 0); row < buffer.viewportY; row += 1) {
+        above.push((buffer.getLine(row)?.translateToString(true) ?? "").trimEnd());
+    }
     const lines: string[] = [];
     for (let row = 0; row < screen.rows; row += 1) {
         // translateToString only drops never-written cells; spaces a program printed, such as after a prompt, stay.
@@ -244,6 +258,7 @@ function readScreen(screen: InstanceType<typeof Terminal>, title: string): Termi
         rows: screen.rows,
         cursor: { row: buffer.cursorY, col: buffer.cursorX },
         lines,
+        history: above,
     };
 }
 

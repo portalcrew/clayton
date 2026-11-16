@@ -1,6 +1,6 @@
 import { ClaytonError, type FileClient, MAX_FILE_BYTES } from "@clayton/client";
 import { parseAccess, type TerminalAccess } from "./access.ts";
-import { openTerminal } from "./terminal.ts";
+import { type OpenTerminal, openTerminal } from "./terminal.ts";
 
 /** One entry of a directory on the shared computer. */
 export interface FileEntry {
@@ -23,38 +23,28 @@ interface FileOptions {
     readonly signal?: AbortSignal;
 }
 
+/** A directory's entries, with the paths the host resolved. */
+export interface DirectoryContents {
+    readonly path: string;
+    readonly parent: string;
+    readonly entries: readonly FileEntry[];
+    /** The listing stopped at 5000 entries; list a subdirectory instead. */
+    readonly truncated: boolean;
+}
+
 /**
  * Lists a directory on the shared computer, directly rather than through the program in the terminal. Without `path`
  * it lists the directory the shared terminal started in. Access is that of the person's operating-system account.
  */
-export async function listFiles(options: FileOptions & { readonly path?: string }): Promise<{
-    readonly path: string;
-    readonly parent: string;
-    readonly entries: readonly FileEntry[];
-    readonly truncated: boolean;
-}> {
-    return await withFiles(options, async (files, root, signal) => {
-        const entries: FileEntry[] = [];
-        let listing = await files.list(options.path ?? root, signal);
-        entries.push(...listing.entries);
-        while (listing.next !== null && entries.length < MAX_LISTED_ENTRIES) {
-            listing = await files.list(listing.path, signal, listing.next);
-            entries.push(...listing.entries);
-        }
-        return {
-            path: listing.path,
-            parent: listing.parent,
-            entries: entries.slice(0, MAX_LISTED_ENTRIES),
-            truncated: listing.next !== null || entries.length > MAX_LISTED_ENTRIES,
-        };
-    });
+export async function listFiles(options: FileOptions & { readonly path?: string }): Promise<DirectoryContents> {
+    return await withFiles(options, (terminal, signal) => listIn(terminal, options.path, signal));
 }
 
 /** Reads a file of at most 32 MiB from the shared computer; decode `bytes` with `TextDecoder` for text. */
 export async function downloadFile(
     options: FileOptions & { readonly path: string },
 ): Promise<{ readonly name: string; readonly bytes: Uint8Array }> {
-    return await withFiles(options, (files, _root, signal) => files.download(options.path, signal, () => undefined));
+    return await withFiles(options, (terminal, signal) => downloadIn(terminal, options.path, signal));
 }
 
 /**
@@ -64,35 +54,82 @@ export async function downloadFile(
 export async function uploadFile(
     options: FileOptions & { readonly directory: string; readonly name: string; readonly bytes: Uint8Array },
 ): Promise<string> {
-    if (options.bytes.byteLength > MAX_FILE_BYTES) {
+    return await withFiles(options, (terminal, signal) =>
+        uploadIn(terminal, options.directory, options.name, options.bytes, signal),
+    );
+}
+
+export async function listIn(
+    terminal: OpenTerminal,
+    path: string | undefined,
+    signal: AbortSignal,
+): Promise<DirectoryContents> {
+    const { files, root } = filesOf(terminal);
+    const entries: FileEntry[] = [];
+    let listing = await files.list(path ?? root, signal);
+    entries.push(...listing.entries);
+    while (listing.next !== null && entries.length < MAX_LISTED_ENTRIES) {
+        listing = await files.list(listing.path, signal, listing.next);
+        entries.push(...listing.entries);
+    }
+    return {
+        path: listing.path,
+        parent: listing.parent,
+        entries: entries.slice(0, MAX_LISTED_ENTRIES),
+        truncated: listing.next !== null || entries.length > MAX_LISTED_ENTRIES,
+    };
+}
+
+export async function downloadIn(
+    terminal: OpenTerminal,
+    path: string,
+    signal: AbortSignal,
+): Promise<{ readonly name: string; readonly bytes: Uint8Array }> {
+    return await filesOf(terminal).files.download(path, signal, () => undefined);
+}
+
+export async function uploadIn(
+    terminal: OpenTerminal,
+    directory: string,
+    name: string,
+    bytes: Uint8Array,
+    signal: AbortSignal,
+): Promise<string> {
+    if (bytes.byteLength > MAX_FILE_BYTES) {
         throw new ClaytonError("file_too_large", "Files must be 32 MiB or smaller.");
     }
-    return await withFiles(options, (files, _root, signal) =>
-        files.upload(options.directory, options.name, options.bytes, signal, () => undefined),
-    );
+    return await filesOf(terminal).files.upload(directory, name, bytes, signal, () => undefined);
+}
+
+function filesOf(terminal: OpenTerminal): { readonly files: FileClient; readonly root: string } {
+    const files = terminal.files();
+    const root = files?.root() ?? null;
+    if (files === null || root === null) {
+        throw new ClaytonError(
+            "files_unsupported",
+            "This computer's Clayton is too old for files, or the terminal was opened without them.",
+        );
+    }
+    return { files, root };
+}
+
+export function transferTimeout(options: { readonly timeoutMilliseconds?: number }): number {
+    return Math.min(options.timeoutMilliseconds ?? DEFAULT_TIMEOUT_MILLISECONDS, MAX_TIMEOUT_MILLISECONDS);
 }
 
 async function withFiles<T>(
     options: FileOptions,
-    use: (files: FileClient, root: string, signal: AbortSignal) => Promise<T>,
+    use: (terminal: OpenTerminal, signal: AbortSignal) => Promise<T>,
 ): Promise<T> {
     const access = parseAccess(options.access);
-    const timeout = Math.min(options.timeoutMilliseconds ?? DEFAULT_TIMEOUT_MILLISECONDS, MAX_TIMEOUT_MILLISECONDS);
+    const timeout = transferTimeout(options);
     const signal = AbortSignal.any([
         AbortSignal.timeout(timeout),
         ...(options.signal === undefined ? [] : [options.signal]),
     ]);
     const terminal = await openTerminal(access, timeout, options.signal, { files: true });
     try {
-        const files = terminal.files();
-        const root = files?.root() ?? null;
-        if (files === null || root === null) {
-            throw new ClaytonError(
-                "files_unsupported",
-                "This computer's Clayton is too old for files. Ask the person to update it.",
-            );
-        }
-        return await use(files, root, signal);
+        return await use(terminal, signal);
     } finally {
         await terminal.close();
     }

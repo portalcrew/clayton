@@ -14,6 +14,8 @@
 
 Clayton 之于终端,就像 [Morty](https://github.com/portalcrew/morty) 之于 Agent 对话。Morty 把对话重新渲染成聊天界面;Clayton 直接传输终端本身。任何全屏终端程序都能用:Claude Code、Codex、vim、htop、普通 shell。
 
+终端工具栏的 **Files** 可以浏览这台电脑的目录、上传文件、复制路径和下载文件。文件传输是端到端加密的,不会自动向终端输入内容。
+
 ## 怎么用
 
 ```sh

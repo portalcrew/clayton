@@ -18,6 +18,8 @@ Clayton is to the terminal what [Morty](https://github.com/portalcrew/morty) is 
 re-renders a conversation as a chat; Clayton streams the terminal itself. Any full-screen terminal program works:
 Claude Code, Codex, vim, htop, a plain shell.
 
+Use **Files** in the terminal toolbar to browse this computer, upload files, copy their paths and download them to your browser. File transfers are end-to-end encrypted and never type into the terminal.
+
 ## How it works
 
 ```sh

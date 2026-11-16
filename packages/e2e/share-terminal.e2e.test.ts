@@ -182,3 +182,19 @@ test("Given a shell that does not accept pasted text, When a person sends severa
     await expect(page.getByTestId("terminal-surface")).toContainText("two-2");
     await expect(confirmation).toBeHidden();
 });
+
+test("Given a browser that joined a terminal, When it returns home, Then it reopens the terminal and can request setup separately", async ({
+    page,
+}) => {
+    await using shared = await startSharedTerminal(relay.origin, testShell.command);
+    await page.goto(shared.link.href);
+    await expect(page.getByText("Live", { exact: true })).toBeVisible();
+    await page.goto(relay.origin);
+    await expect(page.getByText("Live", { exact: true })).toBeVisible();
+    await expect(page).toHaveURL(new URL(shared.link.pathname, relay.origin).href);
+    await expect(page.getByRole("button", { name: "Copy setup prompt" })).toHaveCount(0);
+    await page.getByRole("link", { name: "Connect another computer" }).click();
+    await expect(page.getByRole("button", { name: "Copy setup prompt" })).toBeVisible();
+    await page.getByRole("link", { name: "Back to your terminal" }).click();
+    await expect(page.getByText("Live", { exact: true })).toBeVisible();
+});

@@ -1,4 +1,5 @@
 import type { ProgramStatus } from "@clayton/client";
+import { Link } from "@tanstack/react-router";
 import { MessageSquareText, MonitorSmartphone, Share2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { useStore } from "zustand";
@@ -63,6 +64,12 @@ export function TerminalPage({ store }: { readonly store: TerminalStore }) {
                     ) : null}
                 </div>
             </header>
+            <Link
+                to="/setup"
+                className="border-b border-white/10 px-3 py-1 text-xs text-zinc-400 underline hover:text-zinc-200"
+            >
+                Connect another computer
+            </Link>
             <AccessReminder access={access} />
             <main className="min-h-0 flex-1">
                 <PhaseContent

@@ -171,6 +171,9 @@ export function createTerminalStore(application: ClaytonApplication, computerId:
                     events: {
                         onHostOffline: () => setPhase({ kind: "host-offline" }),
                         onSnapshot: (snapshot) => {
+                            if (access !== null) {
+                                application.deviceAccess.write(computerId, access);
+                            }
                             screen = { size: snapshot.size, data: snapshot.data };
                             sink?.reset(snapshot.size, snapshot.data);
                             setPhase({

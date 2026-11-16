@@ -387,3 +387,31 @@ test("Given a session opened with a short timeout, When the agent keeps using it
 
     expect(result.waited).toBe("text-appeared");
 }, 45_000);
+
+test("Given a program that looks done for a moment between two steps, When an agent waits until its condition holds for a while, Then it waits for the real end", async () => {
+    await using shared = await startSharedTerminal(relay.origin, testShell.command);
+    const access = await helper.joinTerminal({ link: shared.link.href });
+    const steps = [
+        testShell.printSum("ready", 0, 1),
+        testShell.pause,
+        testShell.printSum("busy", 0, 0),
+        testShell.pause,
+        testShell.printSum("ready", 1, 1),
+    ];
+    // Done means the latest marker the program printed says ready.
+    const done = (screen: Helper.TerminalScreen) =>
+        screen.lines
+            .findLast((line) => /^(ready|busy)-\d+$/u.test(line.trim()))
+            ?.trim()
+            .startsWith("ready") === true;
+
+    const result = await helper.interact({
+        access,
+        text: steps.join("; "),
+        keys: ["enter"],
+        waitFor: { until: done, holdMilliseconds: 2_000 },
+    });
+
+    expect(result.waited).toBe("condition-met");
+    expect(result.screen.lines.map((line) => line.trim())).toContain("ready-2");
+});

@@ -79,11 +79,7 @@ export function createRelayRoutes(services: RelayRouteServices) {
 
     app.post("/revocations", async (context) => {
         const credential = validated(computerCredentialSchema, bearerCredential(context.req.raw), "unauthorized");
-        // CLIs before successors send no body; they get a credential the relay generates.
-        const body =
-            context.req.header("content-length") === undefined || context.req.header("content-length") === "0"
-                ? {}
-                : await readJsonBody(context.req.raw, revocationRequestSchema);
+        const body = await readJsonBody(context.req.raw, revocationRequestSchema);
         const response = await access.revokeAllAccess(credential, body.successor);
         relay.endAllAccess();
         return context.json(response, 201);

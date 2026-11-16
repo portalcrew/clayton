@@ -1,20 +1,16 @@
-import { readFile, rm, stat, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { isAbsolute, join } from "node:path";
 import { createInterface } from "node:readline/promises";
-import { type AccessTerm, accessTermSchema, ClaytonApiError, ClaytonError, DEFAULT_ACCESS_TERM } from "@clayton/client";
-import { Command, InvalidArgumentError } from "commander";
+import { type AccessTerm, ClaytonApiError, ClaytonError } from "@clayton/client";
+import { Command } from "commander";
 import QRCode from "qrcode";
-import * as v from "valibot";
 import packageMetadata from "../../package.json" with { type: "json" };
-import { acquireHostLock } from "../daemon/control-endpoint.ts";
-import type { ControlResponse, TerminalStatus } from "../daemon/control-protocol.ts";
-import { attachHost, type Detachment, ensureHost, requestHost, stopHost } from "../daemon/host-client.ts";
+import { attachHost, ensureHost, requestHost, stopHost } from "../daemon/host-client.ts";
 import { hostLogPath, runHostDaemon } from "../daemon/host-daemon.ts";
-import { defaultShell } from "../host/default-shell.ts";
-import { revokeAllAccess } from "../state/computer-identity.ts";
-import { createIdentityStore } from "../state/identity-store.ts";
 import { resolveStateDirectory } from "../state/state-directory.ts";
+import { parseDirectory, parseTerm } from "./arguments.ts";
+import { type HostStart, revokeEverywhere, shareThroughHost, writeQrCode } from "./host-requests.ts";
+import { describeCommand, describeTerminal, report } from "./presentation.ts";
 
 // Node 22 calls its built-in SQLite module experimental and says so on stderr when it loads. Clayton uses it only for
 // the host lock, so that notice is noise in a person's terminal and in an agent's JSON; every other warning still shows.
@@ -31,7 +27,7 @@ process.on("warning", (warning) => {
 const VERSION = packageMetadata.version;
 const stateDirectory = () => resolveStateDirectory(process.env, homedir(), process.platform);
 /** What a host this command starts runs: this same `clayton`, in this command's environment. */
-const hostStart = () => ({ entry: process.argv[1] ?? "", version: VERSION, env: process.env });
+const hostStart = (): HostStart => ({ entry: process.argv[1] ?? "", version: VERSION, env: process.env });
 
 const program = new Command()
     .name("clayton")
@@ -53,6 +49,7 @@ program
         const shared = await shareThroughHost(
             directory,
             { relay: flags.relay, term: flags.term, commandLine, cwd: process.cwd() },
+            hostStart(),
             signal,
         );
         const minutes = Math.round((shared.expiresAt - Date.now()) / 60_000);
@@ -97,6 +94,7 @@ program
             const shared = await shareThroughHost(
                 directory,
                 { relay: flags.relay, term: flags.term, commandLine, cwd },
+                hostStart(),
                 shutdownSignal(),
             );
             const qrPath = await writeQrCode(directory, shared.link);
@@ -210,187 +208,9 @@ program.command("__host", { hidden: true }).action(async () => {
     await runHostDaemon({ stateDirectory: stateDirectory(), version: VERSION });
 });
 
-/**
- * Revokes all access through the running host, which serializes it with its own credential rotation, or directly
- * while holding the host lock, so no host can start and rotate meanwhile.
- */
-async function revokeEverywhere(directory: string, signal: AbortSignal): Promise<number> {
-    for (;;) {
-        const answer = await requestHost(directory, { kind: "revoke" }, signal);
-        if (answer !== null) {
-            if (answer.kind === "revoked") {
-                return answer.relays;
-            }
-            throw answer.kind === "error"
-                ? new ClaytonError(answer.code, answer.message)
-                : new ClaytonError("invalid_host_response", "The Clayton host sent an unexpected response.");
-        }
-        const release = acquireHostLock(directory);
-        if (release !== null) {
-            try {
-                return await revokeAllAccess(createIdentityStore(directory), signal);
-            } finally {
-                release();
-            }
-        }
-        // A host started between the two checks; ask it.
-    }
-}
-
-/** The exit code a command that showed the terminal ends with: the program's, once it exited. */
-function report(detachment: Detachment): number {
-    switch (detachment.kind) {
-        case "detached":
-            process.stdout.write(
-                "[clayton] The terminal keeps running in the background; clayton attach opens it again.\n",
-            );
-            return 0;
-        case "exited":
-            return detachment.exitCode;
-        case "lost":
-            process.stdout.write("[clayton] Lost the connection to the Clayton host. See clayton logs.\n");
-            return 1;
-        default:
-            return detachment satisfies never;
-    }
-}
-
-/** Starts the host when needed and asks it to share: the given command when nothing is shared yet. */
-async function shareThroughHost(
-    directory: string,
-    request: {
-        readonly relay: string | undefined;
-        readonly term: AccessTerm | undefined;
-        readonly commandLine: readonly string[];
-        readonly cwd: string;
-    },
-    signal: AbortSignal,
-): Promise<Extract<ControlResponse, { kind: "shared" }>> {
-    const relayOrigin = parseOrigin(request.relay);
-    const [command = defaultShell(process.env, process.platform), ...args] = request.commandLine;
-    await ensureHost(directory, hostStart(), signal);
-    return expectShared(
-        await requestHost(
-            directory,
-            {
-                kind: "share",
-                relayOrigin,
-                term: request.term ?? DEFAULT_ACCESS_TERM,
-                command,
-                args,
-                cwd: request.cwd,
-                env: definedEnvironment(process.env),
-            },
-            signal,
-        ),
-    );
-}
-
-/**
- * Saves the link's QR code as a PNG only this account can read, replacing the previous one, and returns its path, or
- * null when it could not be written. The image holds the whole link, encryption secret included.
- */
-async function writeQrCode(directory: string, link: string): Promise<string | null> {
-    const path = join(directory, "sharing-link.png");
-    try {
-        const image = await QRCode.toBuffer(link, { type: "png", errorCorrectionLevel: "L", margin: 2, scale: 6 });
-        await rm(path, { force: true });
-        await writeFile(path, image, { mode: 0o600, flag: "wx" });
-        return path;
-    } catch {
-        return null;
-    }
-}
-
-async function parseDirectory(value: string): Promise<string> {
-    if (!isAbsolute(value)) {
-        throw new ClaytonError("invalid_cwd", `--cwd must be an absolute path, not ${value}`);
-    }
-    const metadata = await stat(value).catch(() => null);
-    if (metadata?.isDirectory() !== true) {
-        throw new ClaytonError("invalid_cwd", `${value} is not a directory`);
-    }
-    return value;
-}
-
-function expectShared(response: ControlResponse | null): Extract<ControlResponse, { kind: "shared" }> {
-    if (response === null) {
-        throw new ClaytonError("host_not_running", "The Clayton host stopped. See clayton logs.");
-    }
-    switch (response.kind) {
-        case "shared":
-            return response;
-        case "error":
-            throw new ClaytonError(response.code, response.message);
-        default:
-            throw new ClaytonError("invalid_host_response", "The Clayton host sent an unexpected response.");
-    }
-}
-
-function describeCommand(terminal: TerminalStatus): string {
-    return [terminal.command, ...terminal.args].join(" ");
-}
-
-function describeTerminal(terminal: TerminalStatus): string {
-    const sharing = (() => {
-        switch (terminal.sharing.kind) {
-            case "connecting":
-                return "connecting to Clayton";
-            case "connected":
-                return "shared";
-            case "reconnecting":
-                return "reconnecting to Clayton";
-            case "ended":
-                return `no longer shared (${terminal.sharing.reason})`;
-            default:
-                return terminal.sharing satisfies never;
-        }
-    })();
-    return (
-        `Running ${describeCommand(terminal)} in ${terminal.cwd} since ${new Date(terminal.startedAt).toLocaleString()}.\n` +
-        `Through ${terminal.relayOrigin}: ${sharing}; ${terminal.viewers} device(s) open, ${terminal.attached} local window(s).\n`
-    );
-}
-
-function definedEnvironment(environment: NodeJS.ProcessEnv): Record<string, string> {
-    return Object.fromEntries(
-        Object.entries(environment).filter((entry): entry is [string, string] => entry[1] !== undefined),
-    );
-}
-
-function parseTerm(value: string): AccessTerm {
-    const parsed = v.safeParse(accessTermSchema, value);
-    if (!parsed.success) {
-        throw new InvalidArgumentError("Use 1h, 1d, 7d or 30d.");
-    }
-    return parsed.output;
-}
-
-function parseOrigin(value: string | undefined): string {
-    if (value === undefined) {
-        throw new ClaytonError("relay_required", "Pass --relay <origin> or set CLAYTON_RELAY.");
-    }
-    try {
-        const url = new URL(value);
-        if (url.protocol !== "https:" && !(url.protocol === "http:" && isLoopback(url.hostname))) {
-            throw new ClaytonError("insecure_relay", "The relay must use https:// (http:// only on this machine).");
-        }
-        return url.origin;
-    } catch (cause) {
-        if (cause instanceof ClaytonError) {
-            throw cause;
-        }
-        throw new ClaytonError("invalid_relay", `${value} is not a valid URL`, { cause });
-    }
-}
-
 /** The relay no longer recognizes this Computer's credential, for example after a revocation elsewhere. */
 function isUnauthorized(error: unknown): boolean {
     return error instanceof ClaytonApiError && (error.code === "unauthorized" || error.code === "not_found");
-}
-
-function isLoopback(hostname: string): boolean {
-    return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
 }
 
 function shutdownSignal(): AbortSignal {

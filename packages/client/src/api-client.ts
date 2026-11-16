@@ -59,7 +59,7 @@ export interface ClaytonApi {
     readonly revokeAllAccess: (
         computerId: string,
         computerCredential: string,
-        request: { readonly successor?: string },
+        request: { readonly successor: string },
         signal: AbortSignal,
     ) => Promise<RevocationResponse>;
     readonly rotateComputerCredential: (

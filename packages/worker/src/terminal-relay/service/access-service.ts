@@ -325,9 +325,8 @@ export class AccessService {
     };
 
     /** Replaces the Computer credential and ends every device, sharing link and connection ticket. */
-    readonly revokeAllAccess = async (credential: string, successor?: string): Promise<RevocationResponse> => {
+    readonly revokeAllAccess = async (credential: string, computerCredential: string): Promise<RevocationResponse> => {
         const currentHash = await sha256Hex(credential);
-        const computerCredential = successor ?? generateSecret("computerCredential");
         const credentialHash = await sha256Hex(computerCredential);
         const now = this.#now();
         this.#transaction(() => {

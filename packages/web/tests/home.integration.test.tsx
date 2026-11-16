@@ -27,11 +27,13 @@ test("Given a new browser, When the person copies setup, Then the prompt sends t
     const prompt = await window.navigator.clipboard.readText();
     expect(prompt).toContain(`${relay.origin}/doc/setup.md`);
     expect(prompt).toContain("complete the Clayton setup");
+    expect(prompt).toContain("npx @portalcrew/clayton@latest");
     expect(screen.queryByText(/clayton share --relay/u)).toBeNull();
     await app.user.click(screen.getByText("Review what setup does"));
     expect(screen.getByRole("link", { name: "Read setup.md" }).getAttribute("href")).toBe(
         `${relay.origin}/doc/setup.md`,
     );
+    expect(screen.getByText("npx @portalcrew/clayton@latest")).toBeTruthy();
     expect(screen.getByRole("textbox", { name: "Agent setup prompt" })).toHaveProperty("value", prompt);
 });
 

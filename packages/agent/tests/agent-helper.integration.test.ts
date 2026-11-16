@@ -371,3 +371,19 @@ test("Given an agent working through many steps, When it uses one session, Then 
     expect(new TextDecoder().decode(downloaded.bytes)).toBe("ship it");
     await expect(session.interact()).rejects.toMatchObject({ code: "session_closed" });
 });
+
+test("Given a session opened with a short timeout, When the agent keeps using it well past that timeout, Then the connection is still open", async () => {
+    await using shared = await startSharedTerminal(relay.origin, testShell.command);
+    const access = await helper.joinTerminal({ link: shared.link.href });
+    await using session = await helper.openSession({ access, timeoutMilliseconds: 1_000 });
+
+    // A one-off call's connection ends 15 seconds after its timeout; a session's must not.
+    await new Promise((resolve) => setTimeout(resolve, 17_000));
+    const result = await session.interact({
+        text: testShell.printSum("later", 4, 5),
+        keys: ["enter"],
+        waitFor: { text: "later-9" },
+    });
+
+    expect(result.waited).toBe("text-appeared");
+}, 45_000);

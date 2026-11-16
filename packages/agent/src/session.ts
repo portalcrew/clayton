@@ -37,10 +37,11 @@ export async function openSession(options: {
     readonly access: TerminalAccess;
     /** How long to wait for the terminal to open: 30 seconds by default, at most 600. */
     readonly timeoutMilliseconds?: number;
+    /** Aborting it cancels the opening and ends the session. */
     readonly signal?: AbortSignal;
 }): Promise<Session> {
     const access = parseAccess(options.access);
-    const terminal = await openTerminal(access, timeoutOf(options), options.signal, { files: true });
+    const terminal = await openTerminal(access, timeoutOf(options), options.signal, { files: true, untilClosed: true });
     let queue: Promise<unknown> = Promise.resolve();
     let closed: Promise<void> | null = null;
     const serially = <T>(work: (open: OpenTerminal) => Promise<T>): Promise<T> => {
@@ -49,6 +50,9 @@ export async function openSession(options: {
                 throw new ClaytonError("session_closed", "This session is closed. Open a new one.");
             }
             const ended = terminal.ended();
+            if (ended === "access-ended") {
+                throw new ClaytonError("access_ended", "This agent no longer has access.");
+            }
             if (ended !== null) {
                 throw new ClaytonError(
                     "connection_lost",

@@ -126,3 +126,17 @@ test("Given two remembered computers, When one is named and another is opened, T
     await app.user.click(screen.getByRole("menuitem", { name: "Work PC" }));
     expect(await screen.findByRole("button", { name: "Switch computer, Work PC" })).toBeTruthy();
 });
+
+test("Given two remembered computers, When the first is visited while offline, Then setup returns to that computer without replacing its credential", async () => {
+    const first = await rememberTerminal();
+    const second = await rememberTerminal();
+    window.localStorage.setItem("clayton:last-terminal:v1", second);
+    const credentialBefore = window.localStorage.getItem(`clayton:device-access:v1:${first}`);
+    const app = renderApplication(`${relay.origin}/terminal/${first}`);
+    await screen.findByRole("heading", { name: "The terminal is not shared right now" });
+    await app.user.click(screen.getByRole("button", { name: /Switch computer/u }));
+    await app.user.click(screen.getByRole("menuitem", { name: "Connect another computer" }));
+    const back = await screen.findByRole("link", { name: "Back to your terminal" });
+    expect(back.getAttribute("href")).toBe(`/terminal/${first}`);
+    expect(window.localStorage.getItem(`clayton:device-access:v1:${first}`) === credentialBefore).toBe(true);
+});

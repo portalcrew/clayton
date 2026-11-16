@@ -32,20 +32,15 @@ export function createHomeStore(application: ClaytonApplication): HomeStore {
             const operation = new AbortController();
             copying = operation;
             set({ copyPhase: { kind: "copying" } });
-            // The native clipboard cannot cancel a pending permission prompt; bound the UI wait and ignore late results.
-            const timer = setTimeout(() => {
-                if (!operation.signal.aborted) {
-                    set({ copyPhase: { kind: "failed" } });
-                    operation.abort();
-                }
-            }, 5000);
-            operation.signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
             const finish = (phase: CopyPhase) => {
                 if (!operation.signal.aborted) {
                     set({ copyPhase: phase });
                     operation.abort();
                 }
             };
+            // Native clipboard permissions cannot be cancelled; bound the wait and ignore results after leaving.
+            const timer = setTimeout(() => finish({ kind: "failed" }), 5000);
+            operation.signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
             try {
                 application.clipboard.writeText(prompt).then(
                     () => finish({ kind: "copied" }),

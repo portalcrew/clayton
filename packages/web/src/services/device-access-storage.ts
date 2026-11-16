@@ -26,6 +26,8 @@ export interface DeviceAccessStorage {
     readonly computers: (now: number) => readonly RememberedComputer[];
     readonly rename: (computerId: string, name: string) => void;
     readonly write: (computerId: string, access: DeviceAccess) => void;
+    /** Records an explicit visit without rewriting a device credential. */
+    readonly visit: (computerId: string) => void;
     readonly remove: (computerId: string) => void;
 }
 
@@ -58,13 +60,13 @@ export function createDeviceAccessStorage(storage: Storage): DeviceAccessStorage
     };
     const computers = (now: number): readonly RememberedComputer[] => {
         const keys = Array.from({ length: storage.length }, (_, index) => storage.key(index));
-        const candidates = [
+        const candidates = new Set([
             storage.getItem(LAST),
             ...keys.filter((entry) => entry?.startsWith(PREFIX)).map((entry) => entry?.slice(PREFIX.length)),
-        ];
+        ]);
         const result: RememberedComputer[] = [];
         for (const computerId of candidates) {
-            if (!v.is(computerIdSchema, computerId) || result.some((computer) => computer.computerId === computerId)) {
+            if (!v.is(computerIdSchema, computerId)) {
                 continue;
             }
             const access = read(computerId);
@@ -90,6 +92,11 @@ export function createDeviceAccessStorage(storage: Storage): DeviceAccessStorage
         write: (computerId, access) => {
             storage.setItem(key(computerId), JSON.stringify(access));
             storage.setItem(LAST, computerId);
+        },
+        visit: (computerId) => {
+            if (v.is(computerIdSchema, computerId) && read(computerId) !== null) {
+                storage.setItem(LAST, computerId);
+            }
         },
         remove: (computerId) => storage.removeItem(key(computerId)),
     };

@@ -5,7 +5,6 @@ import type { ClaytonApplication } from "../clayton-application.ts";
 
 interface NavigationState {
     readonly computerId: string;
-    readonly currentName: string;
     readonly computers: readonly RememberedComputer[];
     readonly phase: { readonly kind: "browsing" } | { readonly kind: "renaming"; readonly problem: string | null };
     readonly refresh: () => void;
@@ -22,13 +21,11 @@ export function createComputerNavigationStore(
 ): ComputerNavigationStore {
     return createStore<NavigationState>()((set, get) => ({
         computerId,
-        currentName: `Computer ${computerId.slice(0, 6)}`,
         computers: [],
         phase: { kind: "browsing" },
         refresh: () => {
             const computers = application.deviceAccess.computers(Date.now());
-            const current = computers.find((computer) => computer.computerId === computerId);
-            set({ computers, currentName: current?.name ?? `Computer ${computerId.slice(0, 6)}` });
+            set({ computers });
         },
         startRename: () => set({ phase: { kind: "renaming", problem: null } }),
         cancelRename: () => set({ phase: { kind: "browsing" } }),
@@ -53,4 +50,12 @@ export function createComputerNavigationStore(
             }
         },
     }));
+}
+
+/** Derives the selected label from the same list the menu renders. */
+export function currentComputerName(state: Pick<NavigationState, "computerId" | "computers">): string {
+    return (
+        state.computers.find((computer) => computer.computerId === state.computerId)?.name ??
+        `Computer ${state.computerId.slice(0, 6)}`
+    );
 }

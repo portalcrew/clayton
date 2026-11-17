@@ -22,6 +22,12 @@ Use **Files** in the terminal toolbar to browse this computer, upload files, cop
 
 ## How it works
 
+Run `npx @portalcrew/clayton@latest start --relay https://<your-clayton-origin>` for a private computer link.
+Open it and choose **New terminal** to start any of the installed shells Clayton detects. You can switch between
+terminals while they keep running and share each terminal separately.
+
+To share a specific program from the command line, use:
+
 ```sh
 npx @portalcrew/clayton@latest share --relay https://<your-clayton-origin> -- claude
 ```

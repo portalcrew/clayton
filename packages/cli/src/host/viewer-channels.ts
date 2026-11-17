@@ -5,14 +5,26 @@ import {
     generateEncryptionSecret,
     type HostMessage,
     type HostToRelayFrame,
+    type ManagementReply,
+    type ManagementRequest,
     PROGRAM_STATUS_FEATURE,
     type SealedFrame,
+    TERMINAL_MANAGEMENT_FEATURE,
     type TerminalKey,
     viewerMessageSchema,
 } from "@clayton/client";
 import * as v from "valibot";
 import { createFileSession } from "./file-session.ts";
 import type { TerminalSession, Viewer } from "./terminal-session.ts";
+
+interface TerminalManagement {
+    readonly state: () => ManagementReply;
+    readonly request: (request: ManagementRequest, signal: AbortSignal) => Promise<ManagementReply | null>;
+}
+
+export type SharingEndpoint =
+    | { readonly kind: "terminal"; readonly terminal: TerminalSession; readonly cwd: string }
+    | { readonly kind: "management"; readonly management: TerminalManagement };
 
 type Channel =
     | { readonly kind: "awaiting-hello"; readonly cipher: ChannelCipher }
@@ -26,6 +38,7 @@ type Channel =
           readonly kind: "attached";
           readonly cipher: ChannelCipher;
           readonly files: ReturnType<typeof createFileSession> | null;
+          readonly lifetime: AbortController;
       };
 
 export interface ViewerChannels {
@@ -33,9 +46,11 @@ export interface ViewerChannels {
     readonly left: (channel: string) => void;
     /** Delivers a host message to one viewer. */
     readonly send: (channel: string, message: HostMessage) => void;
+    /** Sends an updated list to management viewers. */
+    readonly publishManagement: () => void;
     /** Forgets every channel, for example after the relay connection dropped. */
     readonly reset: () => void;
-    readonly cancelFiles: () => void;
+    readonly cancelOperations: () => void;
     readonly owns: (channel: string) => boolean;
     /** Viewers that completed the handshake. */
     readonly count: () => number;
@@ -50,16 +65,20 @@ export interface ViewerChannels {
  */
 export function createViewerChannels(
     key: TerminalKey,
-    terminal: TerminalSession,
+    endpoint: SharingEndpoint,
     sendFrame: (frame: HostToRelayFrame) => void,
-    cwd: string,
 ): ViewerChannels {
+    const terminal = endpoint.kind === "terminal" ? endpoint.terminal : null;
     const channels = new Map<string, Channel>();
     const used = new Set<string>();
     const sealing = new Set<Promise<unknown>>();
+    const managing = new Set<AbortController>();
 
     const clean = (channel: string) => {
         const state = channels.get(channel);
+        if (state?.kind === "attached") {
+            state.lifetime.abort();
+        }
         if (state?.kind === "attached" && state.files !== null) {
             const closing = state.files.close().catch(() => undefined);
             sealing.add(closing);
@@ -70,7 +89,7 @@ export function createViewerChannels(
         clean(channel);
         channels.get(channel)?.cipher.close();
         channels.delete(channel);
-        terminal.detachViewer(channel);
+        terminal?.detachViewer(channel);
         sendFrame({ type: "channel.reject", channel });
     };
 
@@ -104,7 +123,11 @@ export function createViewerChannels(
         const message = parsed.output;
         switch (state.kind) {
             case "awaiting-hello": {
-                if (message.kind !== "hello") {
+                if (
+                    message.kind !== "hello" ||
+                    (message.features?.includes(TERMINAL_MANAGEMENT_FEATURE) === true) !==
+                        (endpoint.kind === "management")
+                ) {
                     reject(channel);
                     return;
                 }
@@ -113,7 +136,9 @@ export function createViewerChannels(
                     participation:
                         message.passive === true ? { kind: "observer" } : { kind: "participant", size: message.size },
                     followsProgramStatus: message.features?.includes(PROGRAM_STATUS_FEATURE) === true,
-                    ...(message.features?.includes(FILE_EXPLORER_FEATURE) === true ? { fileExplorerRoot: cwd } : {}),
+                    ...(endpoint.kind === "terminal" && message.features?.includes(FILE_EXPLORER_FEATURE) === true
+                        ? { fileExplorerRoot: endpoint.cwd }
+                        : {}),
                 };
                 channels.set(channel, { kind: "challenged", cipher: state.cipher, challenge, viewer });
                 send(channel, { kind: "challenge", challenge });
@@ -127,13 +152,40 @@ export function createViewerChannels(
                 channels.set(channel, {
                     kind: "attached",
                     cipher: state.cipher,
-                    files: state.viewer.fileExplorerRoot === undefined ? null : createFileSession(cwd),
+                    files:
+                        state.viewer.fileExplorerRoot === undefined
+                            ? null
+                            : createFileSession(state.viewer.fileExplorerRoot),
+                    lifetime: new AbortController(),
                 });
-                terminal.attachViewer(channel, state.viewer);
+                if (endpoint.kind === "management") {
+                    send(channel, endpoint.management.state());
+                } else {
+                    endpoint.terminal.attachViewer(channel, state.viewer);
+                }
                 return;
             }
             case "attached":
                 switch (message.kind) {
+                    case "management.request": {
+                        if (endpoint.kind !== "management" || managing.has(state.lifetime)) {
+                            reject(channel);
+                            return;
+                        }
+                        managing.add(state.lifetime);
+                        void endpoint.management
+                            .request(message.request, state.lifetime.signal)
+                            .then(
+                                (reply) => {
+                                    if (reply !== null && channels.get(channel) === state) {
+                                        send(channel, reply);
+                                    }
+                                },
+                                () => reject(channel),
+                            )
+                            .finally(() => managing.delete(state.lifetime));
+                        return;
+                    }
                     case "files.request": {
                         if (state.files === null) {
                             reject(channel);
@@ -152,10 +204,18 @@ export function createViewerChannels(
                         return;
                     }
                     case "input":
-                        terminal.inputFromViewer(channel, message.data);
+                        if (terminal === null) {
+                            reject(channel);
+                        } else {
+                            terminal.inputFromViewer(channel, message.data);
+                        }
                         return;
                     case "resize":
-                        terminal.resizeFromViewer(channel, message.size);
+                        if (terminal === null) {
+                            reject(channel);
+                        } else {
+                            terminal.resizeFromViewer(channel, message.size);
+                        }
                         return;
                     case "hello":
                     case "ready":
@@ -190,9 +250,19 @@ export function createViewerChannels(
             clean(channel);
             channels.get(channel)?.cipher.close();
             channels.delete(channel);
-            terminal.detachViewer(channel);
+            terminal?.detachViewer(channel);
         },
         send,
+        publishManagement: () => {
+            if (endpoint.kind === "management") {
+                const message = endpoint.management.state();
+                for (const [channel, state] of channels) {
+                    if (state.kind === "attached") {
+                        send(channel, message);
+                    }
+                }
+            }
+        },
         reset: () => {
             for (const [channel, state] of channels) {
                 clean(channel);
@@ -200,9 +270,9 @@ export function createViewerChannels(
             }
             const ended = new Set(channels.keys());
             channels.clear();
-            terminal.detachViewers((channel) => ended.has(channel));
+            terminal?.detachViewers((channel) => ended.has(channel));
         },
-        cancelFiles: () => {
+        cancelOperations: () => {
             for (const channel of channels.keys()) {
                 clean(channel);
             }

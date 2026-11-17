@@ -15,6 +15,7 @@ import {
     HEARTBEAT_TIMEOUT_MILLISECONDS,
     relayToViewerFrameSchema,
 } from "./relay-frames.ts";
+import { type ManagementReply, type ManagementRequest, TERMINAL_MANAGEMENT_FEATURE } from "./terminal-management.ts";
 import {
     hostMessageSchema,
     PROGRAM_STATUS_FEATURE,
@@ -54,6 +55,7 @@ interface ViewerEvents {
 
 export interface ViewerConnection {
     readonly files: FileClient;
+    readonly manage: (request: ManagementRequest) => void;
     readonly sendInput: (data: string) => void;
     readonly resize: (size: TerminalSize) => void;
     /** Resolves once everything sent so far is encrypted and handed to the socket, so closing next loses nothing. */
@@ -73,6 +75,7 @@ interface ViewerConnectionOptions {
     /** Whether to receive the program's status reports; true unless set, as for every current viewer. */
     readonly followProgramStatus?: boolean;
     readonly fileExplorer?: boolean;
+    readonly onManagement?: (reply: ManagementReply) => void;
     readonly events: ViewerEvents;
     readonly signal: AbortSignal;
 }
@@ -174,6 +177,7 @@ export async function connectViewer(options: ViewerConnectionOptions): Promise<V
                         features: [
                             ...(options.followProgramStatus === false ? [] : [PROGRAM_STATUS_FEATURE]),
                             ...(options.fileExplorer === true ? [FILE_EXPLORER_FEATURE] : []),
+                            ...(options.onManagement === undefined ? [] : [TERMINAL_MANAGEMENT_FEATURE]),
                         ],
                         ...(options.passive === true ? { passive: true } : {}),
                     });
@@ -217,7 +221,25 @@ export async function connectViewer(options: ViewerConnectionOptions): Promise<V
                     send({ kind: "ready", challenge: message.challenge });
                 }
                 return;
+            case "management.state":
+                if (options.onManagement === undefined) {
+                    end({ kind: "rejected", code: "unexpected_management" }, 1008);
+                    return;
+                }
+                state = { kind: "live" };
+                options.onManagement(message);
+                return;
+            case "management.opened":
+            case "management.error":
+                if (state.kind === "live") {
+                    options.onManagement?.(message);
+                }
+                return;
             case "snapshot":
+                if (options.onManagement !== undefined) {
+                    end({ kind: "rejected", code: "management_unavailable" }, 1008);
+                    return;
+                }
                 files.enable(message.fileExplorerRoot ?? null);
                 state = { kind: "live" };
                 events.onSnapshot(message);
@@ -248,6 +270,11 @@ export async function connectViewer(options: ViewerConnectionOptions): Promise<V
 
     return {
         files: files.client,
+        manage: (request) => {
+            if (state.kind === "live" && options.onManagement !== undefined) {
+                send({ kind: "management.request", request });
+            }
+        },
         sendInput: (data) => {
             if (state.kind === "live") {
                 send({ kind: "input", data });

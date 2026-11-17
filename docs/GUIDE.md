@@ -3,6 +3,22 @@
 This guide covers sharing a terminal, opening it from a browser, and controlling who has access. For the product
 overview, see the [README](../README.md). To contribute, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## Open several terminals
+
+```sh
+npx @portalcrew/clayton@latest start --relay https://<your-clayton-origin>
+```
+
+Open the one-time computer link for an empty terminal list. Choose **New terminal** and select an installed shell.
+On Windows Clayton distinguishes Command Prompt, Windows PowerShell 5.1, PowerShell 7, Git Bash and registered WSL
+distributions when available. On Linux and macOS it lists supported shells found on the host. Each selection starts
+a separate terminal. Switching or refreshing the page leaves them running. Use the close button beside a terminal's
+name to end it.
+
+The computer link grants permission to create, open and close terminals on this host. Use **Share** inside a terminal
+to grant access to only that terminal through Clayton. Anyone with terminal access can still act as the OS account
+running its shell. Keep computer and terminal links private.
+
 ## Share a terminal
 
 On your Linux, macOS or Windows machine, run the program you want to reach from elsewhere through `npx @portalcrew/clayton@latest share`:
@@ -121,8 +137,8 @@ Run `npx @portalcrew/clayton@latest <command> --help` for the authoritative opti
 | `setup [-- command...]` | For AI agents: like `share`, with `--cwd <dir>`, printing the link, a QR code image path and the terminal as one JSON line |
 | `attach` | Open the shared terminal in this window; Ctrl-] leaves it running |
 | `status [--json]` | Show whether the background host runs, what it shares, and how many devices have it open |
-| `start` | Start the background host if it is not running |
-| `stop` | Stop the background host, ending the shared program |
+| `start [--relay <origin>]` | Start the host and print a computer link when a relay is configured |
+| `stop` | Stop the background host and its running terminals |
 | `restart` | Restart the background host with this version of Clayton, ending the shared program |
 | `logs` | Print the background host's log |
 | `revoke-all-access` | End every device and sharing link of this computer and replace its credentials |

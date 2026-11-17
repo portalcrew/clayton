@@ -32,8 +32,16 @@ interface SharingGrant {
 }
 
 export function sharingLink(appOrigin: string, computerId: string, grant: SharingGrant): string {
+    return linkWithGrant(appOrigin, terminalPath(computerId), grant);
+}
+
+export function managementLink(appOrigin: string, computerId: string, grant: SharingGrant): string {
+    return linkWithGrant(appOrigin, `/computer/${encodeURIComponent(computerId)}`, grant);
+}
+
+function linkWithGrant(appOrigin: string, path: string, grant: SharingGrant): string {
     const fragment = new URLSearchParams({ ticket: grant.ticket, key: grant.encryptionSecret });
-    return `${new URL(terminalPath(computerId), appOrigin).href}#${fragment.toString()}`;
+    return `${new URL(path, appOrigin).href}#${fragment.toString()}`;
 }
 
 const grantSchema = v.object({

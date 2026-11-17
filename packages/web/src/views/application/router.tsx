@@ -2,9 +2,11 @@ import { computerIdSchema } from "@clayton/client";
 import { createRootRoute, createRoute, createRouter, Outlet, redirect } from "@tanstack/react-router";
 import * as v from "valibot";
 import type { ClaytonApplication } from "../../view-models/clayton-application.ts";
+import { createTerminalManagementStore } from "../../view-models/computer/terminal-management-store.ts";
 import { createHomeStore } from "../../view-models/home/home-store.ts";
 import { createComputerNavigationStore } from "../../view-models/terminal/computer-navigation-store.ts";
 import { createTerminalStore } from "../../view-models/terminal/terminal-store.ts";
+import { ComputerPage } from "../computer/computer-page.tsx";
 import { HomePage } from "../home/home-page.tsx";
 import { TerminalPage } from "../terminal/terminal-page.tsx";
 import { NotFoundPage } from "./not-found-page.tsx";
@@ -63,5 +65,24 @@ export function createApplicationRouter(application: ClaytonApplication) {
             );
         },
     });
-    return createRouter({ routeTree: root.addChildren([home, setup, terminal]) });
+    const computer = createRoute({
+        getParentRoute: () => root,
+        path: "/computer/$computerId",
+        loader: ({ params }) => {
+            const parsed = v.safeParse(computerIdSchema, params.computerId);
+            if (!parsed.success) {
+                return null;
+            }
+            const store = createTerminalManagementStore(application, parsed.output);
+            store.getState().open();
+            return store;
+        },
+        staleTime: 0,
+        onLeave: ({ loaderData }) => loaderData?.getState().close(),
+        component: function ComputerRoute() {
+            const store = computer.useLoaderData();
+            return store === null ? <NotFoundPage /> : <ComputerPage store={store} />;
+        },
+    });
+    return createRouter({ routeTree: root.addChildren([home, setup, terminal, computer]) });
 }

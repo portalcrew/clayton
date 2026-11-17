@@ -1,5 +1,5 @@
 import type { Socket } from "node:net";
-import { type AccessTerm, createClaytonApi, sharingLink, type TerminalSize } from "@clayton/client";
+import { type AccessTerm, ClaytonError, createClaytonApi, type TerminalSize } from "@clayton/client";
 import * as v from "valibot";
 import { type Sharing, type SharingStatus, startSharing } from "../host/sharing.ts";
 import { startTerminalSession } from "../host/terminal-session.ts";
@@ -9,12 +9,12 @@ import { attachInputSchema, type SharingState, type TerminalStatus, writeJsonLin
 /** Until a participant opens it, a new terminal has the size of a typical laptop window. */
 const INITIAL_SIZE: TerminalSize = { cols: 100, rows: 30 };
 
-/** The one terminal the background host shares, with its program, its relay connection and its local windows. */
+/** One running program, its relay connection and the local windows attached to it. */
 export interface HostedTerminal {
     readonly relayOrigin: string;
     readonly status: () => TerminalStatus;
     /**
-     * Makes the terminal reachable with `identity` and returns a new one-time link. Sharing starts again when it ended,
+     * Makes the terminal reachable with `identity` and returns a new one-time grant. Sharing starts again when it ended,
      * or when the identity changed, as `clayton revoke-all-access` changes it.
      */
     readonly share: (
@@ -22,7 +22,8 @@ export interface HostedTerminal {
         term: AccessTerm,
         signal: AbortSignal,
     ) => Promise<{
-        readonly link: string;
+        readonly ticket: string;
+        readonly encryptionSecret: string;
         readonly expiresAt: number;
         /** When the device that opens the link loses access; null from a relay that does not say. */
         readonly accessExpiresAt: number | null;
@@ -72,7 +73,15 @@ export function startHostedTerminal(options: {
     });
     log(`Started ${options.command} in ${options.cwd}.`);
 
+    let ended = false;
+    const checkRunning = () => {
+        if (ended) {
+            throw new ClaytonError("terminal_exited", "The terminal program has exited.");
+        }
+    };
+
     const exited = session.exited.then(async (exitCode) => {
+        ended = true;
         log(`${options.command} exited with code ${exitCode}.`);
         // Viewers receive the exit notice before the connection closes: the close frame follows queued data.
         await sharing?.stop();
@@ -99,16 +108,24 @@ export function startHostedTerminal(options: {
         needsSharing: (identity) => needsSharing(sharing, identity),
         presentCredential: (computerCredential) => sharing?.presentCredential(computerCredential),
         share: async (identity, term, signal) => {
+            signal.throwIfAborted();
+            checkRunning();
             const current = sharing;
             if (needsSharing(current, identity)) {
                 sharing = null;
                 await current?.stop();
-                sharing = await startSharing({
+                checkRunning();
+                const connected = await startSharing({
                     identity,
-                    cwd: options.cwd,
-                    session,
+                    endpoint: { kind: "terminal", terminal: session, cwd: options.cwd },
                     onStatus: (status) => log(describeSharing(status)),
                 });
+                if (ended || signal.aborted) {
+                    await connected.stop();
+                    signal.throwIfAborted();
+                    checkRunning();
+                }
+                sharing = connected;
             }
             sharing?.presentCredential(identity.computerCredential);
             const created = await createClaytonApi(identity.relayOrigin, fetch).createSharingLink(
@@ -117,11 +134,10 @@ export function startHostedTerminal(options: {
                 { term },
                 signal,
             );
+            checkRunning();
             return {
-                link: sharingLink(identity.relayOrigin, identity.computerId, {
-                    ticket: created.ticket,
-                    encryptionSecret: identity.encryptionSecret,
-                }),
+                ticket: created.ticket,
+                encryptionSecret: identity.encryptionSecret,
                 expiresAt: created.expiresAt,
                 accessExpiresAt: created.accessExpiresAt ?? null,
             };
@@ -159,7 +175,11 @@ export function startHostedTerminal(options: {
             };
         },
         exited,
-        terminate: () => session.terminate(),
+        terminate: () => {
+            if (!ended) {
+                session.terminate();
+            }
+        },
     };
 }
 

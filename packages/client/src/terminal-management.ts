@@ -1,0 +1,36 @@
+import * as v from "valibot";
+import { encryptionSecretSchema, identifierSchema, secretSchema } from "./identifiers.ts";
+
+export const TERMINAL_MANAGEMENT_FEATURE = "terminal-management";
+export const MAX_MANAGED_TERMINALS = 16;
+const label = v.pipe(v.string(), v.minLength(1), v.maxLength(160));
+const profileId = v.pipe(v.string(), v.minLength(1), v.maxLength(80));
+
+export const managementRequestSchema = v.variant("action", [
+    v.object({ action: v.literal("create"), profileId }),
+    v.object({ action: v.literal("open"), terminalId: identifierSchema }),
+    v.object({ action: v.literal("close"), terminalId: identifierSchema }),
+]);
+export type ManagementRequest = v.InferOutput<typeof managementRequestSchema>;
+
+const managementStateSchema = v.object({
+    profiles: v.pipe(v.array(v.object({ id: profileId, label })), v.maxLength(32)),
+    terminals: v.pipe(v.array(v.object({ id: identifierSchema, label })), v.maxLength(MAX_MANAGED_TERMINALS)),
+});
+export type ManagementState = v.InferOutput<typeof managementStateSchema>;
+
+export const managementReplySchema = v.variant("kind", [
+    v.object({ kind: v.literal("management.state"), state: managementStateSchema }),
+    v.object({
+        kind: v.literal("management.opened"),
+        terminalId: identifierSchema,
+        ticket: secretSchema("sharingTicket"),
+        encryptionSecret: encryptionSecretSchema,
+    }),
+    v.object({
+        kind: v.literal("management.error"),
+        code: v.picklist(["profile_unavailable", "terminal_missing", "terminal_limit", "operation_failed"]),
+    }),
+]);
+export type ManagementReply = v.InferOutput<typeof managementReplySchema>;
+export type ManagementErrorCode = Extract<ManagementReply, { kind: "management.error" }>["code"];

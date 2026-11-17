@@ -20,6 +20,8 @@ export interface RememberedComputer {
 }
 
 export interface DeviceAccessStorage {
+    readonly readManagement: (computerId: string) => DeviceAccess | null;
+    readonly writeManagement: (computerId: string, access: DeviceAccess) => void;
     readonly read: (computerId: string) => DeviceAccess | null;
     /** Last visited Computer with readable, unexpired access, including pre-existing browser records. */
     readonly lastComputer: (now: number) => string | null;
@@ -32,6 +34,7 @@ export interface DeviceAccessStorage {
 }
 
 const PREFIX = "clayton:device-access:v1:";
+const managementKey = (computerId: string) => `clayton:management-access:v1:${computerId}`;
 const LAST = "clayton:last-terminal:v1";
 const nameKey = (computerId: string) => `clayton:computer-name:v1:${computerId}`;
 const nameSchema = v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(60));
@@ -39,8 +42,8 @@ const key = (computerId: string) => `${PREFIX}${computerId}`;
 
 /** Device access in `localStorage`. Stored values are untrusted and validated on every read. */
 export function createDeviceAccessStorage(storage: Storage): DeviceAccessStorage {
-    const read = (computerId: string): DeviceAccess | null => {
-        const raw = storage.getItem(key(computerId));
+    const readAt = (storageKey: string): DeviceAccess | null => {
+        const raw = storage.getItem(storageKey);
         if (raw === null) {
             return null;
         }
@@ -48,16 +51,17 @@ export function createDeviceAccessStorage(storage: Storage): DeviceAccessStorage
         try {
             value = JSON.parse(raw);
         } catch {
-            storage.removeItem(key(computerId));
+            storage.removeItem(storageKey);
             return null;
         }
         const parsed = v.safeParse(deviceAccessSchema, value);
         if (!parsed.success) {
-            storage.removeItem(key(computerId));
+            storage.removeItem(storageKey);
             return null;
         }
         return parsed.output;
     };
+    const read = (computerId: string) => readAt(key(computerId));
     const computers = (now: number): readonly RememberedComputer[] => {
         const keys = Array.from({ length: storage.length }, (_, index) => storage.key(index));
         const candidates = new Set([
@@ -79,6 +83,8 @@ export function createDeviceAccessStorage(storage: Storage): DeviceAccessStorage
         return result;
     };
     return {
+        readManagement: (computerId) => readAt(managementKey(computerId)),
+        writeManagement: (computerId, access) => storage.setItem(managementKey(computerId), JSON.stringify(access)),
         read,
         computers,
         lastComputer: (now) => computers(now)[0]?.computerId ?? null,

@@ -59,6 +59,19 @@ export function isCredentialReused(error: unknown): boolean {
     return error instanceof ClaytonApiError && error.code === "credential_reused";
 }
 
+/** Waits for every access scope to finish revoking before reporting any failure. */
+export async function revokeAccessAcross(...revoke: readonly (() => Promise<number>)[]): Promise<number> {
+    const results = await Promise.allSettled(revoke.map((operation) => operation()));
+    let revoked = 0;
+    for (const result of results) {
+        if (result.status === "rejected") {
+            throw result.reason;
+        }
+        revoked += result.value;
+    }
+    return revoked;
+}
+
 /**
  * Replaces the Computer credential and encryption secret on every relay this installation has shared through, ending
  * every device and sharing link. Returns how many relays were revoked. Every relay is attempted even if one fails.

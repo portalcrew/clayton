@@ -1,15 +1,21 @@
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { createInterface } from "node:readline/promises";
-import { type AccessTerm, ClaytonApiError, ClaytonError } from "@clayton/client";
+import { type AccessTerm, ClaytonApiError, ClaytonError, DEFAULT_ACCESS_TERM } from "@clayton/client";
 import { Command } from "commander";
 import QRCode from "qrcode";
 import packageMetadata from "../../package.json" with { type: "json" };
 import { attachHost, ensureHost, requestHost, stopHost } from "../daemon/host-client.ts";
 import { hostLogPath, runHostDaemon } from "../daemon/host-daemon.ts";
 import { resolveStateDirectory } from "../state/state-directory.ts";
-import { parseDirectory, parseTerm } from "./arguments.ts";
-import { type HostStart, revokeEverywhere, shareThroughHost, writeQrCode } from "./host-requests.ts";
+import { parseDirectory, parseOrigin, parseTerm } from "./arguments.ts";
+import {
+    definedEnvironment,
+    type HostStart,
+    revokeEverywhere,
+    shareThroughHost,
+    writeQrCode,
+} from "./host-requests.ts";
 import { describeCommand, describeTerminal, report } from "./presentation.ts";
 
 // Node 22 calls its built-in SQLite module experimental and says so on stderr when it loads. Clayton uses it only for
@@ -149,15 +155,48 @@ program
             return;
         }
         process.stdout.write(`The Clayton host ${status.version} is running (process ${status.pid}).\n`);
+        if (status.managing === true) {
+            process.stdout.write("Browser terminal management is enabled.\n");
+        }
         process.stdout.write(status.terminal === null ? "No terminal is shared.\n" : describeTerminal(status.terminal));
     });
 
 program
     .command("start")
-    .description("Start the background host if it is not running")
-    .action(async () => {
-        const status = await ensureHost(stateDirectory(), hostStart(), shutdownSignal());
-        process.stdout.write(`The Clayton host ${status.version} is running (process ${status.pid}).\n`);
+    .description("Start the background host and, with a relay, open access to its terminal list")
+    .option("--relay <origin>", "Clayton origin", process.env["CLAYTON_RELAY"])
+    .option("--term <term>", "how long the computer link grants access: 1h, 1d, 7d or 30d", parseTerm)
+    .action(async (flags: { relay?: string; term?: AccessTerm }) => {
+        const signal = shutdownSignal();
+        const directory = stateDirectory();
+        const relayOrigin = flags.relay === undefined ? null : parseOrigin(flags.relay);
+        const status = await ensureHost(directory, hostStart(), signal);
+        if (relayOrigin === null) {
+            process.stdout.write(`The Clayton host ${status.version} is running (process ${status.pid}).\n`);
+            return;
+        }
+        const response = await requestHost(
+            directory,
+            {
+                kind: "manage",
+                relayOrigin,
+                term: flags.term ?? DEFAULT_ACCESS_TERM,
+                cwd: process.cwd(),
+                env: definedEnvironment(process.env),
+            },
+            signal,
+        );
+        if (response?.kind !== "managing") {
+            throw response?.kind === "error"
+                ? new ClaytonError(response.code, response.message)
+                : new ClaytonError(
+                      "invalid_host_response",
+                      "The Clayton host could not open the terminal list. Check its version and logs.",
+                  );
+        }
+        process.stdout.write(
+            `Open this one-time link to manage terminals on this computer. Treat it like a password.\n${response.link}\n`,
+        );
     });
 
 program

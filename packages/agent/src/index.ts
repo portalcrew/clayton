@@ -59,7 +59,8 @@ export async function interact(
 ): Promise<InteractResult> {
     const terminal = await openTerminal(parseAccess(options.access), timeoutOf(options), options.signal);
     try {
-        return await performInteraction(terminal, options);
+        // One call, one connection: a connection that ends is reported, not reopened.
+        return await performInteraction({ current: () => terminal, reopen: async () => null }, options);
     } finally {
         await terminal.close();
     }

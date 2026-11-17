@@ -415,3 +415,24 @@ test("Given a program that looks done for a moment between two steps, When an ag
     expect(result.waited).toBe("condition-met");
     expect(result.screen.lines.map((line) => line.trim())).toContain("ready-2");
 });
+
+test("Given a session waiting on a long task, When the connection drops because the host restarted, Then the session reconnects and the wait carries on", async () => {
+    await using state = await temporaryStateDirectory();
+    const first = await startSharedTerminal(relay.origin, testShell.command, { stateDirectory: state.path });
+    const access = await helper.joinTerminal({ link: first.link.href });
+    await using session = await helper.openSession({ access });
+
+    const waiting = session.interact({ waitFor: { text: "back-7" }, timeoutMilliseconds: 60_000 });
+    await first.stop();
+    await using second = await startSharedTerminal(relay.origin, testShell.command, { stateDirectory: state.path });
+    await helper.interact({
+        access,
+        text: testShell.printSum("back", 3, 4),
+        keys: ["enter"],
+        waitFor: { text: "back-7" },
+    });
+
+    const result = await waiting;
+    expect(result.waited).toBe("text-appeared");
+    expect(computerIdFromLink(second.link)).toBe(computerIdFromLink(first.link));
+}, 90_000);

@@ -108,14 +108,38 @@ export function planWait(waitFor: WaitFor | undefined, afterInput: boolean, time
  * After input, the wait is for the input's effect: the text must appear more often than it did before, so a marker an
  * earlier command left on screen cannot end it. Without input, the wait is for a state: text already on screen counts.
  */
-export async function waitForOutput(terminal: OpenTerminal, plan: WaitPlan): Promise<WaitResult> {
+/**
+ * How one attempt at a wait ended: with a result, or because the connection ended first, keeping the text counts the
+ * wait started from so a wait resumed on a new connection still asks for new occurrences.
+ */
+export type WaitAttempt =
+    | { readonly kind: "finished"; readonly result: WaitResult }
+    | { readonly kind: "connection-ended"; readonly ended: string; readonly baseline: readonly number[] };
+
+export async function waitForOutput(
+    terminal: OpenTerminal,
+    plan: WaitPlan,
+    resumedBaseline?: readonly number[],
+): Promise<WaitAttempt> {
     const shown = async () => {
         const screen = await terminal.read();
         const joined = screen.lines.join("\n");
         return { counts: plan.texts.map((text) => occurrences(joined, text)), met: plan.until?.(screen) === true };
     };
     const initial = await shown();
-    const before = initial.counts;
+    const before = resumedBaseline ?? initial.counts;
+    const done = (outcome: WaitOutcome, matchedText: string | null = null): WaitAttempt => ({
+        kind: "finished",
+        result: { outcome, matchedText },
+    });
+    const connectionEnded = (): WaitAttempt | null => {
+        const ended = terminal.ended();
+        return ended === null ? null : { kind: "connection-ended", ended, baseline: before };
+    };
+    const endedAtStart = connectionEnded();
+    if (endedAtStart !== null) {
+        return endedAtStart;
+    }
     const reportsBefore = terminal.programStatus().reports;
     const reported = () => {
         const { status, reports } = terminal.programStatus();
@@ -128,19 +152,19 @@ export async function waitForOutput(terminal: OpenTerminal, plan: WaitPlan): Pro
     const appeared = (counts: readonly number[]) =>
         plan.texts.find((_text, index) => (counts[index] ?? 0) > (plan.afterInput ? (before[index] ?? 0) : 0)) ?? null;
     if (initial.met && plan.hold === 0) {
-        return { outcome: "condition-met", matchedText: null };
+        return done("condition-met");
     }
     const already = appeared(before);
     if (already !== null) {
-        return { outcome: "text-appeared", matchedText: already };
+        return done("text-appeared", already);
     }
     if (reported()) {
-        return { outcome: "status-reported", matchedText: null };
+        return done("status-reported");
     }
     if (terminal.exitCode() !== null) {
-        return { outcome: "program-exited", matchedText: null };
+        return done("program-exited");
     }
-    return await new Promise((resolve) => {
+    return await new Promise<WaitAttempt>((resolve) => {
         const timers = new Set<ReturnType<typeof setTimeout>>();
         const after = (milliseconds: number, outcome: WaitOutcome) => {
             const timer = setTimeout(() => finish(outcome), milliseconds);
@@ -169,6 +193,12 @@ export async function waitForOutput(terminal: OpenTerminal, plan: WaitPlan): Pro
             }
         };
         const stop = terminal.onChange(() => {
+            // The connection announces its end as a change; the screen it left is stale, so stop waiting on it.
+            const ended = connectionEnded();
+            if (ended !== null) {
+                end(ended);
+                return;
+            }
             void shown().then(({ counts, met }) => {
                 const matched = appeared(counts);
                 if (plan.until !== null && plan.hold > 0) {
@@ -188,7 +218,7 @@ export async function waitForOutput(terminal: OpenTerminal, plan: WaitPlan): Pro
             });
         });
         let finished = false;
-        function finish(outcome: WaitOutcome, matchedText: string | null = null) {
+        function end(attempt: WaitAttempt) {
             if (finished) {
                 return;
             }
@@ -197,7 +227,10 @@ export async function waitForOutput(terminal: OpenTerminal, plan: WaitPlan): Pro
             for (const timer of timers) {
                 clearTimeout(timer);
             }
-            resolve({ outcome, matchedText });
+            resolve(attempt);
+        }
+        function finish(outcome: WaitOutcome, matchedText: string | null = null) {
+            end(done(outcome, matchedText));
         }
         after(plan.timeout, "timed-out");
         if (

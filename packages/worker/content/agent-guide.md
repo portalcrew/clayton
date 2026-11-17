@@ -149,8 +149,9 @@ at the size the people using it chose.
 
 Each `interact` call joins the terminal anew, which suits steps run as separate processes. For a sequence of steps in
 one process, such as watching a long task, open a session: one connection for reading, typing, waiting and files.
-Calls run one at a time. If the connection ends, for example because the person restarted Clayton, later calls fail
-with `connection_lost`; open a new session.
+Calls run one at a time. When the connection drops, for example on a network failure or because the person
+restarted Clayton, the session opens it again and carries on, even in the middle of a wait; input is never sent
+twice. When your access has ended, calls fail with `access_ended`.
 
 ```js
 import { loadAccess, openSession } from "./clayton-agent.mjs";

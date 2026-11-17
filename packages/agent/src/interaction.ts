@@ -1,4 +1,4 @@
-import type { ProgramStatus } from "@clayton/client";
+import { ClaytonError, type ProgramStatus } from "@clayton/client";
 import { type Key, keyInputs } from "./keys.ts";
 import type { OpenTerminal, TerminalScreen } from "./terminal.ts";
 import { planWait, type WaitFor, type WaitOutcome, type WaitResult, waitForOutput } from "./wait.ts";
@@ -50,24 +50,59 @@ export function timeoutOf(options: { readonly timeoutMilliseconds?: number }): n
     return Math.min(options.timeoutMilliseconds ?? DEFAULT_TIMEOUT_MILLISECONDS, MAX_TIMEOUT_MILLISECONDS);
 }
 
+/** Where an interaction gets its connection, and a new one after the connection ended. */
+export interface TerminalSource {
+    readonly current: () => OpenTerminal;
+    /** Opens the terminal again after its connection ended for `reason`; null when it must not be reopened. */
+    readonly reopen: (reason: string) => Promise<OpenTerminal | null>;
+}
+
+/** A connection that ended for good as the error an agent can act on. */
+export function connectionEndedError(reason: string): ClaytonError {
+    return reason === "access-ended"
+        ? new ClaytonError("access_ended", "This agent no longer has access.")
+        : new ClaytonError("connection_lost", `The terminal connection ended (${reason}).`);
+}
+
 /**
- * Types `text` and presses `keys` in an open terminal, each sent on its own, waits as `waitFor` says, and reads the
- * screen. With input and nothing else to wait for, it waits until output settles for a second.
+ * Types `text` and presses `keys`, each sent on its own, waits as `waitFor` says, and reads the screen. With input and
+ * nothing else to wait for, it waits until output settles for a second. When the connection ends during the wait and
+ * the source opens a new one, the wait goes on there for the time left; the input is never sent twice.
  */
-export async function performInteraction(terminal: OpenTerminal, options: InteractOptions): Promise<InteractResult> {
+export async function performInteraction(source: TerminalSource, options: InteractOptions): Promise<InteractResult> {
     const inputs = [
         ...(options.text === undefined || options.text === "" ? [] : [options.text]),
         ...keyInputs(options.keys ?? []),
     ];
-    const plan = planWait(options.waitFor, inputs.length > 0, timeoutOf(options));
+    const timeout = timeoutOf(options);
+    const deadline = Date.now() + timeout;
+    const plan = planWait(options.waitFor, inputs.length > 0, timeout);
+    let terminal = source.current();
     for (const [index, input] of inputs.entries()) {
         if (index > 0) {
             await new Promise((resolve) => setTimeout(resolve, KEYSTROKE_GAP_MILLISECONDS));
         }
         terminal.sendInput(input);
     }
-    const waited: WaitResult =
-        plan === null ? { outcome: "not-waited", matchedText: null } : await waitForOutput(terminal, plan);
+    let waited: WaitResult = { outcome: "not-waited", matchedText: null };
+    let baseline: readonly number[] | undefined;
+    while (plan !== null) {
+        const attempt = await waitForOutput(
+            terminal,
+            { ...plan, timeout: Math.max(deadline - Date.now(), 0) },
+            baseline,
+        );
+        if (attempt.kind === "finished") {
+            waited = attempt.result;
+            break;
+        }
+        const reopened = await source.reopen(attempt.ended);
+        if (reopened === null) {
+            throw connectionEndedError(attempt.ended);
+        }
+        terminal = reopened;
+        baseline = attempt.baseline;
+    }
     return {
         screen: await terminal.readFrame(Math.min(Math.max(options.history ?? 0, 0), MAX_HISTORY_LINES)),
         waited: waited.outcome,

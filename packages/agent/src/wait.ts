@@ -132,9 +132,15 @@ export async function waitForOutput(
         kind: "finished",
         result: { outcome, matchedText },
     });
+    // A program that exits ends its shared terminal, and with it the connection: that is the exit, not a drop.
     const connectionEnded = (): WaitAttempt | null => {
         const ended = terminal.ended();
-        return ended === null ? null : { kind: "connection-ended", ended, baseline: before };
+        if (ended === null) {
+            return null;
+        }
+        return terminal.exitCode() === null
+            ? { kind: "connection-ended", ended, baseline: before }
+            : done("program-exited");
     };
     const endedAtStart = connectionEnded();
     if (endedAtStart !== null) {

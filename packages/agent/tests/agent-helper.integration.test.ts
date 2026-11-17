@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { stat, writeFile } from "node:fs/promises";
+import { connect, createServer, type Socket } from "node:net";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createClaytonApi } from "@clayton/client";
@@ -416,15 +417,18 @@ test("Given a program that looks done for a moment between two steps, When an ag
     expect(result.screen.lines.map((line) => line.trim())).toContain("ready-2");
 });
 
-test("Given a session waiting on a long task, When the connection drops because the host restarted, Then the session reconnects and the wait carries on", async () => {
-    await using state = await temporaryStateDirectory();
-    const first = await startSharedTerminal(relay.origin, testShell.command, { stateDirectory: state.path });
-    const access = await helper.joinTerminal({ link: first.link.href });
+test("Given a session waiting on a long task, When the network drops its connection, Then the session reconnects and the wait carries on", async () => {
+    await using shared = await startSharedTerminal(relay.origin, testShell.command);
+    // The agent reaches the relay through a proxy the scenario can cut, as a network failure would.
+    await using proxy = await startCuttableProxy(new URL(relay.origin));
+    const link = new URL(shared.link);
+    link.host = proxy.host;
+    const access = await helper.joinTerminal({ link: link.href });
     await using session = await helper.openSession({ access });
 
     const waiting = session.interact({ waitFor: { text: "back-7" }, timeoutMilliseconds: 60_000 });
-    await first.stop();
-    await using second = await startSharedTerminal(relay.origin, testShell.command, { stateDirectory: state.path });
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    proxy.cut();
     await helper.interact({
         access,
         text: testShell.printSum("back", 3, 4),
@@ -434,5 +438,39 @@ test("Given a session waiting on a long task, When the connection drops because 
 
     const result = await waiting;
     expect(result.waited).toBe("text-appeared");
-    expect(computerIdFromLink(second.link)).toBe(computerIdFromLink(first.link));
+    expect(proxy.cuts()).toBeGreaterThan(0);
 }, 90_000);
+
+/** A TCP proxy to the relay whose open connections can all be cut at once. */
+async function startCuttableProxy(target: URL) {
+    const sockets = new Set<Socket>();
+    let cut = 0;
+    const server = createServer((client) => {
+        const upstream = connect(Number(target.port), target.hostname);
+        for (const socket of [client, upstream]) {
+            sockets.add(socket);
+            socket.once("close", () => sockets.delete(socket));
+            socket.on("error", () => socket.destroy());
+        }
+        client.pipe(upstream).pipe(client);
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    const port = typeof address === "object" && address !== null ? address.port : 0;
+    return {
+        host: `127.0.0.1:${port}`,
+        cut: () => {
+            cut += sockets.size;
+            for (const socket of sockets) {
+                socket.destroy();
+            }
+        },
+        cuts: () => cut,
+        [Symbol.asyncDispose]: async () => {
+            for (const socket of sockets) {
+                socket.destroy();
+            }
+            await new Promise<void>((resolve) => server.close(() => resolve()));
+        },
+    };
+}

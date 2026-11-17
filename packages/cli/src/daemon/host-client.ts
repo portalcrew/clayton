@@ -46,7 +46,10 @@ export async function ensureHost(
     signal: AbortSignal,
 ): Promise<Extract<ControlResponse, { kind: "status" }>> {
     const running = await requestHost(stateDirectory, { kind: "status" }, signal);
-    if (running?.kind === "status" && (running.version === start.version || running.terminal !== null)) {
+    if (
+        running?.kind === "status" &&
+        (running.version === start.version || running.terminal !== null || running.managing === true)
+    ) {
         return running;
     }
     if (running !== null) {
@@ -203,6 +206,9 @@ export async function attachHost(
                 case "exited":
                     finish({ kind: "exited", exitCode: message.output.exitCode });
                     return;
+                case "management.state":
+                case "management.opened":
+                case "management.error":
                 case "files.reply":
                 case "resized":
                 case "status":

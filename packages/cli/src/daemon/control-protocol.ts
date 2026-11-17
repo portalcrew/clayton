@@ -25,6 +25,13 @@ export const controlRequestSchema = v.variant("kind", [
         /** The environment of the `clayton share` that asked, for the program it starts. */
         env: v.record(v.string(), v.string()),
     }),
+    v.object({
+        kind: v.literal("manage"),
+        relayOrigin: v.pipe(v.string(), v.url()),
+        term: accessTermSchema,
+        cwd: v.string(),
+        env: v.record(v.string(), v.string()),
+    }),
     v.object({ kind: v.literal("stop") }),
     /** Revokes all access through the host, so it never races the host's own credential rotation. */
     v.object({ kind: v.literal("revoke") }),
@@ -66,6 +73,7 @@ export const controlResponseSchema = v.variant("kind", [
         pid: v.number(),
         version: v.string(),
         terminal: v.nullable(terminalStatusSchema),
+        managing: v.optional(v.boolean()),
     }),
     v.object({
         kind: v.literal("shared"),
@@ -78,6 +86,7 @@ export const controlResponseSchema = v.variant("kind", [
         /** Something the person should know, such as the Computer having been registered again. */
         notice: v.optional(v.string()),
     }),
+    v.object({ kind: v.literal("managing"), link: v.string() }),
     v.object({ kind: v.literal("revoked"), relays: v.number() }),
     v.object({ kind: v.literal("stopping") }),
     v.object({ kind: v.literal("attached") }),

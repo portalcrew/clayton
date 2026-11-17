@@ -1,4 +1,4 @@
-import { FolderOpen, MessageSquareText, Share2 } from "lucide-react";
+import { FolderOpen, MessageSquareText, Monitor, Share2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { useStore } from "zustand";
 import { ComputerNameForm } from "../../components/terminal/computer-name-form.tsx";
@@ -13,6 +13,7 @@ import { StatusBadge } from "./terminal-status.tsx";
 
 export function TerminalToolbar({
     navigation,
+    embeddedName,
     phase,
     access,
     composerOpen,
@@ -22,6 +23,7 @@ export function TerminalToolbar({
     onFiles,
 }: {
     readonly navigation: ComputerNavigationStore;
+    readonly embeddedName?: string;
     readonly phase: TerminalPhase;
     readonly access: DeviceAccessView;
     readonly composerOpen: boolean;
@@ -38,16 +40,23 @@ export function TerminalToolbar({
         <>
             <header className="flex min-w-0 items-center gap-2 border-b border-white/10 px-2 py-1 text-sm sm:px-3">
                 <div className="min-w-0 flex-1">
-                    <ComputerMenu
-                        computerId={computer.computerId}
-                        name={name}
-                        computers={computer.computers}
-                        status={<StatusBadge phase={phase} />}
-                        terminalTitle={phase.kind === "live" && phase.title !== "" ? phase.title : null}
-                        onRefresh={refresh}
-                        onRename={startRename}
-                        onDevices={access.kind === "held" ? onDevices : null}
-                    />
+                    {embeddedName === undefined ? (
+                        <ComputerMenu
+                            computerId={computer.computerId}
+                            name={name}
+                            computers={computer.computers}
+                            status={<StatusBadge phase={phase} />}
+                            terminalTitle={phase.kind === "live" && phase.title !== "" ? phase.title : null}
+                            onRefresh={refresh}
+                            onRename={startRename}
+                            onDevices={access.kind === "held" ? onDevices : null}
+                        />
+                    ) : (
+                        <div className="flex items-center gap-2">
+                            <span>{embeddedName}</span>
+                            <StatusBadge phase={phase} />
+                        </div>
+                    )}
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
                     {typing ? (
@@ -58,6 +67,11 @@ export function TerminalToolbar({
                     {typing ? (
                         <HeaderButton label="Compose" pressed={composerOpen} onClick={onToggleComposer}>
                             <MessageSquareText aria-hidden="true" className="size-4" />
+                        </HeaderButton>
+                    ) : null}
+                    {access.kind === "held" && embeddedName !== undefined ? (
+                        <HeaderButton label="Devices" onClick={onDevices}>
+                            <Monitor aria-hidden="true" className="size-4" />
                         </HeaderButton>
                     ) : null}
                     {access.kind === "held" ? (

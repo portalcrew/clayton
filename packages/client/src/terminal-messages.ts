@@ -3,6 +3,8 @@ import { fileReplyMessageSchema, fileRequestMessageSchema } from "./files.ts";
 import { encryptionSecretSchema } from "./identifiers.ts";
 
 /** Messages inside encrypted boxes. Only the host and authorized viewers can read them. */
+import { managementReplySchema, managementRequestSchema } from "./terminal-management.ts";
+
 const MAX_INPUT_LENGTH = 64 * 1024;
 export const MAX_OUTPUT_CHUNK_LENGTH = 64 * 1024;
 /** A snapshot longer than one chunk continues in `output` messages. */
@@ -49,6 +51,7 @@ export type ProgramStatus = v.InferOutput<typeof programStatusSchema>;
  */
 export const viewerMessageSchema = v.variant("kind", [
     fileRequestMessageSchema,
+    v.object({ kind: v.literal("management.request"), request: managementRequestSchema }),
     v.object({
         kind: v.literal("hello"),
         size: terminalSizeSchema,
@@ -71,6 +74,7 @@ export type ViewerMessage = v.InferOutput<typeof viewerMessageSchema>;
 
 export const hostMessageSchema = v.variant("kind", [
     fileReplyMessageSchema,
+    managementReplySchema,
     v.object({ kind: v.literal("challenge"), challenge: nonceSchema }),
     v.object({
         kind: v.literal("snapshot"),

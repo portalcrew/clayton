@@ -21,9 +21,11 @@ import { TerminalToolbar } from "./terminal-toolbar.tsx";
 export function TerminalPage({
     store,
     navigation,
+    embeddedName,
 }: {
     readonly store: TerminalStore;
     readonly navigation: ComputerNavigationStore;
+    readonly embeddedName?: string;
 }) {
     const phase = useStore(store, (state) => state.phase);
     const access = useStore(store, (state) => state.access);
@@ -46,9 +48,14 @@ export function TerminalPage({
     } = store.getState();
     const typing = phase.kind === "live" && phase.exitCode === null;
     return (
-        <div className="flex h-dvh flex-col bg-[#0b0d10] text-zinc-200">
+        <div
+            className={
+                embeddedName === undefined ? "flex h-dvh flex-col bg-[#0b0d10] text-zinc-200" : "flex h-full flex-col"
+            }
+        >
             <TerminalToolbar
                 navigation={navigation}
+                {...(embeddedName === undefined ? {} : { embeddedName })}
                 phase={phase}
                 access={access}
                 composerOpen={composer.open}

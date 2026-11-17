@@ -1,0 +1,113 @@
+import { execFile } from "node:child_process";
+import { constants } from "node:fs";
+import { access } from "node:fs/promises";
+import { posix, win32 } from "node:path";
+import { promisify } from "node:util";
+
+export interface ShellProfile {
+    readonly id: string;
+    readonly label: string;
+    readonly command: string;
+    readonly args: readonly string[];
+}
+
+const run = promisify(execFile);
+
+export async function detectShellProfiles(
+    platform: NodeJS.Platform,
+    environment: NodeJS.ProcessEnv,
+    signal: AbortSignal,
+): Promise<readonly ShellProfile[]> {
+    const env = (name: string) =>
+        Object.entries(environment).find(([key]) =>
+            platform === "win32" ? key.toUpperCase() === name.toUpperCase() : key === name,
+        )?.[1];
+    const path = platform === "win32" ? win32 : posix;
+    const search = (env("PATH") ?? "").split(path.delimiter).map((directory) => directory.replace(/^"|"$/gu, ""));
+    const locate = async (name: string, directories: readonly string[]) => {
+        for (const directory of directories) {
+            signal.throwIfAborted();
+            if (path.isAbsolute(directory)) {
+                const candidate = path.join(directory, name);
+                if (
+                    await access(candidate, constants.X_OK).then(
+                        () => true,
+                        () => false,
+                    )
+                ) {
+                    return candidate;
+                }
+            }
+        }
+        return null;
+    };
+    const results: ShellProfile[] = [];
+    const add = async (id: string, label: string, name: string, directories: readonly string[]) => {
+        const command = await locate(name, directories);
+        if (command !== null) {
+            results.push({ id, label, command, args: [] });
+        }
+    };
+    if (platform !== "win32") {
+        const directories = [...search, "/bin", "/usr/bin"];
+        for (const [name, label] of [
+            ["bash", "Bash"],
+            ["zsh", "Zsh"],
+            ["fish", "Fish"],
+            ["sh", "sh"],
+            ["pwsh", "PowerShell 7"],
+        ] as const) {
+            await add(name, label, name, directories);
+        }
+        return results;
+    }
+
+    const systemRoot = env("SystemRoot") ?? "C:\\Windows";
+    const system = path.join(systemRoot, "System32");
+    const programs = [env("ProgramFiles"), env("ProgramFiles(x86)")].filter((value) => value !== undefined);
+    await add("cmd", "Command Prompt", "cmd.exe", [system]);
+    await add("powershell", "Windows PowerShell 5.1", "powershell.exe", [
+        path.join(system, "WindowsPowerShell", "v1.0"),
+    ]);
+    await add("pwsh", "PowerShell 7", "pwsh.exe", [
+        ...programs.map((directory) => path.join(directory, "PowerShell", "7")),
+        ...search,
+    ]);
+    const git = await locate("git.exe", search);
+    await add("git-bash", "Git Bash", "bash.exe", [
+        ...programs.map((directory) => path.join(directory, "Git", "bin")),
+        ...(git === null ? [] : [path.join(path.dirname(path.dirname(git)), "bin")]),
+    ]);
+
+    const wsl = await locate("wsl.exe", [system]);
+    if (wsl !== null) {
+        const list = await run(wsl, ["--list", "--quiet"], {
+            timeout: 5000,
+            signal,
+            encoding: "buffer",
+            windowsHide: true,
+        }).then(
+            ({ stdout }) => stdout,
+            () => Buffer.alloc(0),
+        );
+        signal.throwIfAborted();
+        const lines = list
+            .toString(list.includes(0) ? "utf16le" : "utf8")
+            .replace(/^\uFEFF/u, "")
+            .split(/\r?\n/u);
+        const distributions = [
+            ...new Set(
+                lines.map((line) => line.trim()).filter((name) => /^[\p{L}\p{N}][\p{L}\p{N}_. -]{0,70}$/u.test(name)),
+            ),
+        ];
+        for (const name of distributions.slice(0, 27)) {
+            results.push({
+                id: `wsl:${name}`,
+                label: `WSL · ${name}`,
+                command: wsl,
+                args: ["--distribution", name, "--cd", "~"],
+            });
+        }
+    }
+    return results;
+}

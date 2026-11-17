@@ -2,9 +2,15 @@ import { timingSafeEqual } from "node:crypto";
 import { appendFileSync, renameSync, statSync } from "node:fs";
 import { createServer, type Socket } from "node:net";
 import { join } from "node:path";
-import { ClaytonApiError, ClaytonError } from "@clayton/client";
+import { ClaytonApiError, ClaytonError, sharingLink } from "@clayton/client";
 import * as v from "valibot";
-import { ensureIdentity, isCredentialReused, revokeAllAccess, rotateCredential } from "../state/computer-identity.ts";
+import {
+    ensureIdentity,
+    isCredentialReused,
+    revokeAccessAcross,
+    revokeAllAccess,
+    rotateCredential,
+} from "../state/computer-identity.ts";
 import { createIdentityStore } from "../state/identity-store.ts";
 import {
     acquireHostLock,
@@ -21,6 +27,8 @@ import {
     writeJsonLine,
 } from "./control-protocol.ts";
 import { type HostedTerminal, startHostedTerminal } from "./hosted-terminal.ts";
+
+import { createTerminalManager } from "./terminal-manager.ts";
 
 const MAX_LOG_BYTES = 1024 * 1024;
 /** How often a host that keeps sharing replaces the computer's credential. */
@@ -58,6 +66,13 @@ export async function runHostDaemon(options: { readonly stateDirectory: string; 
         return result;
     };
 
+    const manager = createTerminalManager({
+        identities: createIdentityStore(join(stateDirectory, "management")),
+        signal: lifetime.signal,
+        log,
+        serially,
+    });
+
     const shareOnce = async (
         request: Extract<ControlRequest, { kind: "share" }>,
         notice: string | undefined,
@@ -85,7 +100,7 @@ export async function runHostDaemon(options: { readonly stateDirectory: string; 
             // A fresh credential for every new connection: a copy taken earlier stops working, and using it is noticed.
             identity = await rotateCredential(identities, identity, lifetime.signal);
         }
-        const { link, expiresAt, accessExpiresAt } = await hosted.terminal.share(
+        const { ticket, encryptionSecret, expiresAt, accessExpiresAt } = await hosted.terminal.share(
             identity,
             request.term,
             lifetime.signal,
@@ -93,7 +108,7 @@ export async function runHostDaemon(options: { readonly stateDirectory: string; 
         log(started ? "Created a sharing link for the new terminal." : "Created a sharing link for the terminal.");
         return {
             kind: "shared",
-            link,
+            link: sharingLink(identity.relayOrigin, identity.computerId, { ticket, encryptionSecret }),
             expiresAt,
             accessExpiresAt,
             started,
@@ -139,7 +154,10 @@ export async function runHostDaemon(options: { readonly stateDirectory: string; 
         }
     };
     const rotation = setInterval(() => {
-        void serially(rotateShared).catch((error: unknown) =>
+        void serially(async () => {
+            await rotateShared();
+            await manager.rotate();
+        }).catch((error: unknown) =>
             log(`Could not rotate this computer's credential; trying again later: ${String(error)}`),
         );
     }, ROTATION_INTERVAL_MILLISECONDS);
@@ -169,7 +187,18 @@ export async function runHostDaemon(options: { readonly stateDirectory: string; 
                     pid: process.pid,
                     version: options.version,
                     terminal: hosted.terminal?.status() ?? null,
+                    ...(manager.active() ? { managing: true } : {}),
                 });
+                return null;
+            case "manage":
+                reply(
+                    await serially(
+                        async (): Promise<ControlResponse> => ({
+                            kind: "managing",
+                            link: await manager.share(request),
+                        }),
+                    ).catch(errorResponse),
+                );
                 return null;
             case "share":
                 reply(await serially(() => share(request)).catch(errorResponse));
@@ -177,7 +206,10 @@ export async function runHostDaemon(options: { readonly stateDirectory: string; 
             case "revoke":
                 reply(
                     await serially(async (): Promise<ControlResponse> => {
-                        const relays = await revokeAllAccess(identities, lifetime.signal);
+                        const relays = await revokeAccessAcross(
+                            () => revokeAllAccess(identities, lifetime.signal),
+                            manager.revoke,
+                        );
                         log("Revoked every device and sharing link of this computer.");
                         return { kind: "revoked", relays };
                     }).catch(errorResponse),
@@ -241,6 +273,8 @@ export async function runHostDaemon(options: { readonly stateDirectory: string; 
             lifetime.signal.addEventListener("abort", () => resolve(), { once: true }),
         );
         log("Stopping.");
+        await queue;
+        await manager.stop();
         const current = hosted.terminal;
         if (current !== null) {
             current.terminate();

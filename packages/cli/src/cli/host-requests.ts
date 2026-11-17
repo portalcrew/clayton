@@ -6,7 +6,7 @@ import { acquireHostLock } from "../daemon/control-endpoint.ts";
 import type { ControlResponse } from "../daemon/control-protocol.ts";
 import { ensureHost, requestHost } from "../daemon/host-client.ts";
 import { defaultShell } from "../host/default-shell.ts";
-import { revokeAllAccess } from "../state/computer-identity.ts";
+import { revokeAccessAcross, revokeAllAccess } from "../state/computer-identity.ts";
 import { createIdentityStore } from "../state/identity-store.ts";
 import { parseOrigin } from "./arguments.ts";
 
@@ -35,7 +35,10 @@ export async function revokeEverywhere(directory: string, signal: AbortSignal): 
         const release = acquireHostLock(directory);
         if (release !== null) {
             try {
-                return await revokeAllAccess(createIdentityStore(directory), signal);
+                return await revokeAccessAcross(
+                    () => revokeAllAccess(createIdentityStore(directory), signal),
+                    () => revokeAllAccess(createIdentityStore(join(directory, "management")), signal),
+                );
             } finally {
                 release();
             }
@@ -106,7 +109,7 @@ function expectShared(response: ControlResponse | null): Extract<ControlResponse
     }
 }
 
-function definedEnvironment(environment: NodeJS.ProcessEnv): Record<string, string> {
+export function definedEnvironment(environment: NodeJS.ProcessEnv): Record<string, string> {
     return Object.fromEntries(
         Object.entries(environment).filter((entry): entry is [string, string] => entry[1] !== undefined),
     );

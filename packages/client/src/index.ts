@@ -9,5 +9,6 @@ export * from "./identifiers.ts";
 export * from "./relay-frames.ts";
 export * from "./sharing.ts";
 export * from "./terminal-keys.ts";
+export * from "./terminal-management.ts";
 export * from "./terminal-messages.ts";
 export * from "./viewer-connection.ts";

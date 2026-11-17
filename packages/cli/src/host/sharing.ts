@@ -1,8 +1,7 @@
 import { type HostMessage, importTerminalKey } from "@clayton/client";
 import type { ComputerIdentity } from "../state/identity-store.ts";
 import { connectRelay, type RelayStatus, type SharingEnd } from "./relay-connection.ts";
-import type { TerminalSession } from "./terminal-session.ts";
-import { createViewerChannels, type ViewerChannels } from "./viewer-channels.ts";
+import { createViewerChannels, type SharingEndpoint, type ViewerChannels } from "./viewer-channels.ts";
 
 /** Whether the terminal is reachable through the relay right now, or why it no longer is. */
 export type SharingStatus =
@@ -16,6 +15,7 @@ export interface Sharing {
     readonly status: () => SharingStatus;
     /** Delivers a host message to a viewer channel of this sharing; returns false for a channel it does not own. */
     readonly send: (channel: string, message: HostMessage) => boolean;
+    readonly publishManagement: () => void;
     readonly viewers: () => number;
     /** Presents this credential from the next connection on, after the host rotated it. */
     readonly presentCredential: (computerCredential: string) => void;
@@ -25,11 +25,10 @@ export interface Sharing {
 
 export async function startSharing(options: {
     readonly identity: ComputerIdentity;
-    readonly session: TerminalSession;
-    readonly cwd: string;
+    readonly endpoint: SharingEndpoint;
     readonly onStatus: (status: SharingStatus) => void;
 }): Promise<Sharing> {
-    const { identity, session } = options;
+    const { identity, endpoint } = options;
     const key = await importTerminalKey(identity.encryptionSecret, identity.computerId);
     let status: SharingStatus = { kind: "connecting" };
     let credential = identity.computerCredential;
@@ -59,7 +58,7 @@ export async function startSharing(options: {
         onDisconnected: () => channels?.reset(),
         signal: lifetime.signal,
     });
-    channels = createViewerChannels(key, session, (frame) => connection.send(frame), options.cwd);
+    channels = createViewerChannels(key, endpoint, (frame) => connection.send(frame));
     void connection.ended.then((end) => {
         channels?.reset();
         if (end.kind !== "stopped") {
@@ -76,12 +75,13 @@ export async function startSharing(options: {
             channels.send(channel, message);
             return true;
         },
+        publishManagement: () => channels?.publishManagement(),
         viewers: () => channels?.count() ?? 0,
         presentCredential: (computerCredential) => {
             credential = computerCredential;
         },
         stop: async () => {
-            channels?.cancelFiles();
+            channels?.cancelOperations();
             await channels?.drain();
             lifetime.abort();
             await connection.ended;

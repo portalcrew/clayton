@@ -18,6 +18,21 @@ export type DiscoverHistoryFiles = (
     signal: AbortSignal,
 ) => Promise<{ readonly entries: readonly FileSearchEntry[]; readonly truncated: boolean }>;
 
+export async function searchHistoryRoot(
+    files: FileClient,
+    query: Parameters<FileClient["search"]>[0],
+    signal: AbortSignal,
+) {
+    const result = await files.search(query, signal);
+    const folder = query.path.replaceAll("\\\\", "/").replace(/\/+$/u, "");
+    const prefix = folder.concat("/");
+    // Search returns real paths, which can differ from the requested home or directory alias.
+    const root = result.entries.some(({ path }) => !path.replaceAll("\\\\", "/").startsWith(prefix))
+        ? (await files.list(query.path, signal)).path
+        : query.path;
+    return { ...result, root };
+}
+
 function combineHistoryFiles(results: readonly Awaited<ReturnType<DiscoverHistoryFiles>>[]) {
     const entries = new Map(results.flatMap((result) => result.entries.map((entry) => [entry.path, entry])));
     return {
@@ -80,7 +95,8 @@ export function orcaHistoryFiles(agent: string, options: OrcaSearchOptions): Dis
         const results = await Promise.all(
             roots.flatMap((path) =>
                 extensions.map(async (suffix) => {
-                    const result = await files.search(
+                    const result = await searchHistoryRoot(
+                        files,
                         { path, depth: options.depth, prefix: options.prefix, suffix },
                         signal,
                     );
@@ -88,7 +104,7 @@ export function orcaHistoryFiles(agent: string, options: OrcaSearchOptions): Dis
                         ...result,
                         entries: result.entries.filter(
                             (entry) =>
-                                isDiscoverableSessionFile(source, path, entry.path) &&
+                                isDiscoverableSessionFile(source, result.root, entry.path) &&
                                 (options.includes?.(entry) ?? true),
                         ),
                     };

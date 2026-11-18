@@ -16,11 +16,14 @@ test.each([
     async ({ label, agent, config }) => {
         const relay = await startLocalRelay();
         await using directory = await temporaryStateDirectory();
-        const root = join(directory.path, config, "projects");
+        const home = join(directory.path, "home");
+        const alias = join(directory.path, "home-alias");
+        const root = join(home, config, "projects");
         const project = join(root, "sample-project");
         const state = join(directory.path, "state");
         try {
             await mkdir(project, { recursive: true });
+            await symlink(home, alias, "junction");
             await writeFile(
                 join(project, "test-session.jsonl"),
                 `${[
@@ -74,8 +77,8 @@ test.each([
             );
             const started = await runClayton(["start", "--relay", relay.origin], state, undefined, {
                 ...process.env,
-                HOME: directory.path,
-                USERPROFILE: directory.path,
+                HOME: alias,
+                USERPROFILE: alias,
             });
             expect(started.code).toBe(0);
             const app = renderApplication(started.stdout.match(/https?:\/\/\S+\/computer\/\S+#\S+/u)?.[0] ?? "");
@@ -1087,10 +1090,13 @@ test("Given Devin exports and a read-only index, When I browse history, Then I s
 test("Given Antigravity CLI, IDE, and ACP histories, When I open them, Then Orca resolves projects and prefers the full transcript", async () => {
     const relay = await startLocalRelay();
     await using directory = await temporaryStateDirectory();
-    const home = directory.path;
-    const state = join(home, "state");
+    const home = join(directory.path, "home");
+    const alias = join(directory.path, "home-alias");
+    const state = join(directory.path, "state");
     const timestamp = "2026-03-01T00:00:00.000Z";
     try {
+        await mkdir(home);
+        await symlink(home, alias, "junction");
         for (const origin of ["antigravity-cli", "antigravity-ide", "antigravity-acp"]) {
             const root = join(home, ".gemini", origin);
             const logs = join(root, "brain", "session", ".system_generated", "logs");
@@ -1134,8 +1140,8 @@ test("Given Antigravity CLI, IDE, and ACP histories, When I open them, Then Orca
         }
         const run = await runClayton(["start", "--relay", relay.origin], state, undefined, {
             ...process.env,
-            HOME: home,
-            USERPROFILE: home,
+            HOME: alias,
+            USERPROFILE: alias,
         });
         expect(run.code).toBe(0);
         const app = renderApplication(run.stdout.match(/https?:\/\/\S+\/computer\/\S+#\S+/u)?.[0] ?? "");

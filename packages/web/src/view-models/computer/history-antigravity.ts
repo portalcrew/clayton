@@ -1,6 +1,6 @@
 import type { createOrcaVault, OrcaVaultSession } from "virtual:clayton-orca-vault";
 import { ClaytonError, type FileClient, type FileSearchEntry } from "@clayton/client";
-import { orcaHostPlatform } from "./history-discovery.ts";
+import { orcaHostPlatform, searchHistoryRoot } from "./history-discovery.ts";
 import {
     documentHistoryPage,
     parseDiscoveredDocument,
@@ -42,18 +42,25 @@ function sessionRoot(roots: readonly string[], path: string): string | undefined
 
 async function discover(vault: Vault, roots: readonly string[], files: FileClient, signal: AbortSignal) {
     const entries: FileSearchEntry[] = [];
+    const resolvedRoots: string[] = [];
     let truncated = false;
     for (const path of roots) {
-        const result = await files.search({ path, depth: 3, prefix: "transcript", suffix: ".jsonl" }, signal);
+        const result = await searchHistoryRoot(
+            files,
+            { path, depth: 3, prefix: "transcript", suffix: ".jsonl" },
+            signal,
+        );
+        const root = portable(result.root);
+        resolvedRoots.push(root);
         truncated ||= result.truncated;
         entries.push(
             ...result.entries.filter(
                 ({ path: candidate }) =>
-                    sessionRoot([path], candidate) !== undefined && vault.isAntigravityTranscriptPath(candidate),
+                    sessionRoot([root], candidate) !== undefined && vault.isAntigravityTranscriptPath(candidate),
             ),
         );
     }
-    return { entries: entries.sort((a, b) => b.modified - a.modified), truncated };
+    return { entries: entries.sort((a, b) => b.modified - a.modified), truncated, resolvedRoots };
 }
 
 async function readIndex(files: FileClient, path: string, limit: number, signal: AbortSignal) {
@@ -102,10 +109,10 @@ export const antigravityHistory = {
         const signal = AbortSignal.any([caller, AbortSignal.timeout(60_000)]);
         const vault = await openMetadataVault(home);
         const roots = brainRoots(vault, home);
-        const { entries, truncated } = await discover(vault, roots, files, signal);
+        const { entries, truncated, resolvedRoots } = await discover(vault, roots, files, signal);
         const examined = entries.slice(0, catalogLimit);
         const parsed = await scanDiscoveredDocuments("antigravity", files, home, examined, signal);
-        const withWorkspace = workspaceResolver(vault, files, roots, signal);
+        const withWorkspace = workspaceResolver(vault, files, resolvedRoots, signal);
         const byPath = new Map(examined.map((entry) => [entry.path, entry]));
         const sessions: HistorySession[] = [];
         for (const metadata of vault.dedupeScannedSessions(parsed)) {

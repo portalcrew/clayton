@@ -9,17 +9,21 @@ export async function createSqliteSnapshot(source: string, signal: AbortSignal) 
     const directory = await mkdtemp(join(tmpdir(), "clayton-sqlite-"));
     const path = join(directory, "snapshot.sqlite");
     try {
-        using database = new DatabaseSync(source, { readOnly: true, allowExtension: false });
-        database.exec("PRAGMA trusted_schema=OFF; PRAGMA query_only=ON; BEGIN");
-        // A read transaction pins the page count and the committed WAL view for the backup.
-        const count = database.prepare("PRAGMA page_count").get()?.["page_count"];
-        const size = database.prepare("PRAGMA page_size").get()?.["page_size"];
-        if (typeof count !== "number" || typeof size !== "number" || count * size > MAX_FILE_BYTES) {
-            throw new ClaytonError("file_too_large", "SQLite snapshots must be 32 MiB or smaller.");
+        const database = new DatabaseSync(source, { readOnly: true, allowExtension: false });
+        try {
+            database.exec("PRAGMA trusted_schema=OFF; PRAGMA query_only=ON; BEGIN");
+            // A read transaction pins the page count and the committed WAL view for the backup.
+            const count = database.prepare("PRAGMA page_count").get()?.["page_count"];
+            const size = database.prepare("PRAGMA page_size").get()?.["page_size"];
+            if (typeof count !== "number" || typeof size !== "number" || count * size > MAX_FILE_BYTES) {
+                throw new ClaytonError("file_too_large", "SQLite snapshots must be 32 MiB or smaller.");
+            }
+            signal.throwIfAborted();
+            await backup(database, path, { rate: 64, progress: () => signal.throwIfAborted() });
+            signal.throwIfAborted();
+        } finally {
+            database.close();
         }
-        signal.throwIfAborted();
-        await backup(database, path, { rate: 64, progress: () => signal.throwIfAborted() });
-        signal.throwIfAborted();
         return { directory, path };
     } catch (cause) {
         await rm(directory, { recursive: true, force: true });

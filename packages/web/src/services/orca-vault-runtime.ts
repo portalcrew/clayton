@@ -16,9 +16,22 @@ interface OrcaFileStats {
     readonly size: number;
 }
 
+export type OrcaSqliteValue = import("sql.js").SqlValue;
+type OrcaSqliteRow = Record<string, OrcaSqliteValue>;
+
+export interface OrcaSqliteDatabase {
+    readonly close: () => void;
+    readonly prepare: (sql: string) => {
+        readonly all: (...params: OrcaSqliteValue[]) => readonly OrcaSqliteRow[];
+        readonly get: (...params: OrcaSqliteValue[]) => OrcaSqliteRow | undefined;
+        readonly iterate: (...params: OrcaSqliteValue[]) => Iterable<OrcaSqliteRow>;
+    };
+}
+
 export interface OrcaFileHost {
     readonly home: string;
     readonly platform: "linux" | "win32";
+    readonly openDatabase?: (path: string) => OrcaSqliteDatabase;
     readonly read: (path: string, signal: AbortSignal) => AsyncIterable<Uint8Array>;
     readonly stat?: (path: string, signal: AbortSignal) => Promise<OrcaFileStats>;
 }

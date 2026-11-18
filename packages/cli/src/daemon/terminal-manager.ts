@@ -15,7 +15,6 @@ import {
 import { resolveExecutable } from "../host/resolve-executable.ts";
 import { type Sharing, startSharing } from "../host/sharing.ts";
 import { detectShellProfiles, type ShellProfile } from "../host/shell-profiles.ts";
-import { canReadSqliteHistory } from "../host/sqlite-history.ts";
 import {
     ensureIdentity,
     isCredentialReused,
@@ -59,7 +58,7 @@ export function createTerminalManager(options: {
                       fileHome: homedir(),
                       fileWatching: true,
                       sqliteReading: true,
-                      ...(canReadSqliteHistory() ? { sqliteHistoryProviders: ["zcode", "hermes"] } : {}),
+                      sqliteSnapshot: true,
                   }),
             executableProbe: process.platform === "win32" ? "windows" : "unix",
             profiles: current?.profiles.map(({ id, label }) => ({ id, label })) ?? [],

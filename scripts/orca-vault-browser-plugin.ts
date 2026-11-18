@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build, type Plugin as EsbuildPlugin } from "esbuild";
 import type { Plugin } from "vite";
@@ -39,6 +41,10 @@ const adapters: Readonly<Record<string, string>> = {
     "node:crypto": "export const createHash = runtime.createHash;",
     "node:stream": unsupported("pipeline"),
     "node:zlib": unsupported("createZstdDecompress"),
+    "node:url": [
+        'import { fileUriToFilesystemPath } from "./shared/file-links/file-uri-path.ts";',
+        'export const fileURLToPath = (value) => { const path = fileUriToFilesystemPath(new URL(value)); if (path === null) throw new Error("Invalid file URL"); return path; };',
+    ].join("\n"),
     "node:os": "export const homedir = () => host.home;",
     "node:fs": `${unsupported("existsSync closeSync fstatSync lstatSync openSync readSync readdirSync statSync")}\nexport const constants = {};`,
     "node:fs/promises": unsupported("lstat open opendir readdir stat"),
@@ -46,7 +52,11 @@ const adapters: Readonly<Record<string, string>> = {
     "@noble/hashes/utils": "export const bytesToHex = runtime.bytesToHex;",
     "wsl-background-distro-gate": unsupported("wasWslDistroLastSeenRunningSettled"),
     "wsl-unc-access-gate": unsupported("blockedWslDistroForPath"),
-    "session-scanner-opencode-sqlite-open": unsupported("readOpenCodeDatabase"),
+    "session-scanner-opencode-sqlite-open": [
+        "export const openOpenCodeDatabaseReadonly = (path) => host.openDatabase?.(path) ?? runtime.unsupported('opening a SQLite snapshot');",
+        "export const readOpenCodeDatabase = ({ dbPath, read }) => { const db = openOpenCodeDatabaseReadonly(dbPath); try { return read(db); } finally { db.close(); } };",
+        "export const openCodeDatabaseScanIssue = (path) => ({ kind: 'scope', path });",
+    ].join("\n"),
     "stream-json/core/utils/flex-assembler.js": "export const { FlexAssembler, arrayRule, objectRule } = runtime;",
     "stream-json/core/parser.js": "export default runtime.parser;",
     "stream-chain/exec.js": "export default runtime.exec;",
@@ -56,6 +66,11 @@ const adapters: Readonly<Record<string, string>> = {
 const replaceHostModules: EsbuildPlugin = {
     name: "clayton-orca-vault-host",
     setup(builder) {
+        builder.onLoad({ filter: /transcript-hermes-sqlite\.ts$/ }, async ({ path }) => ({
+            contents: (await readFile(path, "utf8")).concat("\nexport { hermesChatMessages };"),
+            loader: "ts",
+            resolveDir: dirname(path),
+        }));
         builder.onResolve({ filter: /^(node:|stream-json\/|stream-chain\/|@noble\/hashes\/)/ }, ({ path }) => ({
             path,
             namespace: "orca-host",
@@ -70,7 +85,7 @@ const replaceHostModules: EsbuildPlugin = {
             const contents = adapters[path];
             return contents === undefined
                 ? { errors: [{ text: `Unbound Orca runtime module: ${path}` }] }
-                : { contents };
+                : { contents, resolveDir: source };
         });
     },
 };
@@ -80,6 +95,15 @@ async function bundleVault(): Promise<string> {
         absWorkingDir: source,
         stdin: {
             contents: [
+                'export { HERMES_PROFILE_NAME } from "./shared/agent-launch/startup/hermes-profile.ts";',
+                'export { listHermesSqliteSessions, parseHermesSqliteSession } from "./main/ai-vault/scanners/hermes/session-scanner-hermes-sqlite.ts";',
+                'export { readHermesSchema } from "./main/ai-vault/scanners/hermes/hermes-state-db-schema.ts";',
+                'export { readHermesConversation } from "./main/ai-vault/scanners/hermes/hermes-state-db-conversations.ts";',
+                'export { displayedMessages, readMessageIdentities, readMessageBodies } from "./main/ai-vault/scanners/hermes/hermes-state-db-messages.ts";',
+                'export { hermesChatMessages } from "./main/native-chat/transcript-history/hermes/transcript-hermes-sqlite.ts";',
+                'export { listOpenCodeSqliteSessions } from "./main/ai-vault/scanners/opencode/sqlite/session-scanner-opencode-sqlite-list.ts";',
+                'export { readOpenCodeTranscriptPage } from "./main/native-chat/transcript-history/opencode/transcript-opencode-sqlite-query.ts";',
+                'export { splitOpenCodeSqliteCandidate } from "./shared/agent-session/lifecycle/provider-handles/opencode-sqlite-session-path.ts";',
                 'export { parseAgentSessionFile } from "./main/ai-vault/parsing/session-scanner-agent-parser.ts";',
                 'export { createAntigravitySessionResumeState } from "./main/ai-vault/scanners/antigravity/session-scanner-antigravity-parser.ts";',
                 'export { ANTIGRAVITY_ACP_HOME, ANTIGRAVITY_HISTORY_ROOTS } from "./shared/agent-session/lifecycle/provider-handles/antigravity-session-origin.ts";',

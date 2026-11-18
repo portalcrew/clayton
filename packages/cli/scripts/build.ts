@@ -1,5 +1,5 @@
 import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { build } from "esbuild";
 import { thirdPartyNotices } from "../../../scripts/third-party-notices.ts";
 
@@ -28,43 +28,7 @@ for (const [name, version] of Object.entries(
 
 /** Bundles the CLI and its SQLite reader as ESM entry points. The PTY stays external because it ships native binaries. */
 const result = await build({
-    entryPoints: {
-        cli: "src/cli/entrypoint.ts",
-        "sqlite-reader": "src/host/sqlite-reader.ts",
-        "sqlite-history-reader": "src/host/sqlite-history-reader.ts",
-    },
-    plugins: [
-        {
-            name: "clayton-orca-sqlite",
-            setup(builder) {
-                builder.onResolve({ filter: /^virtual:clayton-orca-sqlite$/ }, ({ path }) => ({
-                    path,
-                    namespace: "orca-sqlite",
-                }));
-                builder.onLoad({ filter: /transcript-hermes-sqlite\.ts$/ }, ({ path }) => ({
-                    contents: readFileSync(path, "utf8").concat("\nexport { hermesChatMessages };"),
-                    loader: "ts",
-                    resolveDir: dirname(path),
-                }));
-                builder.onLoad({ filter: /.*/, namespace: "orca-sqlite" }, () => ({
-                    resolveDir: join(root, "vendor/orca/src"),
-                    contents: [
-                        'export { getHermesHome } from "./main/hermes/hermes-default-home.ts";',
-                        'export { HERMES_PROFILE_NAME, hermesProfileRoot } from "./shared/agent-launch/startup/hermes-profile.ts";',
-                        'export { listHermesSqliteSessions, parseHermesSqliteSession } from "./main/ai-vault/scanners/hermes/session-scanner-hermes-sqlite.ts";',
-                        'export { readHermesSchema } from "./main/ai-vault/scanners/hermes/hermes-state-db-schema.ts";',
-                        'export { readHermesConversation } from "./main/ai-vault/scanners/hermes/hermes-state-db-conversations.ts";',
-                        'export { displayedMessages, readMessageIdentities, readMessageBodies } from "./main/ai-vault/scanners/hermes/hermes-state-db-messages.ts";',
-                        'export { hermesChatMessages } from "./main/native-chat/transcript-history/hermes/transcript-hermes-sqlite.ts";',
-                        'export { readOpenCodeDatabase } from "./main/ai-vault/scanners/opencode/sqlite/session-scanner-opencode-sqlite-open.ts";',
-                        'export { listOpenCodeSqliteSessions } from "./main/ai-vault/scanners/opencode/sqlite/session-scanner-opencode-sqlite-list.ts";',
-                        'export { readOpenCodeTranscriptPage } from "./main/native-chat/transcript-history/opencode/transcript-opencode-sqlite-query.ts";',
-                        'export { splitOpenCodeSqliteCandidate } from "./shared/agent-session/lifecycle/provider-handles/opencode-sqlite-session-path.ts";',
-                    ].join("\n"),
-                }));
-            },
-        },
-    ],
+    entryPoints: { cli: "src/cli/entrypoint.ts", "sqlite-reader": "src/host/sqlite-reader.ts" },
     outdir: "dist",
     bundle: true,
     platform: "node",
@@ -82,19 +46,8 @@ writeFileSync(
     join(packageDirectory, "THIRD-PARTY-NOTICES.txt"),
     thirdPartyNotices(
         "The Clayton CLI",
-        Object.keys(result.metafile.inputs)
-            .filter((input) => !input.startsWith("orca-sqlite:"))
-            .map((input) => join(packageDirectory, input)),
+        Object.keys(result.metafile.inputs).map((input) => join(packageDirectory, input)),
     ),
 );
 copyFileSync(join(root, "LICENSE"), join(packageDirectory, "LICENSE"));
-writeFileSync(
-    join(packageDirectory, "NOTICE"),
-    [
-        readFileSync(join(root, "NOTICE"), "utf8").trim(),
-        "Bundled Orca history reader (MIT)",
-        readFileSync(join(root, "vendor/orca/LICENSE"), "utf8").trim(),
-    ]
-        .join("\n\n")
-        .concat("\n"),
-);
+copyFileSync(join(root, "NOTICE"), join(packageDirectory, "NOTICE"));

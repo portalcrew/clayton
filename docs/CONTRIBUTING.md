@@ -53,10 +53,12 @@ computer's encrypted file connection. Reuse Orca's decoders and views where thei
 through browser adapters. A Zstandard archive's compressed input, decompression window, and decoded contents each
 have a 32 MiB limit. Clayton keeps the uncompressed rollout when both forms exist at the same location.
 
-ZCode and Hermes require a CLI with the bundled Orca SQLite reader. It runs the pinned upstream queries against the
-local database and returns visible transcript pages. For Hermes, the reader discovers the default and named profiles,
-combines compression continuations, and uses Orca's display projection before paging. Use the bundled CLI from a local
-build to test these paths. Older CLIs continue to use the existing file and SQLite interfaces.
+ZCode and Hermes use the CLI's generic SQLite snapshot capability. The CLI opens a regular database read-only and
+backs up a consistent view of the main database and its committed WAL changes. The browser receives the snapshot
+through its authorized, encrypted management connection and loads it in SQLite WebAssembly. Orca handles session
+discovery, transcript projection, and pagination in the browser. The snapshot limit is 32 MiB, and the browser opens
+Hermes stores in the standard installation directories and their named profiles. Older CLIs continue to support
+history sources that use the existing file and SQLite interfaces.
 
 The browser uses Orca's transcript window, scroll behavior, and disclosure state to display saved turns. It keeps the
 last turn mounted so live file updates can resize it while a reader browses older turns. Orca selects each turn's

@@ -88,7 +88,6 @@ declare module "virtual:clayton-orca-vault" {
             options: {
                 readonly claudeProfileProjectsDirs: readonly string[];
                 readonly claudeProjectsDir?: string | undefined;
-                readonly additionalCodexSessionsDirs?: readonly string[] | undefined;
             },
             wslHomes: readonly string[],
         ) => readonly string[];

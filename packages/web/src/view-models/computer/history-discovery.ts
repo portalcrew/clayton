@@ -46,7 +46,6 @@ interface OrcaSearchOptions {
     readonly prefix?: string;
     readonly suffix?: string;
     readonly includes?: (entry: FileSearchEntry) => boolean;
-    readonly additionalCodexSessionsDir?: string;
     readonly claudeProjectsDir?: string;
 }
 
@@ -72,10 +71,6 @@ export function orcaHistoryFiles(agent: string, options: OrcaSearchOptions): Dis
                 claudeProfileProjectsDirs: [],
                 claudeProjectsDir:
                     options.claudeProjectsDir === undefined ? undefined : `${home}/${options.claudeProjectsDir}`,
-                additionalCodexSessionsDirs:
-                    options.additionalCodexSessionsDir === undefined
-                        ? undefined
-                        : [`${home}/${options.additionalCodexSessionsDir}`],
             },
             [],
         );

@@ -1,6 +1,5 @@
 import type { FileClient } from "@clayton/client";
 import { decodeCodeBuddyTranscript } from "./codebuddy-transcript.ts";
-import { codexArchive, discoverCodexHistory } from "./codex-archive.ts";
 import { decodeCodexTranscript } from "./codex-transcript.ts";
 import { antigravityHistory } from "./history-antigravity.ts";
 import { devinHistory } from "./history-devin.ts";
@@ -63,11 +62,6 @@ interface PagedHistoryAgent {
 interface FileHistoryAgent {
     readonly label: string;
     readonly decode: DecodeHistoryPage;
-    readonly archive?: {
-        readonly matches: (path: string) => boolean;
-        readonly readHead: (files: FileClient, path: string, signal: AbortSignal) => Promise<string>;
-        readonly readPage: ReadHistoryPage;
-    };
     readonly enrichTitle?: (session: HistorySession, text: string, signal: AbortSignal) => Promise<HistorySession>;
     readonly metadata: ReadHistoryMetadata;
     readonly discover: DiscoverHistoryFiles;
@@ -77,13 +71,11 @@ type HistoryReader =
     | { readonly kind: "page"; readonly readPage: ReadHistoryPage }
     | { readonly kind: "window"; readonly decode: DecodeHistoryPage };
 
-export function selectHistoryReader(agent: HistoryAgent, path: string): HistoryReader {
+export function selectHistoryReader(agent: HistoryAgent): HistoryReader {
     if ("paged" in agent) {
         return { kind: "page", readPage: agent.paged.readPage };
     }
-    return agent.archive?.matches(path)
-        ? { kind: "page", readPage: agent.archive.readPage }
-        : { kind: "window", decode: agent.decode };
+    return { kind: "window", decode: agent.decode };
 }
 
 function orcaPage(decoder: DecodeRecord) {
@@ -109,8 +101,7 @@ export const historyAgents = {
         label: "Codex",
         decode: decodeCodexTranscript,
         metadata: codexHistoryMetadata,
-        archive: codexArchive,
-        discover: discoverCodexHistory,
+        discover: orcaHistoryFiles("codex", { depth: 3, prefix: "rollout-", suffix: ".jsonl" }),
     },
     claude: {
         label: "Claude Code",

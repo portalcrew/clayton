@@ -109,18 +109,16 @@ export function createAgentHistoryStore(files: FileClient, agentId: HistoryAgent
             if ("paged" in agent) {
                 return;
             }
-            const { metadata, enrichTitle, archive } = agent;
+            const { metadata, enrichTitle } = agent;
             const entries = list.sessions.filter((session) => list.pendingTitles.has(session.path));
             for (let index = 0; index < entries.length && !signal.aborted; index += 3) {
                 await Promise.all(
                     entries.slice(index, index + 3).map(async (entry) => {
                         const deadline = AbortSignal.any([signal, AbortSignal.timeout(5000)]);
-                        const head = await (archive?.matches(entry.path)
-                            ? archive.readHead(files, entry.path, deadline)
-                            : files
-                                  .readRange(entry.path, 0, deadline)
-                                  .then(({ bytes }) => new TextDecoder().decode(bytes))
-                        ).catch(() => "");
+                        const head = await files
+                            .readRange(entry.path, 0, deadline)
+                            .then(({ bytes }) => new TextDecoder().decode(bytes))
+                            .catch(() => "");
                         if (signal.aborted) {
                             return;
                         }
@@ -219,7 +217,7 @@ export function createAgentHistoryStore(files: FileClient, agentId: HistoryAgent
             const controller = new AbortController();
             watching = controller;
             const { signal } = controller;
-            const reader = selectHistoryReader(agent, session.path);
+            const reader = selectHistoryReader(agent);
             if (reader.kind === "page") {
                 set({ phase: { kind: "loading" } });
                 try {
@@ -376,7 +374,7 @@ export function createAgentHistoryStore(files: FileClient, agentId: HistoryAgent
             }
             const signal = begin();
             set({ phase: { ...phase, older: { kind: "loading", scanned: 0 }, problem: null } });
-            const reader = selectHistoryReader(agent, phase.session.path);
+            const reader = selectHistoryReader(agent);
             let before = phase.offset;
             const seen = new Set([before]);
             try {

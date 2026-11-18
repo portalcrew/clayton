@@ -25,7 +25,7 @@ const bundleLicenses: Plugin = {
                     new URL("./packages/web/src/view-models/computer/orca/LICENSE", import.meta.url),
                     "utf8",
                 );
-                notices.source = `${completeBundleLicenses(notices.source)}\n\n## Orca (Claude transcript helpers)\n\n${orca}`;
+                notices.source = `${completeBundleLicenses(notices.source)}\n\n## Orca (transcript and Markdown helpers)\n\n${orca}`;
             }
         },
     },

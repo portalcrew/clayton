@@ -104,6 +104,7 @@ function size(bytes: number) {
 }
 export function FolderContents({
     listing,
+    revealedName,
     busy,
     onOpen,
     onRefresh,
@@ -113,6 +114,7 @@ export function FolderContents({
     onMore,
 }: {
     readonly listing: DirectoryListing;
+    readonly revealedName: string | null;
     readonly busy: boolean;
     readonly onOpen: (path: string) => void;
     readonly onRefresh: () => void;
@@ -167,7 +169,16 @@ export function FolderContents({
                 ) : (
                     <ul className="divide-y divide-white/5">
                         {listing.entries.map((entry) => (
-                            <li key={entry.path} className="flex min-w-0 items-center gap-1 px-2 py-1">
+                            <li
+                                key={entry.path}
+                                aria-current={entry.name === revealedName ? "true" : undefined}
+                                className="flex min-w-0 items-center gap-1 px-2 py-1 aria-[current=true]:bg-emerald-400/15"
+                                ref={
+                                    entry.name === revealedName
+                                        ? (node) => node?.scrollIntoView?.({ block: "nearest" })
+                                        : undefined
+                                }
+                            >
                                 {entry.kind === "directory" ? (
                                     <Folder aria-hidden="true" className="mx-2 size-5 shrink-0 text-emerald-300" />
                                 ) : (

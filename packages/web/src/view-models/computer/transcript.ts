@@ -62,6 +62,23 @@ function block(value: unknown): TranscriptBlock {
     return { kind: "unknown", label: textValue(value["type"])?.slice(0, 80) ?? "Unknown content" };
 }
 
+export function claudeUserMessage(value: Record<string, unknown>): unknown {
+    if (value["type"] !== "user" || value["isMeta"] === true || value["isSidechain"] === true) {
+        return undefined;
+    }
+    return claudeContent(value);
+}
+
+function claudeContent(value: Record<string, unknown>): unknown {
+    return record(value["message"]) ? value["message"]["content"] : value["content"];
+}
+
+export function lastDialogueId(rows: readonly TranscriptRow[]): string | undefined {
+    return rows.findLast(
+        ({ role, blocks }) => role !== "system" && blocks.some(({ kind }) => kind === "text" || kind === "attachment"),
+    )?.id;
+}
+
 export function decodeClaudeTranscript(text: string, pageOffset: number): readonly TranscriptRow[] {
     const rows: TranscriptRow[] = [];
     for (const [index, line] of text.split("\n").entries()) {
@@ -69,20 +86,13 @@ export function decodeClaudeTranscript(text: string, pageOffset: number): readon
         try {
             value = JSON.parse(line);
         } catch {
-            if (line.trim() && line.startsWith("{") && line.trimEnd().endsWith("}")) {
-                rows.push({
-                    id: `${pageOffset}:${index}`,
-                    role: "system",
-                    blocks: [{ kind: "unknown", label: "Unreadable entry" }],
-                });
-            }
             continue;
         }
-        if (!record(value)) {
+        if (!record(value) || value["isSidechain"] === true || value["isMeta"] === true) {
             continue;
         }
         const id = `${pageOffset}:${index}`;
-        const content = record(value["message"]) ? value["message"]["content"] : value["content"];
+        const content = claudeContent(value);
         if (value["isCompactSummary"] === true || value["type"] === "summary") {
             rows.push({
                 id,
@@ -92,26 +102,14 @@ export function decodeClaudeTranscript(text: string, pageOffset: number): readon
                 ],
             });
         } else if (value["type"] === "user" || value["type"] === "assistant") {
-            const blocks = (Array.isArray(content) ? content : [content]).map(block);
-            rows.push({ id, role: value["type"], blocks });
-        } else if (value["type"] === "system") {
-            rows.push({
-                id,
-                role: "system",
-                blocks: [
-                    typeof content === "string"
-                        ? block(content)
-                        : { kind: "unknown", label: textValue(value["subtype"]) ?? "System event" },
-                ],
-            });
-        } else if (
-            !["queue-operation", "progress", "file-history-snapshot", "last-prompt"].includes(String(value["type"]))
-        ) {
-            rows.push({
-                id,
-                role: "system",
-                blocks: [{ kind: "unknown", label: textValue(value["type"])?.slice(0, 80) ?? "Unknown entry" }],
-            });
+            const blocks = (Array.isArray(content) ? content : [content])
+                .map(block)
+                .filter(({ kind }) => kind !== "unknown");
+            if (blocks.length > 0) {
+                rows.push({ id, role: value["type"], blocks });
+            }
+        } else if (value["type"] === "system" && textValue(content) !== null) {
+            rows.push({ id, role: "system", blocks: [block(content)] });
         }
     }
     return rows;

@@ -56,8 +56,13 @@ test("Given a new Clayton host, When its owner opens two shells, Then both can b
         await secondPane.findByText("Live");
         expect(firstPane.getByRole("button", { name: label, pressed: true })).toBeTruthy();
         expect(secondPane.getByRole("button", { name: `${label} (2)`, pressed: true })).toBeTruthy();
-        await user.selectOptions(secondMode, "agents");
-        expect(secondPane.getByRole("region", { name: "Agent history" })).toBeTruthy();
+        expect(
+            within(secondMode)
+                .getAllByRole("option")
+                .map((option) => option.textContent),
+        ).toEqual(["Terminals", "Files", "Codex", "Claude Code", "CodeBuddy"]);
+        await user.selectOptions(secondMode, "codex");
+        expect(secondPane.getByRole("region", { name: "Codex history" })).toBeTruthy();
         expect(firstPane.getByText("Live")).toBeTruthy();
         await user.click(firstPane.getByRole("button", { name: "Files" }));
         expect(await secondPane.findByRole("region", { name: "Files" })).toBeTruthy();

@@ -15,7 +15,12 @@ import { type ComputerNavigationStore, createComputerNavigationStore } from "../
 import { createFileExplorerStore, type FileExplorerStore } from "../terminal/file-explorer-store.ts";
 import { createTerminalStore, type TerminalStore } from "../terminal/terminal-store.ts";
 
-import { type AgentHistoryStore, createAgentHistoryStore } from "./agent-history-store.ts";
+import {
+    type AgentHistoryStore,
+    createAgentHistoryStore,
+    type HistoryAgentId,
+    historyAgentOptions,
+} from "./agent-history-store.ts";
 import { createSharingStore, type SharingStore } from "./sharing-store.ts";
 import { detectShellChoices, type ShellChoice } from "./shell-profiles.ts";
 
@@ -29,7 +34,13 @@ export type WorkspacePaneId = "first" | "second";
 export type WorkspacePane =
     | { readonly kind: "terminals" }
     | { readonly kind: "files"; readonly store: FileExplorerStore }
-    | { readonly kind: "agents"; readonly store: AgentHistoryStore };
+    | { readonly kind: HistoryAgentId; readonly store: AgentHistoryStore };
+export const workspacePaneOptions = [
+    { id: "terminals", label: "Terminals" },
+    { id: "files", label: "Files" },
+    ...historyAgentOptions,
+] as const;
+
 const paneIds = ["first", "second"] as const;
 
 type Phase =
@@ -58,6 +69,7 @@ interface ComputerState {
     readonly open: () => void;
     readonly close: () => void;
     readonly showList: (pane: WorkspacePaneId) => void;
+    readonly revealFile: (id: WorkspacePaneId, path: string) => void;
     readonly setPane: (pane: WorkspacePaneId, kind: WorkspacePane["kind"]) => void;
     readonly showSharing: () => void;
     readonly showProfiles: (pane: WorkspacePaneId) => void;
@@ -129,9 +141,12 @@ export function createTerminalManagementStore(application: ClaytonApplication, c
                     ? { kind }
                     : kind === "files"
                       ? { kind, store: createFiles() }
-                      : { kind, store: createAgentHistoryStore(connection.files) };
+                      : {
+                            kind,
+                            store: createAgentHistoryStore(connection.files, kind, application.clipboard.writeText),
+                        };
             set({ phase: { ...phase, panes: { ...phase.panes, [id]: pane } } });
-            if (pane.kind === "files") {
+            if (pane.kind !== "terminals") {
                 pane.store.getState().open();
             }
         };
@@ -369,6 +384,17 @@ export function createTerminalManagementStore(application: ClaytonApplication, c
             close,
             showList: (pane) => showDialog({ kind: "list", pane }),
             setPane,
+            revealFile: (id, path) => {
+                const target = id === "first" ? "second" : "first";
+                setPane(target, "files");
+                const phase = get().phase;
+                if (phase.kind === "ready") {
+                    const pane = phase.panes[target];
+                    if (pane.kind === "files") {
+                        pane.store.getState().reveal(path);
+                    }
+                }
+            },
             showSharing: () => {
                 if (get().phase.kind !== "ready") {
                     return;

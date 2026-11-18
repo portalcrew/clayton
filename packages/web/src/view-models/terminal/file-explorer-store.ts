@@ -17,7 +17,9 @@ interface ExplorerState {
     readonly folder: FolderState;
     readonly path: string;
     readonly operation: FileOperation;
+    readonly revealedName: string | null;
     readonly open: () => void;
+    readonly reveal: (path: string) => void;
     readonly navigate: (path: string) => void;
     readonly refresh: () => void;
     readonly loadMore: () => void;
@@ -44,7 +46,7 @@ export function createFileExplorerStore(getClient: () => FileClient | null, clip
         return current;
     };
     return createStore<ExplorerState>()((set, get) => {
-        const navigate = async (path: string) => {
+        const navigate = async (path: string, revealedName: string | null = null) => {
             if (lifetime === null) {
                 return;
             }
@@ -53,7 +55,7 @@ export function createFileExplorerStore(getClient: () => FileClient | null, clip
             const controller = new AbortController();
             active = controller;
             const signal = AbortSignal.any([controller.signal, lifetime.signal, AbortSignal.timeout(30_000)]);
-            set({ path, folder: { kind: "loading" } });
+            set({ path, revealedName, folder: { kind: "loading" } });
             try {
                 const listing = await client().list(path, signal);
                 if (!signal.aborted) {
@@ -107,6 +109,7 @@ export function createFileExplorerStore(getClient: () => FileClient | null, clip
         return {
             folder: { kind: "loading" },
             path: getClient()?.root() ?? "",
+            revealedName: null,
             operation: { kind: "idle", notice: "" },
             open: () => {
                 lifetime?.abort();
@@ -115,6 +118,17 @@ export function createFileExplorerStore(getClient: () => FileClient | null, clip
                     set({ folder: { kind: "unsupported" } });
                 } else {
                     void navigate(getClient()?.root() ?? "");
+                }
+            },
+            reveal: (path) => {
+                if (get().operation.kind === "running") {
+                    return;
+                }
+                const index = path.lastIndexOf("/");
+                const name = path.slice(index + 1);
+                const parent = path.slice(0, index + 1);
+                if (name !== "" && parent !== "") {
+                    void navigate(parent, name);
                 }
             },
             navigate: (path) => {

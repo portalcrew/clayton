@@ -1,13 +1,15 @@
 import type { ManagementState } from "@clayton/client";
-import { List, Plus, Share2, SquareTerminal, X } from "lucide-react";
+import { List, Monitor, Plus, Share2, SquareTerminal, X } from "lucide-react";
 import { useStore } from "zustand";
 import { Button } from "../../components/ui/button.tsx";
 import { Dialog } from "../../components/ui/dialog.tsx";
 import { Notice } from "../../components/ui/notice.tsx";
-import type {
-    TerminalManagementStore,
-    WorkspacePane,
-    WorkspacePaneId,
+import { SplitPanes } from "../../components/ui/split-panes.tsx";
+import {
+    type TerminalManagementStore,
+    type WorkspacePane,
+    type WorkspacePaneId,
+    workspacePaneOptions,
 } from "../../view-models/computer/terminal-management-store.ts";
 import { FileExplorer } from "../terminal/file-explorer.tsx";
 import { TerminalPage } from "../terminal/terminal-page.tsx";
@@ -16,7 +18,8 @@ import { SharingDialog } from "./sharing-dialog.tsx";
 
 export function ComputerPage({ store }: { readonly store: TerminalManagementStore }) {
     const phase = useStore(store, (state) => state.phase);
-    const { open, showList, showProfiles, showSharing, setPane, confirmClose, dismissDialog, run } = store.getState();
+    const { open, showList, showProfiles, showSharing, setPane, revealFile, confirmClose, dismissDialog, run } =
+        store.getState();
     if (phase.kind === "connecting") {
         return <Notice title="Connecting to the computer…" />;
     }
@@ -41,8 +44,8 @@ export function ComputerPage({ store }: { readonly store: TerminalManagementStor
         if (pane.kind === "files") {
             return <FileExplorer store={pane.store} />;
         }
-        if (pane.kind === "agents") {
-            return <AgentHistoryPanel store={pane.store} />;
+        if (pane.kind !== "terminals") {
+            return <AgentHistoryPanel store={pane.store} onRevealFile={(path) => revealFile(id, path)} />;
         }
         const selected = phase.selected[id];
         const terminal = phase.list.terminals.find(({ id }) => id === selected?.id);
@@ -77,9 +80,42 @@ export function ComputerPage({ store }: { readonly store: TerminalManagementStor
             </div>
         );
     };
+    const workspacePane = (id: WorkspacePaneId) => {
+        const pane = phase.panes[id];
+        const label = id === "first" ? "First pane" : "Second pane";
+        return (
+            <section id={`workspace-${id}`} aria-label={label} className="flex min-h-0 min-w-0 flex-col bg-[#0b0d10]">
+                <div className="shrink-0 border-b border-white/10 px-3 py-1.5">
+                    <select
+                        aria-label={label}
+                        className="min-h-9 rounded border border-white/15 bg-zinc-950 px-2 text-sm text-zinc-200 focus-visible:outline-emerald-400"
+                        value={pane.kind}
+                        onChange={(event) => {
+                            const value = event.currentTarget.value;
+                            const option = workspacePaneOptions.find(({ id }) => id === value);
+                            if (option !== undefined) {
+                                setPane(id, option.id);
+                            }
+                        }}
+                    >
+                        {workspacePaneOptions.map(({ id, label }) => (
+                            <option key={id} value={id}>
+                                {label}
+                            </option>
+                        ))}
+                    </select>
+                </div>
+                <div className="min-h-0 min-w-0 flex-1 overflow-hidden">{paneContent(id, pane)}</div>
+            </section>
+        );
+    };
     return (
         <div className="flex h-dvh flex-col bg-[#0b0d10] text-zinc-200">
-            <header className="flex shrink-0 justify-end border-b border-white/10 px-3 py-1.5">
+            <header className="flex shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-[#101317] px-3 py-1.5">
+                <h1 className="flex min-w-0 items-center gap-2 text-sm font-medium text-zinc-100">
+                    <Monitor aria-hidden="true" className="size-4 shrink-0 text-zinc-400" />
+                    Computer workspace
+                </h1>
                 <Button variant="secondary" onClick={showSharing}>
                     <Share2 aria-hidden="true" className="size-4" />
                     Share computer
@@ -90,34 +126,7 @@ export function ComputerPage({ store }: { readonly store: TerminalManagementStor
                     {phase.problem}
                 </p>
             )}
-            <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 grid-rows-2 gap-px bg-white/10 lg:grid-cols-2 lg:grid-rows-1">
-                {(["first", "second"] as const).map((id) => {
-                    const label = id === "first" ? "First pane" : "Second pane";
-                    const pane = phase.panes[id];
-                    return (
-                        <section key={id} aria-label={label} className="flex min-h-0 min-w-0 flex-col bg-[#0b0d10]">
-                            <div className="shrink-0 border-b border-white/10 px-3 py-1.5">
-                                <select
-                                    aria-label={label}
-                                    className="min-h-9 rounded border border-white/15 bg-zinc-950 px-2 text-sm text-zinc-200 focus-visible:outline-emerald-400"
-                                    value={pane.kind}
-                                    onChange={(event) => {
-                                        const mode = event.currentTarget.value;
-                                        if (mode === "terminals" || mode === "files" || mode === "agents") {
-                                            setPane(id, mode);
-                                        }
-                                    }}
-                                >
-                                    <option value="terminals">Terminals</option>
-                                    <option value="files">Files</option>
-                                    <option value="agents">Agents</option>
-                                </select>
-                            </div>
-                            <div className="min-h-0 min-w-0 flex-1 overflow-hidden">{paneContent(id, pane)}</div>
-                        </section>
-                    );
-                })}
-            </div>
+            <SplitPanes first={workspacePane("first")} second={workspacePane("second")} />
             {phase.dialog?.kind === "list" ? (
                 <Dialog
                     title="Terminals"

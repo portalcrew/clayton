@@ -50,6 +50,30 @@ test("Given a host with no terminals, When I open installed shells, Then they ru
         const link = new URL(started.stdout.match(/https?:\/\/[^\s]+\/computer\/[^\s]+#[^\s]+/u)?.[0] ?? "");
         await page.goto(link.href);
         await expect(page.getByText("No terminals yet.")).toBeVisible();
+        const firstPane = page.getByRole("region", { name: "First pane" });
+        const divider = page.getByRole("separator", { name: "Resize workspace panes" });
+        const original = await firstPane.boundingBox();
+        const handle = await divider.boundingBox();
+        if (original === null || handle === null) {
+            throw new Error("Expected a visible split workspace");
+        }
+        await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(
+            handle.x + handle.width / 2 + (isMobile ? 0 : 85),
+            handle.y + handle.height / 2 + (isMobile ? 65 : 0),
+        );
+        await page.mouse.up();
+        const resized = await firstPane.boundingBox();
+        expect(isMobile ? resized?.height : resized?.width).toBeGreaterThan(
+            isMobile ? original.height : original.width,
+        );
+        await divider.press(isMobile ? "ArrowUp" : "ArrowLeft");
+        const keyboardResized = await firstPane.boundingBox();
+        expect(isMobile ? keyboardResized?.height : keyboardResized?.width).toBeLessThan(
+            isMobile ? (resized?.height ?? 0) : (resized?.width ?? 0),
+        );
+        await divider.press("Enter");
         const showList = async () => {
             if (isMobile) {
                 await page.getByRole("button", { name: "Terminals", exact: true }).click();

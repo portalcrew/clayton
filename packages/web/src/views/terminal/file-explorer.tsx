@@ -16,6 +16,7 @@ export function FileExplorer({ store, onClose }: { readonly store: FileExplorerS
             {state.folder.kind === "ready" || state.folder.kind === "more" ? (
                 <FolderContents
                     listing={state.folder.listing}
+                    revealedName={state.revealedName}
                     busy={busy}
                     onOpen={state.navigate}
                     onRefresh={state.refresh}

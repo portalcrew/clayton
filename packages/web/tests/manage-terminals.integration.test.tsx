@@ -32,6 +32,10 @@ test("Given a new Clayton host, When its owner opens two shells, Then both can b
         const label = shell.textContent;
         await user.click(shell);
         await screen.findByText("Live");
+        const logs = await runClayton(["logs"], directory.path);
+        expect(logs.code).toBe(0);
+        expect(logs.stdout).toMatch(/Executable probe completed: [1-9]\d* of [1-9]\d* candidates found in \d+ ms\./u);
+        expect(logs.stdout).toMatch(/Terminal launch completed in \d+ ms\./u);
         await user.click(screen.getByRole("button", { name: "New terminal" }));
         await user.click(
             await within(screen.getByRole("dialog", { name: "New terminal" })).findByRole("button", { name: label }),

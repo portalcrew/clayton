@@ -21,7 +21,15 @@ const RECIPIENTS: readonly { readonly value: SharingRecipient; readonly label: s
     { value: "agent", label: "An AI agent" },
 ];
 
-export function SharingDialog({ store, onClose }: { readonly store: SharingStore; readonly onClose: () => void }) {
+export function SharingDialog({
+    store,
+    onClose,
+    sharesHistory,
+}: {
+    readonly store: SharingStore;
+    readonly onClose: () => void;
+    readonly sharesHistory: boolean;
+}) {
     const recipient = useStore(store, (state) => state.recipient);
     const term = useStore(store, (state) => state.term);
     const link = useStore(store, (state) => state.link);
@@ -36,7 +44,10 @@ export function SharingDialog({ store, onClose }: { readonly store: SharingStore
             <div className="space-y-5">
                 <p role="alert" className="flex gap-2 rounded-lg bg-amber-400/10 p-3 text-sm text-amber-200">
                     <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-                    Anyone who opens this link can open, create, and close terminals and run commands as you.
+                    <span>
+                        Anyone who opens this link can open, create, and close terminals and run commands as you.
+                        {sharesHistory && " They can also read the agent history enabled on this computer."}
+                    </span>
                 </p>
                 <ChoiceGroup
                     legend="Share with"

@@ -6,11 +6,13 @@ import { Dialog } from "../../components/ui/dialog.tsx";
 import { Notice } from "../../components/ui/notice.tsx";
 import type { TerminalManagementStore } from "../../view-models/computer/terminal-management-store.ts";
 import { TerminalPage } from "../terminal/terminal-page.tsx";
+import { AgentHistoryDialog } from "./agent-history-dialog.tsx";
 import { SharingDialog } from "./sharing-dialog.tsx";
 
 export function ComputerPage({ store }: { readonly store: TerminalManagementStore }) {
     const phase = useStore(store, (state) => state.phase);
-    const { open, showList, showProfiles, showSharing, confirmClose, dismissDialog, run } = store.getState();
+    const { open, showList, showProfiles, showSharing, showHistory, confirmClose, dismissDialog, run } =
+        store.getState();
     if (phase.kind === "connecting") {
         return <Notice title="Connecting to the computer…" />;
     }
@@ -34,6 +36,12 @@ export function ComputerPage({ store }: { readonly store: TerminalManagementStor
             onClose={confirmClose}
         />
     );
+    const historyButton =
+        (phase.list.historyRoots?.length ?? 0) === 0 ? null : (
+            <Button variant="secondary" onClick={showHistory}>
+                Agents
+            </Button>
+        );
     return (
         <div className="flex h-dvh bg-[#0b0d10] text-zinc-200">
             <aside className="hidden w-60 shrink-0 flex-col border-r border-white/10 bg-white/2 sm:flex lg:w-72">
@@ -41,11 +49,18 @@ export function ComputerPage({ store }: { readonly store: TerminalManagementStor
                 {terminalList}
             </aside>
             <div className="flex min-w-0 flex-1 flex-col">
-                <header className="flex shrink-0 items-center gap-3 border-b border-white/10 px-3 py-1.5 sm:hidden">
-                    <Button variant="secondary" onClick={showList} disabled={pending}>
+                <header
+                    className={
+                        historyButton === null
+                            ? "flex shrink-0 items-center gap-3 border-b border-white/10 px-3 py-1.5 sm:hidden"
+                            : "flex shrink-0 items-center gap-3 border-b border-white/10 px-3 py-1.5"
+                    }
+                >
+                    <Button className="sm:hidden" variant="secondary" onClick={showList} disabled={pending}>
                         <List aria-hidden="true" className="size-4" />
                         Terminals
                     </Button>
+                    {historyButton}
                 </header>
                 {phase.problem === null ? null : (
                     <p role="alert" className="px-3 py-2 text-sm text-amber-200">
@@ -82,8 +97,15 @@ export function ComputerPage({ store }: { readonly store: TerminalManagementStor
                     {terminalList}
                 </Dialog>
             ) : null}
+            {phase.dialog?.kind === "agent-history" ? (
+                <AgentHistoryDialog store={phase.dialog.store} onClose={dismissDialog} />
+            ) : null}
             {phase.dialog?.kind === "sharing" ? (
-                <SharingDialog store={phase.dialog.store} onClose={dismissDialog} />
+                <SharingDialog
+                    store={phase.dialog.store}
+                    onClose={dismissDialog}
+                    sharesHistory={historyButton !== null}
+                />
             ) : null}
             {phase.dialog?.kind === "new" ||
             phase.dialog?.kind === "detecting-shells" ||

@@ -9,11 +9,26 @@ import {
     type FileRequest,
     type FileResult,
     fileRequestSchema,
+    type HistoryEntry,
     MAX_FILE_BYTES,
 } from "./files.ts";
 import { generateIdentifier } from "./identifiers.ts";
 
 export interface FileClient {
+    readonly listHistory: (
+        root: string,
+        signal: AbortSignal,
+    ) => Promise<{
+        readonly sessions: readonly HistoryEntry[];
+        readonly truncated: boolean;
+    }>;
+    readonly readHistory: (
+        root: string,
+        parts: readonly string[],
+        before: number | undefined,
+        signal: AbortSignal,
+    ) => Promise<{ readonly offset: number; readonly bytes: Uint8Array }>;
+
     readonly probeExecutables: (
         queries: readonly ExecutableQuery[],
         signal: AbortSignal,
@@ -52,7 +67,7 @@ export function createFileClient(send: (requestId: string, request: FileRequest)
     let capability:
         | { readonly kind: "unavailable" }
         | { readonly kind: "ready"; readonly root: string }
-        | { readonly kind: "probe" }
+        | { readonly kind: "management"; readonly executableProbe: boolean; readonly historyRoots: readonly string[] }
         | { readonly kind: "closed" } = { kind: "unavailable" };
     const pending = new Map<
         string,
@@ -66,7 +81,13 @@ export function createFileClient(send: (requestId: string, request: FileRequest)
         if (capability.kind === "closed") {
             throw new ClaytonError("file_connection_closed", "The file connection closed. Reconnect and try again.");
         }
-        if (capability.kind !== (request.operation === "probe-executables" ? "probe" : "ready")) {
+        const supported =
+            request.operation === "probe-executables"
+                ? capability.kind === "management" && capability.executableProbe
+                : request.operation === "history-list" || request.operation === "history-read"
+                  ? capability.kind === "management" && capability.historyRoots.includes(request.root)
+                  : capability.kind === "ready";
+        if (!supported) {
             throw new ClaytonError("files_unsupported", "File explorer needs an updated Clayton CLI on this computer.");
         }
         if (pending.size >= 8) {
@@ -117,6 +138,32 @@ export function createFileClient(send: (requestId: string, request: FileRequest)
         }
     };
     const client: FileClient = {
+        listHistory: async (root, signal) => {
+            const result = await call({ operation: "history-list", root }, signal);
+            if (result.kind !== "history-index") {
+                throw invalid();
+            }
+            return result;
+        },
+        readHistory: async (root, parts, before, signal) => {
+            const result = await call(
+                {
+                    operation: "history-read",
+                    root,
+                    parts: [...parts],
+                    ...(before === undefined ? {} : { before }),
+                },
+                signal,
+            );
+            if (result.kind !== "history-page") {
+                throw invalid();
+            }
+            const bytes = decodeBase64Url(result.data);
+            if (bytes === null) {
+                throw invalid();
+            }
+            return { offset: result.offset, bytes };
+        },
         probeExecutables: async (queries, signal) => {
             const result = await call({ operation: "probe-executables", queries: [...queries] }, signal);
             if (result.kind !== "executables" || result.found.length !== queries.length) {
@@ -206,8 +253,8 @@ export function createFileClient(send: (requestId: string, request: FileRequest)
     };
     return {
         client,
-        enableProbe: () => {
-            capability = { kind: "probe" };
+        enableManagement: (executableProbe: boolean, historyRoots: readonly string[]) => {
+            capability = { kind: "management", executableProbe, historyRoots };
         },
         enable: (path: string | null) => {
             capability = path === null ? { kind: "unavailable" } : { kind: "ready", root: path };

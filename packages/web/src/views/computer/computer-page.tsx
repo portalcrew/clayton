@@ -19,7 +19,7 @@ export function ComputerPage({ store }: { readonly store: TerminalManagementStor
     }
 
     const pending = phase.operation !== null;
-    const opening = phase.operation?.action === "create" || phase.operation?.action === "open";
+    const opening = phase.operation !== null && phase.operation.action !== "close";
     const selected = phase.list.terminals.find(({ id }) => id === phase.selected?.id);
     const closing = phase.dialog?.kind === "close" ? phase.dialog.id : null;
     const closeTarget = phase.list.terminals.find(({ id }) => id === closing);
@@ -85,22 +85,34 @@ export function ComputerPage({ store }: { readonly store: TerminalManagementStor
             {phase.dialog?.kind === "sharing" ? (
                 <SharingDialog store={phase.dialog.store} onClose={dismissDialog} />
             ) : null}
-            {phase.dialog?.kind === "new" ? (
+            {phase.dialog?.kind === "new" ||
+            phase.dialog?.kind === "detecting-shells" ||
+            phase.dialog?.kind === "shell-probe-failed" ||
+            phase.dialog?.kind === "shell-probe-unsupported" ? (
                 <Dialog
                     title="New terminal"
                     description="Choose a shell installed on this computer."
                     onClose={dismissDialog}
                 >
-                    {phase.list.profiles.length === 0 ? (
+                    {phase.dialog.kind === "detecting-shells" ? (
+                        <p role="status">Checking installed shells…</p>
+                    ) : phase.dialog.kind === "shell-probe-unsupported" ? (
+                        <p>
+                            Update Clayton on this computer with <code>npx @portalcrew/clayton@latest restart</code>.
+                        </p>
+                    ) : phase.dialog.kind === "shell-probe-failed" ? (
+                        <div>
+                            <p>Could not check installed shells.</p>
+                            <Button variant="secondary" onClick={showProfiles}>
+                                Try again
+                            </Button>
+                        </div>
+                    ) : phase.dialog.choices.length === 0 ? (
                         <p>No supported shells were detected.</p>
                     ) : (
                         <div className="grid gap-2">
-                            {phase.list.profiles.map(({ id, label }) => (
-                                <Button
-                                    key={id}
-                                    variant="secondary"
-                                    onClick={() => run({ action: "create", profileId: id })}
-                                >
+                            {phase.dialog.choices.map(({ id, label, request }) => (
+                                <Button key={id} variant="secondary" onClick={() => run(request)}>
                                     {label}
                                 </Button>
                             ))}

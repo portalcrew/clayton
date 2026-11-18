@@ -11,6 +11,7 @@ import {
     type ManagementRequest,
     managementLink,
 } from "@clayton/client";
+import { resolveExecutable } from "../host/resolve-executable.ts";
 import { type Sharing, startSharing } from "../host/sharing.ts";
 import { detectShellProfiles, type ShellProfile } from "../host/shell-profiles.ts";
 import {
@@ -49,6 +50,7 @@ export function createTerminalManager(options: {
     const state = (): ManagementReply => ({
         kind: "management.state",
         state: {
+            executableProbe: process.platform === "win32" ? "windows" : "unix",
             profiles: current?.profiles.map(({ id, label }) => ({ id, label })) ?? [],
             terminals: [...terminals.values()].map(({ identity, label }) => ({ id: identity.computerId, label })),
         },
@@ -114,7 +116,7 @@ export function createTerminalManager(options: {
 
     const handle = async (request: ManagementRequest, operation: AbortSignal): Promise<ManagementReply> => {
         operation.throwIfAborted();
-        if (request.action !== "create") {
+        if (request.action === "open" || request.action === "close") {
             const target = terminals.get(request.terminalId);
             if (target === undefined) {
                 return failure("terminal_missing");
@@ -127,8 +129,23 @@ export function createTerminalManager(options: {
             return state();
         }
 
-        const profile = current?.profiles.find((shell) => shell.id === request.profileId);
-        if (profile === undefined || current === null) {
+        if (current === null) {
+            return failure("profile_unavailable");
+        }
+        let profile: Pick<ShellProfile, "command" | "args" | "label"> | undefined;
+        if (request.action === "create") {
+            profile = current.profiles.find((shell) => shell.id === request.profileId);
+        } else {
+            const command = await resolveExecutable(
+                request.executable,
+                current.env,
+                AbortSignal.any([operation, AbortSignal.timeout(5000)]),
+            );
+            if (command !== null) {
+                profile = { command, args: [], label: request.label };
+            }
+        }
+        if (profile === undefined) {
             return failure("profile_unavailable");
         }
         if (terminals.size >= MAX_MANAGED_TERMINALS) {
@@ -190,6 +207,7 @@ export function createTerminalManager(options: {
                     identity,
                     endpoint: {
                         kind: "management",
+                        env,
                         management: {
                             state,
                             request: (request, viewer) => {

@@ -12,7 +12,21 @@ const path = v.pipe(
 const integer = v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(MAX_FILE_BYTES));
 const hash = v.pipe(v.string(), v.regex(/^[a-f0-9]{64}$/u));
 const data = v.pipe(v.string(), v.maxLength((FILE_CHUNK_BYTES * 4) / 3));
+export const executableQuerySchema = v.object({
+    location: v.picklist(["path", "system", "programs", "unix"]),
+    relative: v.pipe(
+        v.string(),
+        v.maxLength(160),
+        v.regex(/^[\w.-]+(?:[ ][\w.-]+)*(?:\/[\w.-]+(?:[ ][\w.-]+)*)*$/u),
+        v.check((name) => name.split("/").every((part) => part !== "." && part !== ".." && !part.endsWith("."))),
+    ),
+});
+export type ExecutableQuery = v.InferOutput<typeof executableQuerySchema>;
 export const fileRequestSchema = v.variant("operation", [
+    v.object({
+        operation: v.literal("probe-executables"),
+        queries: v.pipe(v.array(executableQuerySchema), v.minLength(1), v.maxLength(32)),
+    }),
     v.object({
         operation: v.literal("list"),
         path,
@@ -48,6 +62,7 @@ const fileResultSchema = v.variant("kind", [
         entries: v.pipe(v.array(fileEntrySchema), v.maxLength(500)),
         next: v.nullable(v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(1_000_000))),
     }),
+    v.object({ kind: v.literal("executables"), found: v.pipe(v.array(v.boolean()), v.maxLength(32)) }),
     v.object({ kind: v.literal("accepted") }),
     v.object({ kind: v.literal("saved"), path }),
     v.object({ kind: v.literal("file"), name: v.pipe(v.string(), v.maxLength(1024)), size: integer }),

@@ -110,7 +110,10 @@ export function createFileSession(cwd: string) {
             tail = tail.then(clean, clean).catch(() => undefined);
         }, 120_000);
     };
-    const execute = async (request: FileRequest, signal: AbortSignal): Promise<FileResult> => {
+    const execute = async (
+        request: Exclude<FileRequest, { operation: "probe-executables" }>,
+        signal: AbortSignal,
+    ): Promise<FileResult> => {
         signal.throwIfAborted();
         if (request.operation === "cancel") {
             if (transfer.kind !== "none" && transfer.id === request.id) {
@@ -318,7 +321,7 @@ export function createFileSession(cwd: string) {
         }
     };
     return {
-        request: (request: FileRequest): Promise<FileResult> => {
+        request: (request: Exclude<FileRequest, { operation: "probe-executables" }>): Promise<FileResult> => {
             if (queued >= 4) {
                 return Promise.resolve({
                     kind: "error",

@@ -3,6 +3,7 @@ import { decodeBase64Url, encodeBase64Url } from "./encoding.ts";
 import { ClaytonCancellationError, ClaytonError, ClaytonTimeoutError } from "./errors.ts";
 import {
     type DirectoryListing,
+    type ExecutableQuery,
     FILE_CHUNK_BYTES,
     type FileReply,
     type FileRequest,
@@ -13,6 +14,10 @@ import {
 import { generateIdentifier } from "./identifiers.ts";
 
 export interface FileClient {
+    readonly probeExecutables: (
+        queries: readonly ExecutableQuery[],
+        signal: AbortSignal,
+    ) => Promise<readonly boolean[]>;
     readonly root: () => string | null;
     readonly list: (path: string, signal: AbortSignal, offset?: number) => Promise<DirectoryListing>;
     readonly upload: (
@@ -47,6 +52,7 @@ export function createFileClient(send: (requestId: string, request: FileRequest)
     let capability:
         | { readonly kind: "unavailable" }
         | { readonly kind: "ready"; readonly root: string }
+        | { readonly kind: "probe" }
         | { readonly kind: "closed" } = { kind: "unavailable" };
     const pending = new Map<
         string,
@@ -60,7 +66,7 @@ export function createFileClient(send: (requestId: string, request: FileRequest)
         if (capability.kind === "closed") {
             throw new ClaytonError("file_connection_closed", "The file connection closed. Reconnect and try again.");
         }
-        if (capability.kind === "unavailable") {
+        if (capability.kind !== (request.operation === "probe-executables" ? "probe" : "ready")) {
             throw new ClaytonError("files_unsupported", "File explorer needs an updated Clayton CLI on this computer.");
         }
         if (pending.size >= 8) {
@@ -111,6 +117,13 @@ export function createFileClient(send: (requestId: string, request: FileRequest)
         }
     };
     const client: FileClient = {
+        probeExecutables: async (queries, signal) => {
+            const result = await call({ operation: "probe-executables", queries: [...queries] }, signal);
+            if (result.kind !== "executables" || result.found.length !== queries.length) {
+                throw invalid();
+            }
+            return result.found;
+        },
         root: () => (capability.kind === "ready" ? capability.root : null),
         list: async (path, signal, offset = 0) => {
             const result = await call({ operation: "list", path, offset }, signal);
@@ -193,6 +206,9 @@ export function createFileClient(send: (requestId: string, request: FileRequest)
     };
     return {
         client,
+        enableProbe: () => {
+            capability = { kind: "probe" };
+        },
         enable: (path: string | null) => {
             capability = path === null ? { kind: "unavailable" } : { kind: "ready", root: path };
         },

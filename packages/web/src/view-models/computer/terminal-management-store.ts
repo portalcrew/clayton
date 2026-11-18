@@ -15,6 +15,7 @@ import { type ComputerNavigationStore, createComputerNavigationStore } from "../
 import { createTerminalStore, type TerminalStore } from "../terminal/terminal-store.ts";
 
 import { createSharingStore, type SharingStore } from "./sharing-store.ts";
+import { detectShellChoices, type ShellChoice } from "./shell-profiles.ts";
 
 interface OpenTerminal {
     readonly id: string;
@@ -32,7 +33,10 @@ type Phase =
           readonly operation: ManagementRequest | null;
           readonly dialog:
               | { readonly kind: "list" }
-              | { readonly kind: "new" }
+              | { readonly kind: "detecting-shells" }
+              | { readonly kind: "shell-probe-failed" }
+              | { readonly kind: "shell-probe-unsupported" }
+              | { readonly kind: "new"; readonly choices: readonly ShellChoice[] }
               | { readonly kind: "sharing"; readonly store: SharingStore }
               | { readonly kind: "close"; readonly id: string }
               | null;
@@ -52,7 +56,7 @@ interface ComputerState {
 }
 
 const messages: Readonly<Record<ManagementErrorCode, string>> = {
-    profile_unavailable: "This shell is no longer available. Restart Clayton to detect installed shells.",
+    profile_unavailable: "This shell is no longer available. Open New terminal to check again.",
     terminal_missing: "This terminal has already ended.",
     terminal_limit: "Close a terminal before opening another.",
     operation_failed: "Clayton could not complete this action. Try again.",
@@ -65,6 +69,7 @@ export type TerminalManagementStore = ReturnType<typeof createTerminalManagement
 
 export function createTerminalManagementStore(application: ClaytonApplication, computerId: string) {
     let lifetime: AbortController | null = null;
+    let shellProbe: AbortController | null = null;
     let connection: ViewerConnection | null = null;
     let timer: ReturnType<typeof setTimeout> | null = null;
     let expiration: ReturnType<typeof setTimeout> | null = null;
@@ -96,6 +101,8 @@ export function createTerminalManagementStore(application: ClaytonApplication, c
             }
         };
         const close = () => {
+            shellProbe?.abort();
+            shellProbe = null;
             closeSharing();
             lifetime?.abort();
             lifetime = null;
@@ -278,6 +285,8 @@ export function createTerminalManagementStore(application: ClaytonApplication, c
         };
 
         const showDialog = (dialog: Extract<Phase, { kind: "ready" }>["dialog"]) => {
+            shellProbe?.abort();
+            shellProbe = null;
             const phase = get().phase;
             if (phase.kind === "ready") {
                 closeSharing();
@@ -311,7 +320,32 @@ export function createTerminalManagementStore(application: ClaytonApplication, c
                 showDialog({ kind: "sharing", store });
                 store.getState().start();
             },
-            showProfiles: () => showDialog({ kind: "new" }),
+            showProfiles: () => {
+                const phase = get().phase;
+                if (phase.kind !== "ready" || connection === null || phase.operation !== null) {
+                    return;
+                }
+                const platform = phase.list.executableProbe;
+                if (platform === undefined) {
+                    showDialog({ kind: "shell-probe-unsupported" });
+                    return;
+                }
+                showDialog({ kind: "detecting-shells" });
+                const controller = new AbortController();
+                shellProbe = controller;
+                void detectShellChoices(platform, phase.list.profiles, connection.files, controller.signal).then(
+                    (choices) => {
+                        if (!controller.signal.aborted) {
+                            showDialog({ kind: "new", choices });
+                        }
+                    },
+                    () => {
+                        if (!controller.signal.aborted) {
+                            showDialog({ kind: "shell-probe-failed" });
+                        }
+                    },
+                );
+            },
             confirmClose: (id) => showDialog({ kind: "close", id }),
             dismissDialog: () => showDialog(null),
             run: (request) => {

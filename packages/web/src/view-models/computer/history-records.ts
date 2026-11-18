@@ -1,3 +1,4 @@
+import { decodeGrokTranscriptLine, decodeOmpTranscriptLine } from "virtual:clayton-orca-history";
 import { type NativeChatMessage, record } from "./orca/transcript-record.ts";
 
 export type DecodeRecord = (record: Record<string, unknown>, id: string) => NativeChatMessage | null;
@@ -11,7 +12,7 @@ export function* historyRecords(text: string) {
             continue;
         }
         if (record(value)) {
-            yield { index, value };
+            yield { index, line, value };
         }
     }
 }
@@ -28,3 +29,9 @@ export function firstOrcaPrompt(records: readonly Record<string, unknown>[], dec
     }
     return null;
 }
+
+export const decodeGrokTranscriptRecord: DecodeRecord = (record, id) =>
+    decodeGrokTranscriptLine(JSON.stringify(record), id);
+
+export const decodeOmpTranscriptRecord: DecodeRecord = (record, id) =>
+    decodeOmpTranscriptLine(JSON.stringify(record), id);

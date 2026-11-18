@@ -99,6 +99,7 @@ export const fileRequestSchema = v.variant("operation", [
     v.object({ operation: v.literal("commit"), id: identifierSchema }),
     v.object({ operation: v.literal("download"), id: identifierSchema, path }),
     v.object({ operation: v.literal("sqlite-select"), path, query: sqliteSelectSchema }),
+    v.object({ operation: v.literal("sqlite-snapshot"), id: identifierSchema, path }),
     v.object({ operation: v.literal("read"), id: identifierSchema, offset: integer }),
     v.object({ operation: v.literal("cancel"), id: identifierSchema }),
 ]);

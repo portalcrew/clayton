@@ -1,11 +1,6 @@
 import { useId } from "react";
 import { useBlobPreview } from "./use-blob-preview.ts";
 
-// Orca handles Mermaid at the fence level, outside the code block's preformatted subtree.
-export function isMermaidFence(className: string | undefined): boolean {
-    return /\blanguage-mermaid\b/u.test(className ?? "");
-}
-
 export function TranscriptMermaid({ source }: { readonly source: string }) {
     const { preview: diagram, open } = useBlobPreview();
     const id = `history-diagram-${useId().replace(/[^A-Za-z0-9_-]/gu, "")}`;

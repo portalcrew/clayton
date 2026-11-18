@@ -1,7 +1,11 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
+import { orcaHistory } from "../../scripts/orca-history-plugin.ts";
+import { orcaMarkdown } from "../../scripts/orca-markdown-plugin.ts";
+import { orcaVaultBrowser } from "../../scripts/orca-vault-browser-plugin.ts";
 
 export default defineConfig({
+    plugins: [orcaHistory(), orcaMarkdown(), orcaVaultBrowser()],
     resolve: {
         alias: [{ find: "@", replacement: fileURLToPath(new URL("./src", import.meta.url)) }],
     },

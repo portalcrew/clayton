@@ -1,8 +1,24 @@
-import type { FileClient, FileSearchEntry } from "@clayton/client";
+import type { FileClient } from "@clayton/client";
 import { decodeCodeBuddyTranscript } from "./codebuddy-transcript.ts";
 import { decodeCodexTranscript } from "./codex-transcript.ts";
-import { listOpenCodeHistory, readOpenCodeHistory } from "./history-opencode.ts";
-import { type DecodeRecord, historyRecords } from "./history-records.ts";
+import { antigravityHistory } from "./history-antigravity.ts";
+import { devinHistory } from "./history-devin.ts";
+import { type DiscoverHistoryFiles, localHistoryFiles, orcaHistoryFiles } from "./history-discovery.ts";
+import { hermesHistory, zcodeHistory } from "./history-native-sqlite.ts";
+import {
+    listOpenCode2History,
+    listOpenCodeHistory,
+    readOpenCode2History,
+    readOpenCodeHistory,
+} from "./history-opencode.ts";
+import { decodeCopilotHistory, enrichCopilotHistory, vaultDocumentHistory } from "./history-orca-files.ts";
+import type { DecodeHistoryPage } from "./history-pagination.ts";
+import {
+    type DecodeRecord,
+    decodeGrokTranscriptRecord,
+    decodeOmpTranscriptRecord,
+    historyRecords,
+} from "./history-records.ts";
 import {
     claudeHistoryMetadata,
     codeBuddyHistoryMetadata,
@@ -14,42 +30,52 @@ import {
 } from "./history-session.ts";
 import { vaultHistory } from "./history-vault.ts";
 import { isOmpSessionFile } from "./orca/omp-session-path.ts";
-import { decodeGrokTranscriptRecord } from "./orca/transcript-line-decoders-grok.ts";
-import { decodeOmpTranscriptRecord } from "./orca/transcript-line-decoders-omp.ts";
-import { copilotRecord, cursorRecord, droidRecord, graphRecord } from "./orca/vault-records.ts";
+import { cursorRecord, droidRecord, graphRecord } from "./orca/vault-records.ts";
 import { decodeClaudeTranscript, historyRow, type TranscriptRow } from "./transcript.ts";
 
-interface HistoryLocation {
-    readonly path: string;
-    readonly depth: number;
-    readonly prefix?: string;
-    readonly includes?: (entry: FileSearchEntry) => boolean;
-}
+export type HistoryAgent = FileHistoryAgent | PagedHistoryAgent;
 
-export type HistoryAgent = FileHistoryAgent | DatabaseHistoryAgent;
+type ReadHistoryPage = (
+    files: FileClient,
+    session: HistorySession,
+    before: number,
+    signal: AbortSignal,
+) => Promise<{
+    readonly rows: readonly TranscriptRow[];
+    readonly offset: number;
+    readonly session?: HistorySession;
+}>;
 
-interface DatabaseHistoryAgent {
+interface PagedHistoryAgent {
     readonly label: string;
-    readonly database: {
+    readonly paged: {
+        readonly supports: (files: FileClient) => boolean;
         readonly list: (
             files: FileClient,
             home: string,
             signal: AbortSignal,
         ) => Promise<{ readonly sessions: readonly HistorySession[]; readonly truncated: boolean }>;
-        readonly readPage: (
-            files: FileClient,
-            session: HistorySession,
-            before: number,
-            signal: AbortSignal,
-        ) => Promise<{ readonly rows: readonly TranscriptRow[]; readonly offset: number }>;
+        readonly readPage: ReadHistoryPage;
     };
 }
 
 interface FileHistoryAgent {
     readonly label: string;
-    readonly decode: (text: string, offset: number) => readonly TranscriptRow[];
+    readonly decode: DecodeHistoryPage;
+    readonly enrichTitle?: (session: HistorySession, text: string, signal: AbortSignal) => Promise<HistorySession>;
     readonly metadata: ReadHistoryMetadata;
-    readonly locations: readonly HistoryLocation[];
+    readonly discover: DiscoverHistoryFiles;
+}
+
+type HistoryReader =
+    | { readonly kind: "page"; readonly readPage: ReadHistoryPage }
+    | { readonly kind: "window"; readonly decode: DecodeHistoryPage };
+
+export function selectHistoryReader(agent: HistoryAgent): HistoryReader {
+    if ("paged" in agent) {
+        return { kind: "page", readPage: agent.paged.readPage };
+    }
+    return { kind: "window", decode: agent.decode };
 }
 
 function orcaPage(decoder: DecodeRecord) {
@@ -75,47 +101,42 @@ export const historyAgents = {
         label: "Codex",
         decode: decodeCodexTranscript,
         metadata: codexHistoryMetadata,
-        locations: [
-            { path: ".codex/sessions", depth: 3, prefix: "rollout-" },
-            { path: ".codex/archived_sessions", depth: 0, prefix: "rollout-" },
-        ],
+        discover: orcaHistoryFiles("codex", { depth: 3, prefix: "rollout-", suffix: ".jsonl" }),
     },
     claude: {
         label: "Claude Code",
         decode: decodeClaudeTranscript,
         metadata: claudeHistoryMetadata,
-        locations: [{ path: ".claude/projects", depth: 1 }],
+        discover: orcaHistoryFiles("claude", { depth: 1 }),
     },
     openclaude: {
         label: "OpenClaude",
         decode: decodeClaudeTranscript,
         metadata: claudeHistoryMetadata,
-        locations: [{ path: ".openclaude/projects", depth: 1 }],
+        discover: orcaHistoryFiles("claude", { depth: 1, claudeProjectsDir: ".openclaude/projects" }),
     },
     codebuddy: {
         label: "CodeBuddy",
         decode: decodeCodeBuddyTranscript,
         metadata: codeBuddyHistoryMetadata,
-        locations: [{ path: ".codebuddy/projects", depth: 1 }],
+        discover: orcaHistoryFiles("codebuddy", { depth: 1 }),
     },
     grok: {
         label: "Grok Build",
         decode: orcaPage(decodeGrokTranscriptRecord),
         metadata: grokHistoryMetadata,
-        locations: [
-            {
-                path: ".grok/sessions",
-                depth: 2,
-                prefix: grokTranscriptFile,
-                includes: ({ name }) => name === grokTranscriptFile,
-            },
-        ],
+        discover: localHistoryFiles({
+            path: ".grok/sessions",
+            depth: 2,
+            prefix: grokTranscriptFile,
+            includes: ({ name }) => name === grokTranscriptFile,
+        }),
     },
     omp: {
         label: "Oh My Pi",
         decode: orcaPage(decodeOmpTranscriptRecord),
         metadata: ompHistoryMetadata,
-        locations: [
+        discover: localHistoryFiles(
             { path: ".omp/agent/sessions", depth: 1, includes: ({ path }) => isOmpSessionFile(path) },
             {
                 path: ".omp/profiles",
@@ -130,57 +151,89 @@ export const historyAgents = {
                     );
                 },
             },
-        ],
+        ),
     },
     pi: {
         label: "Pi",
         ...messageGraph,
-        locations: [{ path: ".pi/agent/sessions", depth: 1, includes: ({ path }) => isOmpSessionFile(path) }],
+        discover: orcaHistoryFiles("pi", { depth: 1, includes: ({ path }) => isOmpSessionFile(path) }),
     },
     "prime-agent": {
         label: "Prime Agent",
         ...messageGraph,
-        locations: [{ path: ".prime/agent/sessions", depth: 2 }],
+        discover: orcaHistoryFiles("prime-agent", { depth: 2 }),
     },
     openclaw: {
         label: "OpenClaw",
         ...messageGraph,
-        locations: [".openclaw/agents", ".clawdbot/agents"].map((path) => ({
-            path,
-            depth: 2,
-            includes: (entry: FileSearchEntry) => entry.path.split(/[\\/]/u).at(-2) === "sessions",
-        })),
+        discover: orcaHistoryFiles("openclaw", { depth: 3 }),
     },
     qoder: {
         label: "Qoder",
         decode: decodeClaudeTranscript,
         metadata: claudeHistoryMetadata,
-        locations: [{ path: ".qoder/projects", depth: 1 }],
+        discover: orcaHistoryFiles("qoder", { depth: 1 }),
     },
     copilot: {
         label: "GitHub Copilot",
-        ...vaultHistory(copilotRecord),
-        locations: [{ path: ".copilot/session-state", depth: 1, includes: ({ name }) => name === "events.jsonl" }],
+        decode: decodeCopilotHistory,
+        enrichTitle: enrichCopilotHistory,
+        metadata: (_, entry) => ({ project: entry.path.split(/[\\\\/]/u).at(-2) ?? null, title: null }),
+        discover: orcaHistoryFiles("copilot", {
+            depth: 1,
+            prefix: "events.jsonl",
+            includes: ({ name }) => name === "events.jsonl",
+        }),
     },
     cursor: {
         label: "Cursor",
         ...vaultHistory(cursorRecord),
-        locations: [
-            {
-                path: ".cursor/projects",
-                depth: 3,
-                includes: ({ path }) => path.split(/[\\/]/u).includes("agent-transcripts"),
-            },
-        ],
+        discover: orcaHistoryFiles("cursor", { depth: 3 }),
     },
-    opencode: { label: "OpenCode", database: { list: listOpenCodeHistory, readPage: readOpenCodeHistory } },
+    opencode: {
+        label: "OpenCode",
+        paged: { supports: (files) => files.canReadSqlite(), list: listOpenCodeHistory, readPage: readOpenCodeHistory },
+    },
+    opencode2: {
+        label: "OpenCode 2",
+        paged: {
+            supports: (files) => files.canReadSqlite(),
+            list: listOpenCode2History,
+            readPage: readOpenCode2History,
+        },
+    },
+    gemini: {
+        label: "Gemini",
+        paged: vaultDocumentHistory("gemini", {
+            depth: 2,
+            prefix: "session-",
+            includes: ({ path }) => path.split(/[\\\\/]/u).at(-2) === "chats",
+        }),
+    },
+    antigravity: { label: "Antigravity", paged: antigravityHistory },
+    hermes: { label: "Hermes", paged: hermesHistory },
+    zcode: { label: "ZCode", paged: zcodeHistory },
+    devin: { label: "Devin", paged: devinHistory },
+    jcode: { label: "Jcode", paged: vaultDocumentHistory("jcode", { depth: 0, prefix: "session_" }) },
+    rovo: { label: "Rovo Dev", paged: vaultDocumentHistory("rovo", { depth: 1, prefix: "metadata.json" }) },
+    cline: { label: "Cline", paged: vaultDocumentHistory("cline", { depth: 1 }) },
+    muse: { label: "Muse", paged: vaultDocumentHistory("muse", { depth: 4, prefix: "session.jsonl" }) },
+    kimi: {
+        label: "Kimi",
+        paged: vaultDocumentHistory("kimi", {
+            depth: 2,
+            prefix: "state.json",
+            includes: ({ path }) => {
+                const segments = path.split(/[\\\\/]/u);
+                return segments.at(-4) === "sessions" && segments.at(-5) === ".kimi-code";
+            },
+        }),
+    },
+    kiro: { label: "Kiro", paged: vaultDocumentHistory("kiro", { depth: 0 }) },
     droid: {
         label: "Droid",
         ...vaultHistory(droidRecord),
-        locations: [
-            { path: ".factory/sessions", depth: 2 },
-            { path: ".factory/projects", depth: 2 },
-        ],
+        discover: orcaHistoryFiles("droid", { depth: 2 }),
     },
 } satisfies Readonly<Record<string, HistoryAgent>>;
 

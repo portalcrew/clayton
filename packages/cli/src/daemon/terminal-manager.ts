@@ -53,7 +53,13 @@ export function createTerminalManager(options: {
         state: {
             ...(current === null
                 ? {}
-                : { fileExplorerRoot: current.cwd, fileHome: homedir(), fileWatching: true, sqliteReading: true }),
+                : {
+                      fileExplorerRoot: current.cwd,
+                      fileHome: homedir(),
+                      fileWatching: true,
+                      sqliteReading: true,
+                      sqliteSnapshot: true,
+                  }),
             executableProbe: process.platform === "win32" ? "windows" : "unix",
             profiles: current?.profiles.map(({ id, label }) => ({ id, label })) ?? [],
             terminals: [...terminals.values()].map(({ identity, label }) => ({ id: identity.computerId, label })),

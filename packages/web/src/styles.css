@@ -1,10 +1,35 @@
 @import "tailwindcss";
+@source not "../../../vendor/orca";
+@source "../../../vendor/orca/src/renderer/src/components/native-chat/viewport/scroll/NativeChatJumpToLatest.tsx";
+@source "../../../vendor/orca/src/renderer/src/components/native-chat/tools/lines";
+@source "../../../vendor/orca/src/renderer/src/components/native-chat/messages/reasoning/NativeChatReasoning*.tsx";
+@source "../../../vendor/orca/src/renderer/src/components/native-chat/tools/runs/NativeChatToolRun.tsx";
+@source "../../../vendor/orca/src/renderer/src/components/native-chat/tools/runs/NativeChatToolRunCallCounts.tsx";
+@source "../../../vendor/orca/src/renderer/src/components/native-chat/prompts/NativeChatAwaitingInputRow.tsx";
+@source "../../../vendor/orca/src/renderer/src/components/native-chat/tools/runs/NativeChatToolRunMembers.tsx";
+@source "../../../vendor/orca/src/renderer/src/components/native-chat/tools/tasks/NativeChatTaskList.tsx";
+@source "../../../vendor/orca/src/renderer/src/components/native-chat/messages/disclosure/NativeChatExpandable.tsx";
+@source "../../../vendor/orca/src/renderer/src/components/native-chat/tools/diffs";
+@source "../../../vendor/orca/src/renderer/src/components/native-chat/messages/actions/NativeChatCopyButton.tsx";
+@source "../../../vendor/orca/src/renderer/src/components/right-sidebar/source-control/listing/diff-line-counts.tsx";
+@source "../../../vendor/orca/src/renderer/src/components/native-chat/messages/rows/NativeChatUserMessageFold.tsx";
+@source "../../../vendor/orca/src/renderer/src/components/native-chat/messages/rows/NativeChatUserMessageRow.tsx";
+@source "../../../vendor/orca/src/renderer/src/components/native-chat/messages/rows/NativeChatTranscriptRow.tsx";
+@source "../../../vendor/orca/src/renderer/src/components/native-chat/messages/rows/NativeChatAgentMessageCard.tsx";
+@source "../../../vendor/orca/src/renderer/src/components/native-chat/messages/agent-senders/NativeChatAgentMessageSenders.tsx";
+@source "../../../vendor/orca/src/renderer/src/components/native-chat/messages/rows/NativeChatAssistantMessageRow.tsx";
+@source "../../../vendor/orca/src/renderer/src/components/native-chat/messages/rows/NativeChatMessageTimestamp.tsx";
+@source "../../../vendor/orca/src/renderer/src/components/native-chat/messages/actions/NativeChatAgentControls.tsx";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
     --color-chat-code-border: #ffffff1a;
+    --color-chat-user-border: #ffffff1a;
+    --color-chat-user-surface: #222b33;
     --color-chat-code-surface: #080b0e;
+    --color-chat-foreground-strong: #f4f4f5;
+    --color-destructive: #fda4af;
     --color-chat-foreground: #d4d4d8;
     --color-chat-foreground-faint: #a1a1aa;
     --color-chat-diff-added: #a7f3d0;
@@ -14,6 +39,7 @@
     --color-popover-foreground: #f4f4f5;
     --color-accent: #354541;
     --color-accent-foreground: #ecfdf5;
+    --color-status-success: #a7f3d0;
     --color-ring: #6ee7b7;
     --shadow-floating: 0 3px 12px #0006;
     --text-chat-code: 0.75rem;
@@ -24,8 +50,12 @@
 html,
 body {
     --chat-content-max-width: 48rem;
+    --git-decoration-added: var(--color-chat-diff-added);
+    --git-decoration-deleted: var(--color-chat-diff-removed);
     --diff-added-background: #34d3991a;
+    --diff-added-gutter: #34d39924;
     --diff-removed-background: #fb71851a;
+    --diff-removed-gutter: #fb718524;
     background: #0b0d10;
     color-scheme: dark;
     font-family: var(--font-sans);

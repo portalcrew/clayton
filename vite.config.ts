@@ -4,6 +4,9 @@ import { cloudflare } from "@cloudflare/vite-plugin";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
+import { orcaHistory } from "./scripts/orca-history-plugin.ts";
+import { orcaMarkdown } from "./scripts/orca-markdown-plugin.ts";
+import { orcaVaultBrowser } from "./scripts/orca-vault-browser-plugin.ts";
 import { completeBundleLicenses } from "./scripts/third-party-notices.ts";
 
 // A deployment supplies its own Wrangler configuration; the repository's wrangler.jsonc serves local development.
@@ -21,10 +24,7 @@ const bundleLicenses: Plugin = {
         handler(_options, bundle) {
             const notices = bundle["THIRD-PARTY-NOTICES.md"];
             if (notices?.type === "asset" && typeof notices.source === "string") {
-                const orca = readFileSync(
-                    new URL("./packages/web/src/view-models/computer/orca/LICENSE", import.meta.url),
-                    "utf8",
-                );
+                const orca = readFileSync(new URL("./vendor/orca/LICENSE", import.meta.url), "utf8");
                 notices.source = `${completeBundleLicenses(notices.source)}\n\n## Orca (transcript and Markdown helpers)\n\n${orca}`;
             }
         },
@@ -34,6 +34,9 @@ const bundleLicenses: Plugin = {
 export default defineConfig({
     plugins: [
         react(),
+        orcaHistory(),
+        orcaMarkdown(),
+        orcaVaultBrowser(),
         tailwindcss(),
         cloudflare(workerConfig === undefined ? {} : { configPath: workerConfig }),
         bundleLicenses,

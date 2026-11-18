@@ -1,5 +1,5 @@
-// File and web routing adapted from stablyai/orca's native-chat-href-routing.ts at
-// 2f5abbcc3cce3f84348e419aafa3cbad032d7953 (MIT).
+import { routeNativeChatHref } from "virtual:clayton-orca-history";
+
 type TranscriptHref =
     | { readonly kind: "web"; readonly url: string }
     | { readonly kind: "file"; readonly path: string }
@@ -7,41 +7,16 @@ type TranscriptHref =
 
 const windowsAbsolute = /^[A-Za-z]:[/\\]/u;
 const absolute = (path: string) => path.startsWith("/") || windowsAbsolute.test(path);
-function decodedPath(path: string): string {
-    try {
-        return decodeURIComponent(path);
-    } catch {
-        return path;
-    }
-}
-
 export function transcriptHref(href: string | undefined, project: string | null): TranscriptHref {
-    const value = href?.trim();
-    if (!value || value.startsWith("#") || /^[\\/]{2}/u.test(value)) {
-        return { kind: "none" };
+    const route = routeNativeChatHref(href);
+    if (route.kind === "web") {
+        return /^https?:\/\//iu.test(route.url) ? route : { kind: "none" };
     }
-    if (/^https?:\/\//iu.test(value)) {
-        return { kind: "web", url: value };
+    if (route.kind === "none") {
+        return route;
     }
-    let path: string;
-    if (/^file:/iu.test(value)) {
-        try {
-            const url = new URL(value);
-            if (url.hostname !== "" && url.hostname !== "localhost") {
-                return { kind: "none" };
-            }
-            path = /^\/[A-Za-z]:\//u.test(url.pathname) ? url.pathname.slice(1) : url.pathname;
-        } catch {
-            return { kind: "none" };
-        }
-    } else {
-        const location = value.replace(/:\d+(?::\d+)?(?=$|[?#])/u, "");
-        if (!windowsAbsolute.test(location) && /^[A-Za-z][A-Za-z0-9+.-]*:/u.test(location)) {
-            return { kind: "none" };
-        }
-        path = location.split(/[?#]/u)[0] ?? "";
-    }
-    path = decodedPath(path).replaceAll("\\", "/");
+    const literal = route.pathKind === "literal" ? route.pathText : route.pathText.replace(/:\d+(?::\d+)?$/u, "");
+    const path = literal.replaceAll("\\", "/");
     if (path === "" || path.includes("\0") || path.startsWith("//")) {
         return { kind: "none" };
     }

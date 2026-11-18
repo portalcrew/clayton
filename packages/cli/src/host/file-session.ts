@@ -1,6 +1,6 @@
 import { createHash, type Hash } from "node:crypto";
 import { constants } from "node:fs";
-import { type FileHandle, link, open, opendir, realpath, stat, unlink } from "node:fs/promises";
+import { type FileHandle, link, open, opendir, realpath, rm, stat, unlink } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import {
     ClaytonError,
@@ -15,6 +15,7 @@ import {
 } from "@clayton/client";
 import { readFilePage, searchFiles, watchFile } from "./file-queries.ts";
 import { selectSqlite } from "./sqlite-query.ts";
+import { createSqliteSnapshot } from "./sqlite-snapshot.ts";
 
 type Transfer =
     | { readonly kind: "none" }
@@ -35,6 +36,7 @@ type Transfer =
           readonly handle: FileHandle;
           readonly size: number;
           readonly modified: number;
+          readonly snapshotDirectory: string | null;
           readonly hash: Hash;
           readonly received: number;
       };
@@ -111,6 +113,8 @@ export function createFileSession(cwd: string, onChange?: (event: FileChange) =>
                         throw cause;
                     }
                 });
+            } else if (previous.snapshotDirectory !== null) {
+                await rm(previous.snapshotDirectory, { recursive: true, force: true });
             }
         }
     };
@@ -220,7 +224,11 @@ export function createFileSession(cwd: string, onChange?: (event: FileChange) =>
                 next: truncated ? (request.offset ?? 0) + entries.length : null,
             };
         }
-        if (request.operation === "upload" || request.operation === "download") {
+        if (
+            request.operation === "upload" ||
+            request.operation === "download" ||
+            request.operation === "sqlite-snapshot"
+        ) {
             if (transfer.kind !== "none") {
                 throw new ClaytonError("files_busy", "Another file transfer is still running.");
             }
@@ -255,8 +263,10 @@ export function createFileSession(cwd: string, onChange?: (event: FileChange) =>
                 throw new ClaytonError("file_too_large", "Files must be 32 MiB or smaller.");
             }
             signal.throwIfAborted();
-            const handle = await open(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+            const snapshot = request.operation === "sqlite-snapshot" ? await createSqliteSnapshot(path, signal) : null;
+            let handle: FileHandle | undefined;
             try {
+                handle = await open(snapshot?.path ?? path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
                 const metadata = await handle.stat();
                 if (!metadata.isFile() || metadata.size > MAX_FILE_BYTES) {
                     throw new ClaytonError("file_too_large", "Choose a regular file of 32 MiB or smaller.");
@@ -267,6 +277,7 @@ export function createFileSession(cwd: string, onChange?: (event: FileChange) =>
                     handle,
                     size: metadata.size,
                     modified: metadata.mtimeMs,
+                    snapshotDirectory: snapshot?.directory ?? null,
                     hash: createHash("sha256"),
                     received: 0,
                 };
@@ -275,7 +286,13 @@ export function createFileSession(cwd: string, onChange?: (event: FileChange) =>
                 return { kind: "file", name: basename(request.path), size: metadata.size };
             } catch (cause) {
                 if (transfer.kind === "none") {
-                    await handle.close();
+                    try {
+                        await handle?.close();
+                    } finally {
+                        if (snapshot !== null) {
+                            await rm(snapshot.directory, { recursive: true, force: true });
+                        }
+                    }
                 }
                 throw cause;
             }

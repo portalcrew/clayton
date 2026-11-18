@@ -1,81 +1,146 @@
-import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
-
-import { NativeChatJumpToLatest } from "../history/orca/NativeChatJumpToLatest.tsx";
+import {
+    NativeChatJumpToLatest,
+    useNativeChatReaderScrollInput,
+    useNativeChatTranscriptScroll,
+    useNativeChatTranscriptWindow,
+} from "virtual:clayton-orca-markdown";
+import { Fragment, type ReactNode, useLayoutEffect, useMemo, useRef } from "react";
 import {
     NATIVE_CHAT_TRANSCRIPT_COLUMN_CLASS,
     nativeChatTranscriptOuterClass,
 } from "../history/orca/native-chat-transcript-layout.ts";
+import type { TranscriptTurn } from "../history/orca/transcript-turns.ts";
+
+// Paint a bounded tail before the browser has measured the viewport.
+const INITIAL_TURNS = 24;
 
 export function TranscriptScroll({
-    firstEntry,
-    lastEntry,
+    turns,
     olderEntry,
-    children,
+    renderTurn,
 }: {
-    readonly firstEntry: string | undefined;
-    readonly lastEntry: string | undefined;
+    readonly turns: readonly TranscriptTurn[];
     readonly olderEntry: string | undefined;
-    readonly children: ReactNode;
+    readonly renderTurn: (turn: TranscriptTurn, scrollToTop: (row: HTMLElement) => void) => ReactNode;
 }) {
-    const [showJump, setShowJump] = useState(false);
-    const scroll = useRef<HTMLDivElement>(null);
-    const before = useRef({ firstEntry, lastEntry, olderEntry, height: 0, atEnd: true });
+    const scrollRef = useRef<HTMLElement>(null);
+    const contentRef = useRef<HTMLDivElement>(null);
+    const lastReveal = useRef<string | undefined>(undefined);
+    const slots = useMemo(
+        () =>
+            turns.map(({ id, rows }) => ({
+                kind: "message" as const,
+                message: { id },
+                estimatedHeight: Math.max(48, rows.length * 44),
+            })),
+        [turns],
+    );
+    const revealIndex =
+        olderEntry === undefined ? -1 : turns.findIndex(({ rows }) => rows.some(({ id }) => id === olderEntry));
+    const viewport = useNativeChatTranscriptWindow({ scrollRef, slots, isVisible: true, revealIndex });
+    const {
+        showJump,
+        onScroll,
+        scrollToBottom,
+        recordReaderScroll,
+        scrollMessageToTop,
+        readerLeavesEnd,
+        forwardedGesture,
+    } = useNativeChatTranscriptScroll({
+        ...viewport,
+        scrollRef,
+        contentRef,
+        itemCount: turns.length,
+        isWorking: false,
+        showsTailRow: false,
+        isVisible: true,
+    });
+    const { scrollerProps } = useNativeChatReaderScrollInput(scrollRef, {
+        onReaderScroll: recordReaderScroll,
+        onTakeScroll: viewport.cancelAlign,
+        onReaderAct: viewport.releaseEndPin,
+        onLeaveEnd: readerLeavesEnd,
+        onScrollGesture: forwardedGesture,
+    });
+
     useLayoutEffect(() => {
-        const node = scroll.current;
-        if (node === null) {
-            return;
-        }
-        const previous = before.current;
-        if (olderEntry !== undefined && olderEntry !== previous.olderEntry) {
-            const target = node.querySelector(`[data-transcript-entry="${CSS.escape(olderEntry)}"]`);
-            if (target !== null) {
-                node.scrollTop += target.getBoundingClientRect().top - node.getBoundingClientRect().top - 12;
+        if (olderEntry === undefined) {
+            lastReveal.current = undefined;
+        } else if (lastReveal.current !== olderEntry) {
+            const target = contentRef.current?.querySelector<HTMLElement>(
+                `[data-transcript-entry="${CSS.escape(olderEntry)}"]`,
+            );
+            if (target !== null && target !== undefined) {
+                lastReveal.current = olderEntry;
+                scrollMessageToTop(target);
             }
-        } else if (previous.height === 0 || (previous.atEnd && lastEntry !== previous.lastEntry)) {
-            node.scrollTop = node.scrollHeight;
-        } else if (firstEntry !== previous.firstEntry && lastEntry === previous.lastEntry) {
-            node.scrollTop += node.scrollHeight - previous.height;
         }
-        const atEnd = node.scrollHeight - node.scrollTop - node.clientHeight < 48;
-        before.current = {
-            firstEntry,
-            lastEntry,
-            olderEntry,
-            height: node.scrollHeight,
-            atEnd,
-        };
-        setShowJump(!atEnd);
-    }, [firstEntry, lastEntry, olderEntry]);
-    // Orca NativeChatMessageList's scrolling column. Clayton supplies its saved rows and history anchors.
+    });
+
     return (
         <div className="relative min-h-0 flex-1">
             <section
-                ref={scroll}
+                {...scrollerProps}
+                ref={scrollRef}
                 data-native-chat-scroll
                 aria-label="Conversation history"
-                className="relative h-full overflow-y-auto [overflow-anchor:none] [scrollbar-gutter:stable_both-edges]"
-                onScroll={(event) => {
-                    const node = event.currentTarget;
-                    const atEnd = node.scrollHeight - node.scrollTop - node.clientHeight < 48;
-                    before.current.atEnd = atEnd;
-                    setShowJump(!atEnd);
-                }}
+                className="relative h-full overflow-y-auto [overflow-anchor:none] [scrollbar-gutter:stable_both-edges] focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                onScroll={onScroll}
             >
                 <div className={nativeChatTranscriptOuterClass(false)}>
-                    <div data-native-chat-transcript-column className={NATIVE_CHAT_TRANSCRIPT_COLUMN_CLASS}>
-                        {children}
+                    <div
+                        ref={contentRef}
+                        data-native-chat-transcript-column
+                        className={NATIVE_CHAT_TRANSCRIPT_COLUMN_CLASS}
+                    >
+                        <div ref={viewport.sizerRef} className="relative w-full">
+                            <ol aria-label="Saved conversation">
+                                {viewport.virtualItems.length === 0
+                                    ? turns
+                                          .slice(-INITIAL_TURNS)
+                                          .map((turn) => <li key={turn.id}>{renderTurn(turn, scrollMessageToTop)}</li>)
+                                    : viewport.virtualItems.map((item, position) => {
+                                          const turn = turns[item.index];
+                                          if (turn === undefined) {
+                                              return null;
+                                          }
+                                          const previousEnd =
+                                              viewport.virtualItems[position - 1]?.end ?? viewport.scrollMargin;
+                                          return (
+                                              <Fragment key={item.key}>
+                                                  <li
+                                                      aria-hidden
+                                                      style={{ height: Math.max(0, item.start - previousEnd) }}
+                                                  />
+                                                  <li
+                                                      data-index={item.index}
+                                                      aria-posinset={item.index + 1}
+                                                      aria-setsize={turns.length}
+                                                      ref={viewport.measureRow}
+                                                      className="flow-root"
+                                                  >
+                                                      {renderTurn(turn, scrollMessageToTop)}
+                                                  </li>
+                                              </Fragment>
+                                          );
+                                      })}
+                                <li
+                                    aria-hidden
+                                    style={{
+                                        height: Math.max(
+                                            0,
+                                            viewport.totalSize -
+                                                ((viewport.virtualItems.at(-1)?.end ?? viewport.scrollMargin) -
+                                                    viewport.scrollMargin),
+                                        ),
+                                    }}
+                                />
+                            </ol>
+                        </div>
                     </div>
                 </div>
             </section>
-            <NativeChatJumpToLatest
-                visible={showJump}
-                onJump={() => {
-                    const node = scroll.current;
-                    if (node !== null) {
-                        node.scrollTop = node.scrollHeight;
-                    }
-                }}
-            />
+            <NativeChatJumpToLatest visible={showJump} onJump={scrollToBottom} />
         </div>
     );
 }

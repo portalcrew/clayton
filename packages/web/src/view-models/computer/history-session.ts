@@ -1,9 +1,12 @@
+import { foldOmpTranscriptTitle, type OmpTranscriptTitle } from "virtual:clayton-orca-history";
 import type { FileSearchEntry } from "@clayton/client";
 import { codebuddyMessage } from "./codebuddy-transcript.ts";
-import { firstOrcaPrompt, historyRecords } from "./history-records.ts";
-import { foldOmpTranscriptTitle, type OmpTranscriptTitle } from "./orca/session-scanner-omp-title.ts";
-import { decodeGrokTranscriptRecord } from "./orca/transcript-line-decoders-grok.ts";
-import { decodeOmpTranscriptRecord } from "./orca/transcript-line-decoders-omp.ts";
+import {
+    decodeGrokTranscriptRecord,
+    decodeOmpTranscriptRecord,
+    firstOrcaPrompt,
+    historyRecords,
+} from "./history-records.ts";
 import { claudeUserMessage, record, textValue } from "./transcript.ts";
 
 export interface HistorySession extends FileSearchEntry {

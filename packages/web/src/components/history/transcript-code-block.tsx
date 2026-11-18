@@ -1,10 +1,8 @@
+import { diffFromText } from "virtual:clayton-orca-markdown";
 import { Check, Copy, WrapText } from "lucide-react";
 import { createContext, isValidElement, type ReactNode, useContext, useState } from "react";
-
 import { codeLanguage } from "./orca/code-language.ts";
-import { diffFromText } from "./orca/transcript-diff.ts";
 import { TranscriptDiffView } from "./transcript-diff-view.tsx";
-import { isMermaidFence, TranscriptMermaid } from "./transcript-mermaid.tsx";
 import { TranscriptSyntax } from "./transcript-syntax.tsx";
 
 export const TranscriptClipboard = createContext<((text: string) => Promise<void>) | null>(null);
@@ -26,12 +24,16 @@ function extractCodeText(node: ReactNode): string {
 const action =
     "grid min-h-8 min-w-8 place-items-center rounded text-zinc-400 outline-none hover:bg-white/10 hover:text-zinc-100 focus-visible:ring-2 focus-visible:ring-emerald-400 aria-pressed:bg-white/10 aria-pressed:text-zinc-100";
 
-export function TranscriptCodeBlock({ children }: { readonly children: ReactNode }) {
+export function TranscriptCodeBlock({
+    children,
+    language,
+}: {
+    readonly children?: ReactNode;
+    readonly language?: string;
+}) {
     const clipboard = useContext(TranscriptClipboard);
     const [wrapped, setWrapped] = useState(false);
     const [copy, setCopy] = useState<"idle" | "copied" | "failed">("idle");
-    const fenceClass = isValidElement<{ readonly className?: string }>(children) ? children.props.className : undefined;
-    const language = fenceClass?.match(/\blanguage-([^\s]+)/u)?.[1];
     const code = extractCodeText(children);
     const spec = codeLanguage(language);
     const label = spec?.label ?? language;
@@ -96,7 +98,6 @@ export function TranscriptCodeBlock({ children }: { readonly children: ReactNode
                     )}
                 </pre>
             )}
-            {isMermaidFence(fenceClass) && <TranscriptMermaid key={code} source={code.trimEnd()} />}
             <span role="status" className={copy === "failed" ? "block px-3 pb-2 text-xs text-amber-200" : "sr-only"}>
                 {copy === "failed" ? "Could not copy code." : copy === "copied" ? "Code copied." : ""}
             </span>

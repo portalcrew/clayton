@@ -17,6 +17,7 @@ import {
 import * as v from "valibot";
 import { createFileSession } from "./file-session.ts";
 import { resolveExecutable } from "./resolve-executable.ts";
+import { type HistoryRoot, readSessionHistory } from "./session-history.ts";
 import type { TerminalSession, Viewer } from "./terminal-session.ts";
 
 interface TerminalManagement {
@@ -26,7 +27,13 @@ interface TerminalManagement {
 
 export type SharingEndpoint =
     | { readonly kind: "terminal"; readonly terminal: TerminalSession; readonly cwd: string }
-    | { readonly kind: "management"; readonly management: TerminalManagement; readonly env: NodeJS.ProcessEnv };
+    | {
+          readonly kind: "management";
+          readonly management: TerminalManagement;
+          readonly env: NodeJS.ProcessEnv;
+          readonly historyRoots: ReadonlyMap<string, HistoryRoot>;
+          readonly log: (line: string) => void;
+      };
 
 type Channel =
     | { readonly kind: "awaiting-hello"; readonly cipher: ChannelCipher }
@@ -76,6 +83,7 @@ export function createViewerChannels(
     const sealing = new Set<Promise<unknown>>();
     const managing = new Set<AbortController>();
     const probing = new Set<AbortController>();
+    const readingHistory = new Set<AbortController>();
 
     const clean = (channel: string) => {
         const state = channels.get(channel);
@@ -196,12 +204,33 @@ export function createViewerChannels(
                                 send(channel, { kind: "files.reply", requestId: message.requestId, result });
                             }
                         };
+                        if (request.operation === "history-list" || request.operation === "history-read") {
+                            if (endpoint.kind !== "management") {
+                                reject(channel);
+                                return;
+                            }
+                            if (readingHistory.has(state.lifetime)) {
+                                respond({
+                                    kind: "error",
+                                    code: "files_busy",
+                                    message: "A history request is still running.",
+                                });
+                                return;
+                            }
+                            readingHistory.add(state.lifetime);
+                            const signal = AbortSignal.any([state.lifetime.signal, AbortSignal.timeout(10_000)]);
+                            void readSessionHistory(endpoint.historyRoots, request, signal)
+                                .then(respond)
+                                .finally(() => readingHistory.delete(state.lifetime));
+                            return;
+                        }
                         if (request.operation === "probe-executables") {
                             if (endpoint.kind !== "management") {
                                 reject(channel);
                                 return;
                             }
                             if (probing.has(state.lifetime)) {
+                                endpoint.log("Executable probe rejected: files_busy.");
                                 respond({
                                     kind: "error",
                                     code: "files_busy",
@@ -210,19 +239,36 @@ export function createViewerChannels(
                                 return;
                             }
                             probing.add(state.lifetime);
+                            const started = performance.now();
+                            const elapsed = () => Math.round(performance.now() - started);
                             const signal = AbortSignal.any([state.lifetime.signal, AbortSignal.timeout(5000)]);
                             void Promise.all(
                                 request.queries.map((query) => resolveExecutable(query, endpoint.env, signal)),
                             )
                                 .then(
-                                    (paths) =>
-                                        respond({ kind: "executables", found: paths.map((path) => path !== null) }),
-                                    () =>
+                                    (paths) => {
+                                        const found = paths.map((path) => path !== null);
+                                        const matches = found.filter(Boolean).length;
+                                        endpoint.log(
+                                            `Executable probe completed: ${matches} of ${found.length} candidates found in ${elapsed()} ms.`,
+                                        );
+                                        respond({ kind: "executables", found });
+                                    },
+                                    () => {
+                                        const outcome = state.lifetime.signal.aborted
+                                            ? "cancelled"
+                                            : signal.aborted
+                                              ? "timed out"
+                                              : "failed";
+                                        endpoint.log(
+                                            `Executable probe ${outcome}: ${request.queries.length} candidates in ${elapsed()} ms.`,
+                                        );
                                         respond({
                                             kind: "error",
                                             code: "file_probe_failed",
                                             message: "Could not check executable files.",
-                                        }),
+                                        });
+                                    },
                                 )
                                 .finally(() => probing.delete(state.lifetime));
                             return;

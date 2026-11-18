@@ -14,6 +14,7 @@ import type { ClaytonApplication } from "../clayton-application.ts";
 import { type ComputerNavigationStore, createComputerNavigationStore } from "../terminal/computer-navigation-store.ts";
 import { createTerminalStore, type TerminalStore } from "../terminal/terminal-store.ts";
 
+import { type AgentHistoryStore, createAgentHistoryStore } from "./agent-history-store.ts";
 import { createSharingStore, type SharingStore } from "./sharing-store.ts";
 import { detectShellChoices, type ShellChoice } from "./shell-profiles.ts";
 
@@ -37,6 +38,7 @@ type Phase =
               | { readonly kind: "shell-probe-failed" }
               | { readonly kind: "shell-probe-unsupported" }
               | { readonly kind: "new"; readonly choices: readonly ShellChoice[] }
+              | { readonly kind: "agent-history"; readonly store: AgentHistoryStore }
               | { readonly kind: "sharing"; readonly store: SharingStore }
               | { readonly kind: "close"; readonly id: string }
               | null;
@@ -48,6 +50,7 @@ interface ComputerState {
     readonly open: () => void;
     readonly close: () => void;
     readonly showList: () => void;
+    readonly showHistory: () => void;
     readonly showSharing: () => void;
     readonly showProfiles: () => void;
     readonly confirmClose: (id: string) => void;
@@ -94,16 +97,19 @@ export function createTerminalManagementStore(application: ClaytonApplication, c
                 timer = null;
             }
         };
-        const closeSharing = () => {
+        const closeDialog = () => {
             const phase = get().phase;
-            if (phase.kind === "ready" && phase.dialog?.kind === "sharing") {
+            if (
+                phase.kind === "ready" &&
+                (phase.dialog?.kind === "sharing" || phase.dialog?.kind === "agent-history")
+            ) {
                 phase.dialog.store.getState().close();
             }
         };
         const close = () => {
             shellProbe?.abort();
             shellProbe = null;
-            closeSharing();
+            closeDialog();
             lifetime?.abort();
             lifetime = null;
             connection?.close();
@@ -289,7 +295,7 @@ export function createTerminalManagementStore(application: ClaytonApplication, c
             shellProbe = null;
             const phase = get().phase;
             if (phase.kind === "ready") {
-                closeSharing();
+                closeDialog();
                 set({ phase: { ...phase, dialog } });
             }
         };
@@ -310,6 +316,15 @@ export function createTerminalManagementStore(application: ClaytonApplication, c
             },
             close,
             showList: () => showDialog({ kind: "list" }),
+            showHistory: () => {
+                const phase = get().phase;
+                if (phase.kind === "ready" && connection !== null && phase.list.historyRoots !== undefined) {
+                    showDialog({
+                        kind: "agent-history",
+                        store: createAgentHistoryStore(phase.list.historyRoots, connection.files),
+                    });
+                }
+            },
             showSharing: () => {
                 if (get().phase.kind !== "ready") {
                     return;
@@ -360,6 +375,7 @@ export function createTerminalManagementStore(application: ClaytonApplication, c
                         return;
                     }
                 }
+                closeDialog();
                 set({ phase: { ...phase, operation: request, dialog: null, problem: null } });
                 timer = setTimeout(
                     () => fail("Clayton did not respond. Reconnect to check your terminals."),

@@ -22,7 +22,26 @@ export const executableQuerySchema = v.object({
     ),
 });
 export type ExecutableQuery = v.InferOutput<typeof executableQuerySchema>;
+const historyRoot = v.pipe(v.string(), v.regex(/^[a-z][a-z0-9-]{0,29}$/u));
+const historyPart = v.pipe(
+    v.string(),
+    v.minLength(1),
+    v.maxLength(255),
+    v.check((part) => part !== "." && part !== ".." && !/[\\/\0:]/u.test(part)),
+);
+const historyPath = v.pipe(v.array(historyPart), v.minLength(1), v.maxLength(5));
+const bytePosition = v.pipe(v.number(), v.safeInteger(), v.minValue(0));
+const historyEntry = v.object({ parts: historyPath, modified: v.number() });
+export type HistoryEntry = v.InferOutput<typeof historyEntry>;
+export const historyRootsSchema = v.pipe(v.array(historyRoot), v.maxLength(8));
 export const fileRequestSchema = v.variant("operation", [
+    v.object({ operation: v.literal("history-list"), root: historyRoot }),
+    v.object({
+        operation: v.literal("history-read"),
+        root: historyRoot,
+        parts: historyPath,
+        before: v.optional(bytePosition),
+    }),
     v.object({
         operation: v.literal("probe-executables"),
         queries: v.pipe(v.array(executableQuerySchema), v.minLength(1), v.maxLength(32)),
@@ -55,6 +74,13 @@ const fileEntrySchema = v.object({
 });
 export type FileEntry = v.InferOutput<typeof fileEntrySchema>;
 const fileResultSchema = v.variant("kind", [
+    v.object({
+        kind: v.literal("history-index"),
+        sessions: v.pipe(v.array(historyEntry), v.maxLength(200)),
+        truncated: v.boolean(),
+    }),
+    v.object({ kind: v.literal("history-page"), offset: bytePosition, data }),
+
     v.object({
         kind: v.literal("directory"),
         path,

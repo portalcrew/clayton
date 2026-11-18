@@ -228,8 +228,11 @@ export async function connectViewer(options: ViewerConnectionOptions): Promise<V
                     return;
                 }
                 state = { kind: "live" };
-                if (message.state.executableProbe !== undefined) {
-                    files.enableProbe();
+                if (message.state.executableProbe !== undefined || message.state.historyRoots !== undefined) {
+                    files.enableManagement(
+                        message.state.executableProbe !== undefined,
+                        message.state.historyRoots ?? [],
+                    );
                 }
                 options.onManagement(message);
                 return;

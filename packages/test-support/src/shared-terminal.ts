@@ -106,9 +106,10 @@ export async function runClayton(
     args: readonly string[],
     stateDirectory: string,
     cliEntry = entrypoint,
+    environment: NodeJS.ProcessEnv = process.env,
 ): Promise<{ readonly code: number | null; readonly stdout: string; readonly stderr: string }> {
     const child = spawn(process.execPath, [cliEntry, ...args], {
-        env: { ...process.env, CLAYTON_STATE_DIRECTORY: stateDirectory },
+        env: { ...environment, CLAYTON_STATE_DIRECTORY: stateDirectory },
         stdio: ["ignore", "pipe", "pipe"],
     });
     let stdout = "";

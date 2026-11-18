@@ -111,7 +111,7 @@ export function createFileSession(cwd: string) {
         }, 120_000);
     };
     const execute = async (
-        request: Exclude<FileRequest, { operation: "probe-executables" }>,
+        request: Exclude<FileRequest, { operation: "probe-executables" | "history-list" | "history-read" }>,
         signal: AbortSignal,
     ): Promise<FileResult> => {
         signal.throwIfAborted();
@@ -321,7 +321,9 @@ export function createFileSession(cwd: string) {
         }
     };
     return {
-        request: (request: Exclude<FileRequest, { operation: "probe-executables" }>): Promise<FileResult> => {
+        request: (
+            request: Exclude<FileRequest, { operation: "probe-executables" | "history-list" | "history-read" }>,
+        ): Promise<FileResult> => {
             if (queued >= 4) {
                 return Promise.resolve({
                     kind: "error",

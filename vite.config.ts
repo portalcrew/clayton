@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { cloudflare } from "@cloudflare/vite-plugin";
 import tailwindcss from "@tailwindcss/vite";
@@ -20,7 +21,11 @@ const bundleLicenses: Plugin = {
         handler(_options, bundle) {
             const notices = bundle["THIRD-PARTY-NOTICES.md"];
             if (notices?.type === "asset" && typeof notices.source === "string") {
-                notices.source = completeBundleLicenses(notices.source);
+                const orca = readFileSync(
+                    new URL("./packages/web/src/view-models/computer/orca/LICENSE", import.meta.url),
+                    "utf8",
+                );
+                notices.source = `${completeBundleLicenses(notices.source)}\n\n## Orca (Claude transcript helpers)\n\n${orca}`;
             }
         },
     },

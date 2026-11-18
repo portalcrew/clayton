@@ -39,6 +39,7 @@ const profiles =
 test("Given a host with no terminals, When I open installed shells, Then they run independently and a shared link opens only its terminal", async ({
     page,
     browser,
+    isMobile,
 }) => {
     const relay = await startLocalRelay({ built: true });
     await using state = await temporaryStateDirectory();
@@ -50,13 +51,25 @@ test("Given a host with no terminals, When I open installed shells, Then they ru
         const computer = new URL(link.pathname, link.origin);
         await page.goto(link.href);
         await expect(page.getByText("No terminals yet.")).toBeVisible();
+        const showList = async () => {
+            if (isMobile) {
+                await page.getByRole("button", { name: "Terminals", exact: true }).click();
+            }
+        };
         for (const profile of profiles) {
+            await showList();
             await page.getByRole("button", { name: "New terminal" }).click();
             await page
                 .getByRole("dialog", { name: "New terminal" })
                 .getByRole("button", { name: profile.label, exact: true })
                 .click();
-            await expect(page.getByRole("button", { name: profile.label, exact: true, pressed: true })).toBeVisible();
+            if (isMobile) {
+                await expect(page.getByText(profile.label, { exact: true }).filter({ visible: true })).toBeVisible();
+            } else {
+                await expect(
+                    page.getByRole("button", { name: profile.label, exact: true, pressed: true }),
+                ).toBeVisible();
+            }
             await sendCommand(page, profile.input, profile.prompt);
             await expect(page.getByTestId("terminal-surface")).toContainText(profile.result);
         }
@@ -65,7 +78,9 @@ test("Given a host with no terminals, When I open installed shells, Then they ru
         if (first === undefined || second === undefined) {
             throw new Error("Expected two shell profiles");
         }
-        await page.reload();
+        await page.goto(relay.origin);
+        await expect(page).toHaveURL(/\/computer\/[^#]+$/u);
+        await showList();
         const select = (label: string) =>
             page.getByRole("navigation", { name: "Terminals" }).getByRole("button", { name: label, exact: true });
         await select(first.label).click();
@@ -77,13 +92,17 @@ test("Given a host with no terminals, When I open installed shells, Then they ru
         const viewer = await guest.newPage();
         await viewer.goto(shared);
         await expect(viewer.getByTestId("terminal-surface")).toContainText(first.result);
+        await expect(viewer.getByText("Shared terminal", { exact: true })).toBeVisible();
         await expect(viewer.getByRole("button", { name: "New terminal" })).toHaveCount(0);
+        await expect(viewer.getByRole("link", { name: "Your terminals" })).toHaveCount(0);
         await viewer.goto(computer.href);
         await expect(viewer.getByText("Open a new computer link from Clayton on the host.")).toBeVisible();
 
         await page.keyboard.press("Escape");
+        await showList();
         await page.getByRole("button", { name: `Close ${first.label}` }).click();
         await page.getByRole("dialog").getByRole("button", { name: "Close terminal", exact: true }).click();
+        await showList();
         await expect(select(first.label)).toHaveCount(0);
         await select(second.label).click();
         await expect(page.getByTestId("terminal-surface")).toContainText(second.result);

@@ -21,6 +21,8 @@ export interface RememberedComputer {
 
 export interface DeviceAccessStorage {
     readonly readManagement: (computerId: string) => DeviceAccess | null;
+    readonly lastManagement: (now: number) => string | null;
+    readonly visitManagement: (computerId: string) => void;
     readonly writeManagement: (computerId: string, access: DeviceAccess) => void;
     readonly read: (computerId: string) => DeviceAccess | null;
     /** Last visited Computer with readable, unexpired access, including pre-existing browser records. */
@@ -34,7 +36,9 @@ export interface DeviceAccessStorage {
 }
 
 const PREFIX = "clayton:device-access:v1:";
-const managementKey = (computerId: string) => `clayton:management-access:v1:${computerId}`;
+const MANAGEMENT_PREFIX = "clayton:management-access:v1:";
+const LAST_MANAGEMENT = "clayton:last-management:v1";
+const managementKey = (computerId: string) => `${MANAGEMENT_PREFIX}${computerId}`;
 const LAST = "clayton:last-terminal:v1";
 const nameKey = (computerId: string) => `clayton:computer-name:v1:${computerId}`;
 const nameSchema = v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(60));
@@ -62,8 +66,15 @@ export function createDeviceAccessStorage(storage: Storage): DeviceAccessStorage
         return parsed.output;
     };
     const read = (computerId: string) => readAt(key(computerId));
+    const readManagement = (computerId: string) => readAt(managementKey(computerId));
+    const storedKeys = () => Array.from({ length: storage.length }, (_, index) => storage.key(index));
+    const visitManagement = (computerId: string) => {
+        if (v.is(computerIdSchema, computerId) && readManagement(computerId) !== null) {
+            storage.setItem(LAST_MANAGEMENT, computerId);
+        }
+    };
     const computers = (now: number): readonly RememberedComputer[] => {
-        const keys = Array.from({ length: storage.length }, (_, index) => storage.key(index));
+        const keys = storedKeys();
         const candidates = new Set([
             storage.getItem(LAST),
             ...keys.filter((entry) => entry?.startsWith(PREFIX)).map((entry) => entry?.slice(PREFIX.length)),
@@ -83,7 +94,23 @@ export function createDeviceAccessStorage(storage: Storage): DeviceAccessStorage
         return result;
     };
     return {
-        readManagement: (computerId) => readAt(managementKey(computerId)),
+        readManagement,
+        visitManagement,
+        lastManagement: (now) => {
+            const candidates = [
+                storage.getItem(LAST_MANAGEMENT),
+                ...storedKeys()
+                    .reverse()
+                    .map((entry) =>
+                        entry?.startsWith(MANAGEMENT_PREFIX) ? entry.slice(MANAGEMENT_PREFIX.length) : null,
+                    ),
+            ];
+            return (
+                candidates.find(
+                    (id) => v.is(computerIdSchema, id) && (readManagement(id)?.accessExpiresAt ?? 0) > now,
+                ) ?? null
+            );
+        },
         writeManagement: (computerId, access) => storage.setItem(managementKey(computerId), JSON.stringify(access)),
         read,
         computers,

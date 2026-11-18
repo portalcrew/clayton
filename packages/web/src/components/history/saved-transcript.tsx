@@ -1,5 +1,6 @@
 import { memo } from "react";
 import type { TranscriptBlock, TranscriptRow } from "../../view-models/computer/transcript.ts";
+import { NativeChatUserMessageFold } from "../utils/NativeChatUserMessageFold.tsx";
 import { transcriptTurns, turnFileChanges } from "./orca/transcript-turns.ts";
 import { TranscriptClipboard } from "./transcript-code-block.tsx";
 import { TranscriptDiffView } from "./transcript-diff-view.tsx";
@@ -154,6 +155,11 @@ function Message({
 }) {
     const { id, role, blocks } = row;
     const message = role !== "system" && blocks.some(({ kind }) => kind === "text" || kind === "attachment");
+    const markdown = blocks.flatMap((block) => (block.kind === "text" ? [block.text] : [])).join("\n\n");
+    const content = blocks.map((block, position) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: blocks retain their order within a saved record.
+        <Entry key={`${id}:${position}`} block={block} results={results} />
+    ));
     return (
         <div
             className={
@@ -163,10 +169,11 @@ function Message({
             {message && (
                 <p className="mb-0.5 text-xs font-medium text-zinc-400">{role === "user" ? "You" : assistant}</p>
             )}
-            {blocks.map((block, position) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: blocks retain their order within each saved record.
-                <Entry key={`${id}:${position}`} block={block} results={results} />
-            ))}
+            {role === "user" && message ? (
+                <NativeChatUserMessageFold markdown={markdown}>{content}</NativeChatUserMessageFold>
+            ) : (
+                content
+            )}
         </div>
     );
 }

@@ -209,9 +209,9 @@ test("Given Codex rollout files in session and archive folders, When I open Code
         await app.user.click(within(code).getByRole("button", { name: "Copy code" }));
         expect(await navigator.clipboard.readText()).toBe("const answer = 42;\n");
         const diff = within(dialog.getByRole("region", { name: "Diff" }));
-        expect(diff.getByText("-before").tagName).toBe("DEL");
-        expect(diff.getByText("+after").tagName).toBe("INS");
-        expect(diff.getByText("+++ b/example.txt").tagName).not.toBe("INS");
+        expect(diff.getByText("-before").classList.contains("text-chat-diff-removed")).toBe(true);
+        expect(diff.getByText("+after").classList.contains("text-chat-diff-added")).toBe(true);
+        expect(diff.getByText("+++ b/example.txt").classList.contains("text-chat-diff-added")).toBe(false);
         expect(dialog.queryByRole("img", { name: "Remote pixel" })).toBeNull();
         expect(dialog.queryByRole("link", { name: "Unsafe link" })).toBeNull();
     } finally {
@@ -292,7 +292,9 @@ test("Given a saved CodeBuddy transcript, When I open its project and session, T
         await app.user.click(firstTurn.getByText("1 changed file"));
         const file = firstTurn.getByText("new.txt", { selector: "summary span" });
         await app.user.click(file);
-        expect(file.closest("details")?.querySelector("ins")?.textContent).toBe("+Created by CodeBuddy");
+        expect(file.closest("details")?.querySelector(".text-chat-diff-added")?.textContent).toBe(
+            "+Created by CodeBuddy",
+        );
         await app.user.click(firstTurn.getByRole("button", { name: "Preview Sample screenshot" }));
         expect(await firstTurn.findByRole("img", { name: "Sample screenshot" })).toBeTruthy();
         await app.user.click(firstTurn.getByRole("button", { name: "Read the guide" }));
@@ -301,7 +303,9 @@ test("Given a saved CodeBuddy transcript, When I open its project and session, T
         expect(files.getByText("README.md").closest("li")?.getAttribute("aria-current")).toBe("true");
         const apply = dialog.getByText("apply patch");
         await app.user.click(apply);
-        expect(apply.closest("details")?.querySelector("ins")?.textContent).toBe("+Created by CodeBuddy");
+        expect(apply.closest("details")?.querySelector(".text-chat-diff-added")?.textContent).toBe(
+            "+Created by CodeBuddy",
+        );
         expect(dialog.getByText("Applied")).toBeTruthy();
     } finally {
         cleanup();

@@ -37,6 +37,14 @@ test("Given a saved message with an image and Mermaid source, When I preview the
                     ].join("\n"),
                 },
             },
+            {
+                type: "user",
+                cwd: workspace,
+                message: {
+                    content: Array.from({ length: 28 }, (_, index) => `Line of the saved prompt ${index}`).join("\n"),
+                },
+            },
+            { type: "assistant", message: { content: "End of the history fixture." } },
         ];
         await writeFile(
             join(log, "example.jsonl"),
@@ -61,6 +69,15 @@ test("Given a saved message with an image and Mermaid source, When I preview the
         const diagram = history.getByRole("img", { name: "Mermaid diagram" });
         await expect(diagram).toBeVisible();
         await expect(diagram).not.toHaveJSProperty("naturalWidth", 0);
+        const fold = history.getByRole("button", { name: "Show full message" });
+        await fold.click();
+        await expect(history.getByRole("button", { name: "Show less", expanded: true })).toBeVisible();
+        const transcript = history.getByRole("region", { name: "Conversation history" });
+        await transcript.evaluate((node) => {
+            node.scrollTop = 0;
+        });
+        await history.getByRole("button", { name: "Jump to latest" }).click();
+        await expect(history.getByText("End of the history fixture.")).toBeInViewport();
     } finally {
         await runClayton(["stop"], state);
         await relay.close();

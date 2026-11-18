@@ -1,4 +1,5 @@
 import type { TranscriptRow } from "../../../view-models/computer/transcript.ts";
+import { nativeChatRowTurnKeys } from "./native-chat-row-turn-keys.ts";
 import { normalizeToolInput } from "./tool-input.ts";
 import { diffFromToolCall, type NativeChatDiffLine } from "./transcript-diff.ts";
 
@@ -10,12 +11,19 @@ interface TranscriptTurn {
 
 // Orca's positional fallback assigns each row to the preceding user message. Only saved dialogue opens a turn.
 export function transcriptTurns(rows: readonly TranscriptRow[]): readonly TranscriptTurn[] {
+    const keys = nativeChatRowTurnKeys(
+        rows,
+        null,
+        (row) => row.role === "user" && row.blocks.some(({ kind }) => kind === "text" || kind === "attachment"),
+    );
     const turns: TranscriptTurn[] = [];
-    for (const row of rows) {
-        const opens = row.role === "user" && row.blocks.some(({ kind }) => kind === "text" || kind === "attachment");
+    let previousKey: string | undefined;
+    for (const [index, row] of rows.entries()) {
+        const key = keys[index];
         const previous = turns.at(-1);
-        if (opens || previous === undefined) {
-            turns.push({ id: row.id, hasPrompt: opens, rows: [row] });
+        if (previous === undefined || previousKey !== key) {
+            turns.push({ id: key ?? row.id, hasPrompt: key !== undefined, rows: [row] });
+            previousKey = key;
         } else {
             previous.rows.push(row);
         }

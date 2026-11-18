@@ -1,4 +1,10 @@
-import { type ReactNode, useLayoutEffect, useRef } from "react";
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
+
+import { NativeChatJumpToLatest } from "../history/orca/NativeChatJumpToLatest.tsx";
+import {
+    NATIVE_CHAT_TRANSCRIPT_COLUMN_CLASS,
+    nativeChatTranscriptOuterClass,
+} from "../history/orca/native-chat-transcript-layout.ts";
 
 export function TranscriptScroll({
     firstEntry,
@@ -11,6 +17,7 @@ export function TranscriptScroll({
     readonly olderEntry: string | undefined;
     readonly children: ReactNode;
 }) {
+    const [showJump, setShowJump] = useState(false);
     const scroll = useRef<HTMLDivElement>(null);
     const before = useRef({ firstEntry, lastEntry, olderEntry, height: 0, atEnd: true });
     useLayoutEffect(() => {
@@ -29,24 +36,46 @@ export function TranscriptScroll({
         } else if (firstEntry !== previous.firstEntry && lastEntry === previous.lastEntry) {
             node.scrollTop += node.scrollHeight - previous.height;
         }
+        const atEnd = node.scrollHeight - node.scrollTop - node.clientHeight < 48;
         before.current = {
             firstEntry,
             lastEntry,
             olderEntry,
             height: node.scrollHeight,
-            atEnd: node.scrollHeight - node.scrollTop - node.clientHeight < 48,
+            atEnd,
         };
+        setShowJump(!atEnd);
     }, [firstEntry, lastEntry, olderEntry]);
+    // Orca NativeChatMessageList's scrolling column. Clayton supplies its saved rows and history anchors.
     return (
-        <div
-            ref={scroll}
-            className="min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]"
-            onScroll={(event) => {
-                const node = event.currentTarget;
-                before.current.atEnd = node.scrollHeight - node.scrollTop - node.clientHeight < 48;
-            }}
-        >
-            {children}
+        <div className="relative min-h-0 flex-1">
+            <section
+                ref={scroll}
+                data-native-chat-scroll
+                aria-label="Conversation history"
+                className="relative h-full overflow-y-auto [overflow-anchor:none] [scrollbar-gutter:stable_both-edges]"
+                onScroll={(event) => {
+                    const node = event.currentTarget;
+                    const atEnd = node.scrollHeight - node.scrollTop - node.clientHeight < 48;
+                    before.current.atEnd = atEnd;
+                    setShowJump(!atEnd);
+                }}
+            >
+                <div className={nativeChatTranscriptOuterClass(false)}>
+                    <div data-native-chat-transcript-column className={NATIVE_CHAT_TRANSCRIPT_COLUMN_CLASS}>
+                        {children}
+                    </div>
+                </div>
+            </section>
+            <NativeChatJumpToLatest
+                visible={showJump}
+                onJump={() => {
+                    const node = scroll.current;
+                    if (node !== null) {
+                        node.scrollTop = node.scrollHeight;
+                    }
+                }}
+            />
         </div>
     );
 }

@@ -169,20 +169,18 @@ export function AgentHistoryPanel({
                         lastEntry={phase.rows.at(-1)?.id}
                         olderEntry={phase.older.kind === "found" ? phase.older.entryId : undefined}
                     >
-                        <div className="mx-auto w-full max-w-3xl px-3 py-4 sm:px-5">
-                            {phase.rows.length === 0 && (
-                                <p className="text-sm text-zinc-400">
-                                    {phase.offset > 0
-                                        ? "No messages on this page. Load older messages to continue."
-                                        : "No messages saved in this session yet."}
-                                </p>
-                            )}
-                            <TranscriptAssets.Provider
-                                value={{ project: phase.session.project, reveal: onRevealFile, readImage }}
-                            >
-                                <SavedTranscript rows={phase.rows} assistant={agentLabel} copyText={copyText} />
-                            </TranscriptAssets.Provider>
-                        </div>
+                        {phase.rows.length === 0 && (
+                            <p className="text-sm text-zinc-400">
+                                {phase.offset > 0
+                                    ? "No messages on this page. Load older messages to continue."
+                                    : "No messages saved in this session yet."}
+                            </p>
+                        )}
+                        <TranscriptAssets.Provider
+                            value={{ project: phase.session.project, reveal: onRevealFile, readImage }}
+                        >
+                            <SavedTranscript rows={phase.rows} assistant={agentLabel} copyText={copyText} />
+                        </TranscriptAssets.Provider>
                     </TranscriptScroll>
                 </>
             )}

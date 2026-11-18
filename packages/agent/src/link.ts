@@ -2,7 +2,10 @@ import { ClaytonError, computerIdSchema, parseSharingGrant } from "@clayton/clie
 import * as v from "valibot";
 
 /** A sharing link, as the person pasted it: the full URL, including the fragment after `#`. */
-export function parseLink(value: string): {
+export function parseLink(
+    value: string,
+    scope: "computer" | "terminal" = "terminal",
+): {
     readonly origin: string;
     readonly computerId: string;
     readonly ticket: string;
@@ -21,10 +24,10 @@ export function parseLink(value: string): {
     if (url.username !== "" || url.password !== "") {
         throw new ClaytonError("invalid_link", "A sharing link never contains credentials.");
     }
-    const match = /^\/terminal\/([^/]+)$/u.exec(url.pathname);
-    const computerId = v.safeParse(computerIdSchema, decodeURIComponent(match?.[1] ?? ""));
+    const match = /^\/(computer|terminal)\/([^/]+)$/u.exec(url.pathname);
+    const computerId = v.safeParse(computerIdSchema, decodeURIComponent(match?.[2] ?? ""));
     const grant = parseSharingGrant(url.hash);
-    if (!computerId.success || grant === null) {
+    if (match?.[1] !== scope || !computerId.success || grant === null) {
         throw new ClaytonError("invalid_link", "This is not a Clayton sharing link.");
     }
     return {

@@ -24,9 +24,9 @@ Use **Files** in the terminal toolbar to browse this computer, upload files, cop
 
 Run `npx @portalcrew/clayton@latest start --relay https://<your-clayton-origin>` for a private computer link.
 Open it and choose **New terminal** to start any of the installed shells Clayton detects. You can switch between
-terminals while they keep running and share each terminal separately.
+terminals while they keep running. Use **Share computer** to give a person or agent access to the workspace.
 
-To share a specific program from the command line, use:
+To share the computer and start a specific program from the command line, use:
 
 ```sh
 npx @portalcrew/clayton@latest share --relay https://<your-clayton-origin> -- claude
@@ -56,10 +56,10 @@ See the [usage guide](docs/GUIDE.md) for access terms, revocation and known limi
 - **No inbound ports.** Your machine and your browser both connect out to a relay on a Cloudflare Durable Object, so it
   works behind NAT and firewalls.
 - **Access you control.** A sharing link works once, on one device, within 10 minutes. Devices keep access for a term
-  you choose. Share with another person right from the browser, see every device with access, and disconnect any of
-  them; `npx @portalcrew/clayton@latest revoke-all-access` ends all of it at once.
+  you choose. Invite another person from the computer workspace.
+  `npx @portalcrew/clayton@latest revoke-all-access` revokes all invitations and device access and ends the open terminals.
 - **Hand off to an AI agent.** Share with an agent, and it gets a guide, an encrypted helper, and OpenAPI and AsyncAPI
-  contracts to read and type into the same terminal, while you watch and can disconnect it.
+  contracts to open or create terminals and run commands in them. You can watch those terminals live.
 
 ## Your data
 

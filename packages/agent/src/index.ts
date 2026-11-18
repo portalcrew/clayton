@@ -12,6 +12,7 @@ import { openTerminal } from "./terminal.ts";
 
 export type { ProgramState, ProgramStatus } from "@clayton/client";
 export { loadAccess, saveAccess, type TerminalAccess } from "./access.ts";
+export { type Computer, type ComputerTerminal, openComputer } from "./computer.ts";
 export { type DirectoryContents, downloadFile, type FileEntry, listFiles, uploadFile } from "./files.ts";
 export type { InteractOptions, InteractResult } from "./interaction.ts";
 export type { Key } from "./keys.ts";

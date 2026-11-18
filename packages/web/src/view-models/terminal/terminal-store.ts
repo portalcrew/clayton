@@ -17,7 +17,6 @@ import type { ClaytonApplication } from "../clayton-application.ts";
 import { composeInput, typeLines } from "./composed-input.ts";
 import { createDevicesStore, type DevicesStore } from "./devices-store.ts";
 import { createFileExplorerStore, type FileExplorerStore } from "./file-explorer-store.ts";
-import { createSharingStore, type SharingStore } from "./sharing-store.ts";
 
 /** Where the page is in reaching the shared terminal. */
 export type TerminalPhase =
@@ -64,7 +63,6 @@ export type DeviceAccessView =
 export type TerminalPanel =
     | { readonly kind: "none" }
     | { readonly kind: "files"; readonly store: FileExplorerStore }
-    | { readonly kind: "sharing"; readonly store: SharingStore }
     | { readonly kind: "devices"; readonly store: DevicesStore };
 
 interface TerminalState {
@@ -72,7 +70,6 @@ interface TerminalState {
     readonly phase: TerminalPhase;
     readonly access: DeviceAccessView;
     readonly panel: TerminalPanel;
-    readonly openSharing: () => void;
     readonly openDevices: () => void;
     readonly openFiles: () => void;
     readonly closePanel: () => void;
@@ -395,12 +392,6 @@ export function createTerminalStore(application: ClaytonApplication, computerId:
                 const store = createFileExplorerStore(() => connection?.files ?? null, application.clipboard);
                 set({ panel: { kind: "files", store } });
                 store.getState().open();
-            },
-            openSharing: () => {
-                closePanel();
-                const store = createSharingStore(application, computerId, endAccess);
-                set({ panel: { kind: "sharing", store } });
-                store.getState().start();
             },
             openDevices: () => {
                 closePanel();

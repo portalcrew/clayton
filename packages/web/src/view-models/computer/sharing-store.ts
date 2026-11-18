@@ -1,4 +1,4 @@
-import { type AccessTerm, ClaytonError, DEFAULT_ACCESS_TERM, sharingLink } from "@clayton/client";
+import { type AccessTerm, ClaytonError, DEFAULT_ACCESS_TERM, managementLink } from "@clayton/client";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import type { ClaytonApplication } from "../clayton-application.ts";
 
@@ -28,9 +28,9 @@ export type SharingRecipient = "person" | "agent";
 /** What a person pastes into an AI agent's chat: where to learn the protocol, then the one-time link. */
 function agentInstructions(origin: string, url: string): string {
     return [
-        "Use Clayton to work in my terminal.",
-        `Read ${new URL("/doc/agent.md", origin).href} first. It provides the encrypted helper that reads and types into the terminal, and links the API contracts.`,
-        "Then join with this one-time link as that document describes. Keep it secret: it lets you see my terminal and type into it as me.",
+        "Use Clayton to work on my computer.",
+        `Read ${new URL("/doc/agent.md", origin).href} first. It provides the encrypted helper that opens the computer and lets you manage its terminals.`,
+        "Then join with this one-time link as that document describes. Keep it secret: it lets you open and control terminals as me.",
         url,
     ].join("\n");
 }
@@ -52,7 +52,7 @@ interface SharingState {
 export type SharingStore = StoreApi<SharingState>;
 
 /**
- * Shares this terminal with another person from this browser. The link carries the encryption secret in its fragment,
+ * Shares this computer with another device from this browser. The link carries the encryption secret in its fragment,
  * as the link this device opened did; the relay never sees it. Construction is pure; `start` issues the first link.
  */
 export function createSharingStore(
@@ -67,7 +67,7 @@ export function createSharingStore(
 
     return createStore<SharingState>()((set, get) => {
         const issue = async () => {
-            const access = application.deviceAccess.read(computerId);
+            const access = application.deviceAccess.readManagement(computerId);
             if (access === null) {
                 set({ link: { kind: "failed", message: "This device no longer has access, so it cannot share." } });
                 return;
@@ -86,7 +86,7 @@ export function createSharingStore(
                     return;
                 }
                 const replacedPrevious = issued !== null;
-                const url = sharingLink(application.origin, computerId, {
+                const url = managementLink(application.origin, computerId, {
                     ticket: link.ticket,
                     encryptionSecret: access.encryptionSecret,
                 });

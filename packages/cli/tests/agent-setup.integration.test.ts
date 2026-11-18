@@ -2,6 +2,7 @@ import { stat } from "node:fs/promises";
 import {
     computerIdFromLink,
     type LocalRelay,
+    openPrimaryTerminal,
     runClayton,
     startLocalRelay,
     temporaryStateDirectory,
@@ -53,7 +54,7 @@ test("Given an agent following the setup guide, When it runs the setup command, 
         const ready = parseResult(result.stdout);
         expect(ready).toMatchObject({
             status: "ready",
-            url: expect.stringMatching(/\/terminal\/[^#]+#/u),
+            url: expect.stringMatching(/\/computer\/[^#]+#/u),
             expiresAt: expect.any(String),
             accessExpiresAt: expect.any(String),
             qrPath: expect.any(String),
@@ -64,7 +65,7 @@ test("Given an agent following the setup guide, When it runs the setup command, 
         if (process.platform !== "win32") {
             expect(qr.mode & 0o077).toBe(0);
         }
-        const viewer = await joinAsViewer(new URL(String(ready["url"])));
+        const viewer = await joinAsViewer(await openPrimaryTerminal(new URL(String(ready["url"]))));
         viewer.connection.sendInput(`${testShell.printSum("setup", 20, 1)}\r`);
         await viewer.waitForScreen(/setup-21/u);
 

@@ -186,7 +186,7 @@ export async function runHostDaemon(options: { readonly stateDirectory: string; 
                     kind: "status",
                     pid: process.pid,
                     version: options.version,
-                    terminal: hosted.terminal?.status() ?? null,
+                    terminal: hosted.terminal?.status() ?? manager.primary()?.status() ?? null,
                     ...(manager.active() ? { managing: true } : {}),
                 });
                 return null;
@@ -195,7 +195,7 @@ export async function runHostDaemon(options: { readonly stateDirectory: string; 
                     await serially(
                         async (): Promise<ControlResponse> => ({
                             kind: "managing",
-                            link: await manager.share(request),
+                            ...(await manager.share(request)),
                         }),
                     ).catch(errorResponse),
                 );
@@ -219,12 +219,14 @@ export async function runHostDaemon(options: { readonly stateDirectory: string; 
                 reply({ kind: "stopping" });
                 lifetime.abort();
                 return null;
-            case "attach":
-                if (hosted.terminal === null) {
+            case "attach": {
+                const terminal = hosted.terminal ?? manager.primary();
+                if (terminal === null) {
                     reply({ kind: "error", code: "not_shared", message: "No terminal is shared on this computer." });
                     return null;
                 }
-                return hosted.terminal.attach(socket, request.size);
+                return terminal.attach(socket, request.size);
+            }
             default:
                 return request satisfies never;
         }

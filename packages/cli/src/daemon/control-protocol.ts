@@ -27,6 +27,7 @@ export const controlRequestSchema = v.variant("kind", [
     }),
     v.object({
         kind: v.literal("manage"),
+        initial: v.optional(v.object({ command: v.pipe(v.string(), v.minLength(1)), args: v.array(v.string()) })),
         relayOrigin: v.pipe(v.string(), v.url()),
         term: accessTermSchema,
         cwd: v.string(),
@@ -86,7 +87,13 @@ export const controlResponseSchema = v.variant("kind", [
         /** Something the person should know, such as the Computer having been registered again. */
         notice: v.optional(v.string()),
     }),
-    v.object({ kind: v.literal("managing"), link: v.string() }),
+    v.object({
+        kind: v.literal("managing"),
+        link: v.string(),
+        expiresAt: v.optional(v.number()),
+        accessExpiresAt: v.optional(v.nullable(v.number())),
+        initial: v.optional(v.object({ started: v.boolean(), status: terminalStatusSchema })),
+    }),
     v.object({ kind: v.literal("revoked"), relays: v.number() }),
     v.object({ kind: v.literal("stopping") }),
     v.object({ kind: v.literal("attached") }),

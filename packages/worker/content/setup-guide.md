@@ -1,7 +1,6 @@
 # Set up Clayton
 
-Share this computer's terminal so the user can open it, live, from their phone or another computer, and type into
-it. If the user asked for this in the middle of other work, pause that work and complete only this setup in the current
+Share this computer so the user can open and create terminals from another device. If the user asked for this in the middle of other work, pause that work and complete only this setup in the current
 session.
 
 Clayton origin: {{ORIGIN}}
@@ -28,8 +27,7 @@ to continue a Claude Code conversation there. Only when the user names a program
 different period, add `--term 1h`, `--term 7d` or `--term 30d`. Nothing longer than 30 days is available.
 
 The command starts Clayton's background host, which keeps the terminal running after the command returns, and prints
-one JSON line. This computer shares one terminal at a time: when one is already shared, the command returns a new
-link to that same terminal and starts nothing.
+one JSON line. The link opens the computer workspace. If the initial terminal is already running, the command keeps it and starts nothing.
 
 The CLI keeps this computer's Clayton identity in the operating system's per-user local state directory, readable
 only by the user. Do not read, copy, back up or edit it, and never put credentials in command arguments or output.
@@ -49,13 +47,11 @@ yourself: it works once, and opening it would spend it.
 
 Tell the user, in their language: **Open this link or scan the QR code within 10 minutes. It works on one device
 only; that device keeps access until <`accessExpiresAt` in the user's time zone; when you do not know it, in this
-computer's time zone, named>. Anyone with the link can type into
-this terminal, so treat it like a password. The terminal keeps running on this computer; keep the computer on and
+computer's time zone, named>. Anyone with the link can open terminals on this computer and run commands as the user, so treat it like a password. The terminal keeps running on this computer; keep the computer on and
 online.**
 
-When `terminal.started` is false, also say that the link opens the terminal already shared, running
-`terminal.command` in `terminal.cwd`. To share a fresh one instead, `npx --yes @portalcrew/clayton@latest stop` ends that terminal and the program
-in it; run it only after the user explicitly agrees, then run setup again.
+When `terminal.started` is false, also say that the computer already has a terminal running
+`terminal.command` in `terminal.cwd`. `npx --yes @portalcrew/clayton@latest stop` stops the host and ends all of its terminals. Run it only after the user explicitly agrees, then run setup again.
 
 When `notice` is present, tell the user its content: it reports something that changed, such as earlier links having
 stopped working.
@@ -68,7 +64,7 @@ and tell me: "Revoke all Clayton access from this computer."** Include this remi
 On failure the line is `{"status":"error","error":{"code":"<code>","message":"<message>"}}` and the command exits
 with code 1. Branch on `code`, not the message.
 
-- `shared_through_another_relay`: this computer already shares a terminal through another Clayton origin. Tell the
+- `shared_through_another_relay`: this computer already has a Clayton host connected to another origin. Tell the
   user; `npx --yes @portalcrew/clayton@latest stop` ends it, but only run it after the user explicitly agrees.
 - `invalid_cwd`: pass the original working directory as an absolute path.
 - `host_not_started` or `host_not_stopped`: run `npx --yes @portalcrew/clayton@latest logs` and report what it says.
@@ -80,10 +76,8 @@ with code 1. Branch on `code`, not the message.
 Run these as the same operating-system user on the same computer as setup, using the same npm command prefix.
 
 - **Revoke all access**: when the user asks to revoke everything shared from this computer, run
-  `npx --yes @portalcrew/clayton@latest revoke-all-access`. It ends every device and unused link on every Clayton origin this computer shared
-  through, and replaces this computer's credentials. The terminal keeps running unshared; run setup again for a new
-  link.
+  `npx --yes @portalcrew/clayton@latest revoke-all-access`. It ends device access and unused links and replaces this computer's credentials. It also ends managed terminals.
 - **Status**: `npx --yes @portalcrew/clayton@latest status --json` reports whether the background host runs and what it shares.
-- **Stop**: `npx --yes @portalcrew/clayton@latest stop` ends the shared terminal and the program in it. Run it only when the user asks.
-- **Update**: `npx --yes @portalcrew/clayton@latest restart` restarts the background host from the invoked release, which also ends the shared
-  terminal. Run it only when the user asks.
+- **Stop**: `npx --yes @portalcrew/clayton@latest stop` stops the host and ends all of its terminals. Run it only when the user asks.
+- **Update**: `npx --yes @portalcrew/clayton@latest restart` restarts the background host from the invoked release, which also ends
+  all of its terminals. Run it only when the user asks.

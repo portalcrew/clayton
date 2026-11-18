@@ -12,6 +12,7 @@
         "typecheck": "tsc --project tsconfig.json"
     },
     "dependencies": {
+        "@clayton/client": "workspace:*",
         "wrangler": "catalog:"
     },
     "devDependencies": {

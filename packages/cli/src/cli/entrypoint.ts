@@ -37,13 +37,13 @@ const hostStart = (): HostStart => ({ entry: process.argv[1] ?? "", version: VER
 
 const program = new Command()
     .name("clayton")
-    .description("Share a terminal, such as a Claude Code session, with your browser or an AI agent.")
+    .description("Share this computer with your browser or an AI agent.")
     .version(VERSION, "-v, --version")
     .showHelpAfterError();
 
 program
     .command("share")
-    .description("Share this computer's terminal and print a one-time link; starts the command if none is shared")
+    .description("Share this computer and print a one-time link; starts the command if no initial terminal is running")
     .argument("[command...]", "command to run, after --; your shell by default", [])
     .option("--relay <origin>", "Clayton origin, for example https://clayton.example.com", process.env["CLAYTON_RELAY"])
     .option("--term <term>", "how long a device that opens the link keeps access: 1h, 1d, 7d or 30d", parseTerm)
@@ -58,17 +58,20 @@ program
             hostStart(),
             signal,
         );
+        if (shared.initial === undefined || shared.expiresAt === undefined) {
+            throw new ClaytonError(
+                "host_update_required",
+                "Restart the Clayton host to start a program when sharing this computer.",
+            );
+        }
         const minutes = Math.round((shared.expiresAt - Date.now()) / 60_000);
         const qr = interactive ? await QRCode.toString(shared.link, { type: "utf8", errorCorrectionLevel: "L" }) : "";
-        if (shared.notice !== undefined) {
-            process.stdout.write(`${shared.notice}\n`);
-        }
-        const running = shared.started
+        const running = shared.initial.started
             ? ""
-            : `Sharing the terminal already running ${describeCommand(shared.terminal)}.\n`;
+            : `Sharing the computer with the terminal already running ${describeCommand(shared.initial.status)}.\n`;
         process.stdout.write(
             `${qr}\n${running}Open this link on one device within ${minutes} minutes. It works once.\n${shared.link}\n\n` +
-                "Anyone with this link can type into this terminal. Treat it like a password.\n",
+                "Anyone with this link can open terminals on this computer and run commands as you. Treat it like a password.\n",
         );
         if (!interactive) {
             process.stdout.write("The terminal keeps running in the background; clayton stop ends it.\n");
@@ -88,7 +91,7 @@ program
 
 program
     .command("setup")
-    .description("For AI agents: share this computer's terminal and print the link and its QR code as one JSON line")
+    .description("For AI agents: share this computer and print the link and its QR code as one JSON line")
     .argument("[command...]", "command to run, after --; your shell by default", [])
     .option("--relay <origin>", "Clayton origin, for example https://clayton.example.com", process.env["CLAYTON_RELAY"])
     .option("--cwd <directory>", "absolute directory to start the command in; the current directory by default")
@@ -103,6 +106,12 @@ program
                 hostStart(),
                 shutdownSignal(),
             );
+            if (shared.initial === undefined || shared.expiresAt === undefined) {
+                throw new ClaytonError(
+                    "host_update_required",
+                    "Restart the Clayton host to start a program when sharing this computer.",
+                );
+            }
             const qrPath = await writeQrCode(directory, shared.link);
             process.stdout.write(
                 `${JSON.stringify({
@@ -110,14 +119,13 @@ program
                     url: shared.link,
                     expiresAt: new Date(shared.expiresAt).toISOString(),
                     accessExpiresAt:
-                        shared.accessExpiresAt === null ? null : new Date(shared.accessExpiresAt).toISOString(),
+                        shared.accessExpiresAt == null ? null : new Date(shared.accessExpiresAt).toISOString(),
                     qrPath,
                     terminal: {
-                        command: describeCommand(shared.terminal),
-                        cwd: shared.terminal.cwd,
-                        started: shared.started,
+                        command: describeCommand(shared.initial.status),
+                        cwd: shared.initial.status.cwd,
+                        started: shared.initial.started,
                     },
-                    ...(shared.notice === undefined ? {} : { notice: shared.notice }),
                 })}\n`,
             );
         } catch (error) {

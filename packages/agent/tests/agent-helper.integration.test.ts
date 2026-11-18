@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { stat, writeFile } from "node:fs/promises";
+import { readFile, stat, writeFile } from "node:fs/promises";
 import { connect, createServer, type Socket } from "node:net";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -8,6 +8,7 @@ import {
     computerIdFromLink,
     type LocalRelay,
     redrawingTuiCommand,
+    runClayton,
     type StateDirectory,
     startLocalRelay,
     startSharedTerminal,
@@ -289,6 +290,34 @@ test("Given a command that can end two ways, When an agent waits for either text
     expect(result.sharedProgram).toBe(testShell.command.join(" "));
 });
 
+test("Given one computer invitation, When the agent creates two terminals, Then both sessions work independently", async () => {
+    await using directory = await temporaryStateDirectory();
+    try {
+        const started = await runClayton(["start", "--relay", relay.origin], directory.path);
+        expect(started.code).toBe(0);
+        const link = started.stdout.match(/https?:\/\/\S+\/computer\/\S+#\S+/u)?.[0] ?? "";
+        await using computer = await helper.openComputer({ link });
+        expect(computer.list().terminals).toEqual([]);
+        const profile = process.platform === "win32" ? "powershell" : "sh";
+        expect(computer.list().profiles).toContainEqual(expect.objectContaining({ id: profile }));
+        await using first = await computer.createTerminal(profile);
+        await using second = await computer.createTerminal(profile);
+        const run = (session: Helper.ComputerTerminal, marker: string, answer: number) =>
+            session.interact({
+                text: testShell.printSum(marker, 2, answer - 2),
+                keys: ["enter"],
+                waitFor: { text: `${marker}-${answer}` },
+            });
+        const results = await Promise.all([run(first, "first", 31), run(second, "second", 42)]);
+        expect(results.map(({ matchedText }) => matchedText)).toEqual(["first-31", "second-42"]);
+        expect(computer.list().terminals.map(({ id }) => id)).toEqual([first.terminalId, second.terminalId]);
+        await using reopened = await computer.openTerminal(first.terminalId);
+        expect((await reopened.interact()).screen.lines.join("\n")).toContain("first-31");
+    } finally {
+        await runClayton(["stop"], directory.path);
+    }
+}, 60_000);
+
 test("Given an agent with access, When it uploads, lists and downloads a file, Then the bytes arrive unchanged without touching the terminal", async () => {
     await using shared = await startSharedTerminal(relay.origin, testShell.command);
     await using folder = await temporaryStateDirectory();
@@ -309,6 +338,18 @@ test("Given an agent with access, When it uploads, lists and downloads a file, T
     ).rejects.toMatchObject({ code: expect.any(String) });
 });
 
+test("Given an agent uploading a Buffer view, When the host verifies the upload, Then it saves only the visible bytes", async () => {
+    await using shared = await startSharedTerminal(relay.origin, testShell.command);
+    await using folder = await temporaryStateDirectory();
+    const access = await helper.joinTerminal({ link: shared.link.href });
+    const storage = Buffer.alloc(64, 90);
+    const bytes = storage.subarray(11, 17);
+    bytes.set(Buffer.from("hello\n"));
+
+    const saved = await helper.uploadFile({ access, directory: folder.path, name: "tiny.txt", bytes });
+
+    expect(await readFile(saved, "utf8")).toBe("hello\n");
+});
 test("Given output longer than the screen, When an agent asks for history, Then it reads the lines that scrolled off", async () => {
     await using shared = await startSharedTerminal(relay.origin, testShell.command);
     const access = await helper.joinTerminal({ link: shared.link.href });

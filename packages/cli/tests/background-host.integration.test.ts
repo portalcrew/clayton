@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import {
     type LocalRelay,
+    openPrimaryTerminal,
     runClayton,
     startLocalRelay,
     startSharedTerminal,
@@ -44,9 +45,9 @@ test("Given a shared terminal, When clayton share runs again, Then the new link 
     const again = await runClayton(["share", "--relay", relay.origin, "--", "unused-command"], shared.stateDirectory);
 
     expect(again.code).toBe(0);
-    expect(again.stdout).toMatch(/Sharing the terminal already running/u);
-    const link = /(https?:\/\/\S+\/terminal\/\S+#\S+)/u.exec(again.stdout)?.[1] ?? "";
-    const second = await joinAsViewer(new URL(link));
+    expect(again.stdout).toMatch(/Sharing the computer with the terminal already running/u);
+    const link = /(https?:\/\/\S+\/computer\/\S+#\S+)/u.exec(again.stdout)?.[1] ?? "";
+    const second = await joinAsViewer(await openPrimaryTerminal(new URL(link)));
     await second.waitForScreen(/kept-5/u);
 });
 
@@ -58,7 +59,7 @@ test("Given a terminal shared through one relay, When clayton share asks for ano
         const elsewhere = await runClayton(["share", "--relay", otherRelay.origin], shared.stateDirectory);
 
         expect(elsewhere.code).toBe(1);
-        expect(elsewhere.stderr).toMatch(/shared through .* Run clayton stop/u);
+        expect(elsewhere.stderr).toMatch(/Stop Clayton before changing the computer/u);
         const viewer = await joinAsViewer(shared.link);
         viewer.connection.sendInput(`${testShell.printSum("still", 3, 3)}\r`);
         await viewer.waitForScreen(/still-6/u);

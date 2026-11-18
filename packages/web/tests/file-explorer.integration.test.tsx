@@ -9,7 +9,7 @@ import {
 } from "@clayton/test-support";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, expect, test } from "vitest";
-import { renderApplication } from "./infra/test-app.tsx";
+import { renderApplication, visit } from "./infra/test-app.tsx";
 
 let relay: LocalRelay;
 beforeAll(async () => {
@@ -27,6 +27,7 @@ test("Given a shared terminal, When a person browses files and uploads a PDF, Th
     await using workspace = await temporaryStateDirectory();
     await mkdir(join(workspace.path, "documents"));
     await writeFile(join(workspace.path, "existing.txt"), "existing");
+    visit(relay.origin);
     await using shared = await startSharedTerminal(relay.origin, testShell.command);
     const app = renderApplication(shared.link.href);
     await app.user.click(await screen.findByRole("button", { name: "Files" }));
@@ -57,6 +58,7 @@ test("Given a folder with more than one page of files, When a person loads more,
     await Promise.all(
         Array.from({ length: 501 }, (_, index) => writeFile(join(workspace.path, `item-${index}.txt`), "item")),
     );
+    visit(relay.origin);
     await using shared = await startSharedTerminal(relay.origin, testShell.command);
     const app = renderApplication(shared.link.href);
     await app.user.click(await screen.findByRole("button", { name: "Files" }));
@@ -72,6 +74,7 @@ test("Given a folder with more than one page of files, When a person loads more,
 
 test("Given a computer running the published 0.1.0 CLI, When a person opens Files, Then the panel explains the update and leaves the terminal usable", async () => {
     const cliEntry = resolve(import.meta.dirname, "../../cli/node_modules/@clayton/legacy-cli/dist/cli.js");
+    visit(relay.origin);
     await using shared = await startSharedTerminal(relay.origin, testShell.command, { cliEntry });
     const app = renderApplication(shared.link.href);
     await app.user.click(await screen.findByRole("button", { name: "Files" }));
@@ -83,6 +86,7 @@ test("Given a computer running the published 0.1.0 CLI, When a person opens File
 });
 
 test("Given an open file explorer, When a person presses Escape, Then focus returns to the Files button", async () => {
+    visit(relay.origin);
     await using shared = await startSharedTerminal(relay.origin, testShell.command);
     const app = renderApplication(shared.link.href);
     await app.user.click(await screen.findByRole("button", { name: "Files" }));

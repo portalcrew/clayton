@@ -15,11 +15,10 @@ distributions when available. On Linux and macOS it lists supported shells found
 a separate terminal. Switching or refreshing the page leaves them running. Use the close button beside a terminal's
 name to end it.
 
-The computer link grants permission to create, open and close terminals on this host. Use **Share** inside a terminal
-to grant access to only that terminal through Clayton. Anyone with terminal access can still act as the OS account
+The computer link grants permission to create, open and close terminals on this host. Use **Share computer** in the terminal list to grant those same permissions to another person or agent. Anyone with terminal access can still act as the OS account
 running its shell. Keep computer and terminal links private.
 
-## Share a terminal
+## Share the computer and start a program
 
 On your Linux, macOS or Windows machine, run the program you want to reach from elsewhere through `npx @portalcrew/clayton@latest share`:
 
@@ -40,7 +39,7 @@ running; `npx @portalcrew/clayton@latest attach` opens it again. Closing the win
 
 Run without an interactive terminal, for example by an AI agent, `npx @portalcrew/clayton@latest share` prints the link and returns at once,
 leaving the terminal running in the background. Running `npx @portalcrew/clayton@latest share` while a terminal is shared prints a new link to
-that same terminal; it does not start another program.
+that computer and keeps its initial program running.
 
 ### Let your AI agent set it up
 

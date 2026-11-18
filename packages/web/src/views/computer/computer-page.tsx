@@ -1,15 +1,16 @@
 import type { ManagementState } from "@clayton/client";
-import { List, Plus, SquareTerminal, X } from "lucide-react";
+import { List, Plus, Share2, SquareTerminal, X } from "lucide-react";
 import { useStore } from "zustand";
 import { Button } from "../../components/ui/button.tsx";
 import { Dialog } from "../../components/ui/dialog.tsx";
 import { Notice } from "../../components/ui/notice.tsx";
 import type { TerminalManagementStore } from "../../view-models/computer/terminal-management-store.ts";
 import { TerminalPage } from "../terminal/terminal-page.tsx";
+import { SharingDialog } from "./sharing-dialog.tsx";
 
 export function ComputerPage({ store }: { readonly store: TerminalManagementStore }) {
     const phase = useStore(store, (state) => state.phase);
-    const { open, showList, showProfiles, confirmClose, dismissDialog, run } = store.getState();
+    const { open, showList, showProfiles, showSharing, confirmClose, dismissDialog, run } = store.getState();
     if (phase.kind === "connecting") {
         return <Notice title="Connecting to the computer…" />;
     }
@@ -28,6 +29,7 @@ export function ComputerPage({ store }: { readonly store: TerminalManagementStor
             selectedId={selected?.id ?? null}
             pending={pending}
             onNew={showProfiles}
+            onShare={showSharing}
             onSelect={(id) => run({ action: "open", terminalId: id })}
             onClose={confirmClose}
         />
@@ -80,6 +82,9 @@ export function ComputerPage({ store }: { readonly store: TerminalManagementStor
                     {terminalList}
                 </Dialog>
             ) : null}
+            {phase.dialog?.kind === "sharing" ? (
+                <SharingDialog store={phase.dialog.store} onClose={dismissDialog} />
+            ) : null}
             {phase.dialog?.kind === "new" ? (
                 <Dialog
                     title="New terminal"
@@ -128,6 +133,7 @@ function TerminalList({
     selectedId,
     pending,
     onNew,
+    onShare,
     onSelect,
     onClose,
 }: {
@@ -135,6 +141,7 @@ function TerminalList({
     readonly selectedId: string | null;
     readonly pending: boolean;
     readonly onNew: () => void;
+    readonly onShare: () => void;
     readonly onSelect: (id: string) => void;
     readonly onClose: (id: string) => void;
 }) {
@@ -143,6 +150,10 @@ function TerminalList({
             <Button variant="secondary" className="w-full justify-start" onClick={onNew} disabled={pending}>
                 <Plus aria-hidden="true" className="size-4" />
                 New terminal
+            </Button>
+            <Button variant="secondary" className="w-full justify-start" onClick={onShare} disabled={pending}>
+                <Share2 aria-hidden="true" className="size-4" />
+                Share computer
             </Button>
             <nav aria-label="Terminals" className="min-h-0 space-y-1 overflow-y-auto">
                 {terminals.map(({ id, label }) => (

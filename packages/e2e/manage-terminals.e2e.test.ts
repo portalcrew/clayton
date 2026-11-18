@@ -85,7 +85,6 @@ test("Given a host with no terminals, When I open installed shells, Then they ru
         await select(first.label).click();
         await expect(page.getByTestId("terminal-surface")).toContainText(first.result);
         await expect(page.getByTestId("terminal-surface")).not.toContainText(second.result);
-        await showList();
         await page.getByRole("button", { name: "Share computer", exact: true }).click();
         const shared = await page.getByRole("textbox", { name: "Sharing link" }).inputValue();
         expect(new URL(shared).pathname).toBe(link.pathname);

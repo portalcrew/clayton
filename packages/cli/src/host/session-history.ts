@@ -1,5 +1,6 @@
 import { constants } from "node:fs";
 import { lstat, open, opendir, realpath } from "node:fs/promises";
+import { homedir } from "node:os";
 import { isAbsolute, join, relative, sep } from "node:path";
 import {
     encodeBase64Url,
@@ -35,7 +36,45 @@ export interface HistoryRoot {
     readonly prefix: string;
 }
 
-export function configuredHistoryRoots(setting: string | undefined): ReadonlyMap<string, HistoryRoot> {
+export async function discoverHistoryRoots(
+    environment: Readonly<Record<string, string>>,
+    signal: AbortSignal,
+): Promise<ReadonlyMap<string, HistoryRoot>> {
+    const override = environment["CLAYTON_AGENT_HISTORY"];
+    if (override !== undefined) {
+        return configuredHistoryRoots(override);
+    }
+    const home = homedir();
+    const claude = environment["CLAUDE_CONFIG_DIR"] || join(home, ".claude");
+    const codex = environment["CODEX_HOME"] || join(home, ".codex");
+    const candidates: readonly (readonly [string, HistoryRoot])[] = [
+        ["claude", { path: join(claude, "projects"), folders: [], depth: 1, prefix: "" }],
+        ["codex", { path: codex, folders: ["sessions", "archived_sessions"], depth: 4, prefix: "rollout-" }],
+    ];
+    const roots = new Map<string, HistoryRoot>();
+    for (const [id, candidate] of candidates) {
+        signal.throwIfAborted();
+        if (!isAbsolute(candidate.path)) {
+            continue;
+        }
+        const folders = candidate.folders.length === 0 ? [""] : candidate.folders;
+        const exists = await Promise.all(
+            folders.map((folder) =>
+                lstat(join(candidate.path, folder)).then(
+                    (entry) => entry.isDirectory(),
+                    () => false,
+                ),
+            ),
+        );
+        if (exists.some(Boolean)) {
+            roots.set(id, candidate);
+        }
+    }
+    signal.throwIfAborted();
+    return roots;
+}
+
+function configuredHistoryRoots(setting: string | undefined): ReadonlyMap<string, HistoryRoot> {
     const roots = new Map<string, HistoryRoot>();
     if (setting === undefined) {
         return roots;

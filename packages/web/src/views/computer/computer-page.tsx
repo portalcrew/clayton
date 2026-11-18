@@ -4,15 +4,19 @@ import { useStore } from "zustand";
 import { Button } from "../../components/ui/button.tsx";
 import { Dialog } from "../../components/ui/dialog.tsx";
 import { Notice } from "../../components/ui/notice.tsx";
-import type { TerminalManagementStore } from "../../view-models/computer/terminal-management-store.ts";
+import type {
+    TerminalManagementStore,
+    WorkspacePane,
+    WorkspacePaneId,
+} from "../../view-models/computer/terminal-management-store.ts";
+import { FileExplorer } from "../terminal/file-explorer.tsx";
 import { TerminalPage } from "../terminal/terminal-page.tsx";
-import { AgentHistoryDialog } from "./agent-history-dialog.tsx";
+import { AgentHistoryPanel } from "./agent-history-panel.tsx";
 import { SharingDialog } from "./sharing-dialog.tsx";
 
 export function ComputerPage({ store }: { readonly store: TerminalManagementStore }) {
     const phase = useStore(store, (state) => state.phase);
-    const { open, showList, showProfiles, showSharing, showHistory, confirmClose, dismissDialog, run } =
-        store.getState();
+    const { open, showList, showProfiles, showSharing, setPane, confirmClose, dismissDialog, run } = store.getState();
     if (phase.kind === "connecting") {
         return <Notice title="Connecting to the computer…" />;
     }
@@ -21,56 +25,38 @@ export function ComputerPage({ store }: { readonly store: TerminalManagementStor
     }
 
     const pending = phase.operation !== null;
-    const opening = phase.operation !== null && phase.operation.action !== "close";
-    const selected = phase.list.terminals.find(({ id }) => id === phase.selected?.id);
     const closing = phase.dialog?.kind === "close" ? phase.dialog.id : null;
     const closeTarget = phase.list.terminals.find(({ id }) => id === closing);
-    const terminalList = (
+    const terminalList = (pane: WorkspacePaneId) => (
         <TerminalList
             terminals={phase.list.terminals}
-            selectedId={selected?.id ?? null}
+            selectedId={phase.selected[pane]?.id ?? null}
             pending={pending}
-            onNew={showProfiles}
-            onShare={showSharing}
-            onSelect={(id) => run({ action: "open", terminalId: id })}
+            onNew={() => showProfiles(pane)}
+            onSelect={(id) => run({ action: "open", terminalId: id }, pane)}
             onClose={confirmClose}
         />
     );
-    const historyButton =
-        (phase.list.historyRoots?.length ?? 0) === 0 ? null : (
-            <Button variant="secondary" onClick={showHistory}>
-                Agents
-            </Button>
-        );
-    return (
-        <div className="flex h-dvh bg-[#0b0d10] text-zinc-200">
-            <aside className="hidden w-60 shrink-0 flex-col border-r border-white/10 bg-white/2 sm:flex lg:w-72">
-                <h1 className="px-4 pt-4 pb-2 text-sm font-semibold">Terminals</h1>
-                {terminalList}
-            </aside>
-            <div className="flex min-w-0 flex-1 flex-col">
-                <header
-                    className={
-                        historyButton === null
-                            ? "flex shrink-0 items-center gap-3 border-b border-white/10 px-3 py-1.5 sm:hidden"
-                            : "flex shrink-0 items-center gap-3 border-b border-white/10 px-3 py-1.5"
-                    }
-                >
-                    <Button className="sm:hidden" variant="secondary" onClick={showList} disabled={pending}>
+    const paneContent = (id: WorkspacePaneId, pane: WorkspacePane) => {
+        if (pane.kind === "files") {
+            return <FileExplorer store={pane.store} />;
+        }
+        if (pane.kind === "agents") {
+            return <AgentHistoryPanel store={pane.store} />;
+        }
+        const selected = phase.selected[id];
+        const terminal = phase.list.terminals.find(({ id }) => id === selected?.id);
+        return (
+            <div className="flex h-full min-h-0 flex-col">
+                <div className="border-b border-white/10 px-2 py-1 sm:hidden">
+                    <Button variant="secondary" onClick={() => showList(id)} disabled={pending}>
                         <List aria-hidden="true" className="size-4" />
                         Terminals
                     </Button>
-                    {historyButton}
-                </header>
-                {phase.problem === null ? null : (
-                    <p role="alert" className="px-3 py-2 text-sm text-amber-200">
-                        {phase.problem}
-                    </p>
-                )}
+                </div>
+                <div className="hidden shrink-0 border-b border-white/10 sm:block">{terminalList(id)}</div>
                 <div className="min-h-0 flex-1">
-                    {opening ? (
-                        <Notice title="Opening terminal…" />
-                    ) : phase.selected === null || selected === undefined ? (
+                    {selected === null || terminal === undefined ? (
                         <Notice
                             title={
                                 phase.list.terminals.length === 0
@@ -81,12 +67,56 @@ export function ComputerPage({ store }: { readonly store: TerminalManagementStor
                     ) : (
                         <TerminalPage
                             key={selected.id}
-                            store={phase.selected.store}
-                            navigation={phase.selected.navigation}
-                            embeddedName={selected.label}
+                            store={selected.store}
+                            navigation={selected.navigation}
+                            embeddedName={terminal.label}
+                            onBrowseFiles={() => setPane(id === "first" ? "second" : "first", "files")}
                         />
                     )}
                 </div>
+            </div>
+        );
+    };
+    return (
+        <div className="flex h-dvh flex-col bg-[#0b0d10] text-zinc-200">
+            <header className="flex shrink-0 justify-end border-b border-white/10 px-3 py-1.5">
+                <Button variant="secondary" onClick={showSharing}>
+                    <Share2 aria-hidden="true" className="size-4" />
+                    Share computer
+                </Button>
+            </header>
+            {phase.problem === null ? null : (
+                <p role="alert" className="px-3 py-2 text-sm text-amber-200">
+                    {phase.problem}
+                </p>
+            )}
+            <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 grid-rows-2 gap-px bg-white/10 lg:grid-cols-2 lg:grid-rows-1">
+                {(["first", "second"] as const).map((id) => {
+                    const label = id === "first" ? "First pane" : "Second pane";
+                    const pane = phase.panes[id];
+                    return (
+                        <section key={id} aria-label={label} className="flex min-h-0 min-w-0 flex-col bg-[#0b0d10]">
+                            <div className="shrink-0 border-b border-white/10 px-3 py-1.5">
+                                <select
+                                    aria-label={label}
+                                    className="min-h-9 rounded border border-white/15 bg-zinc-950 px-2 text-sm text-zinc-200 focus-visible:outline-emerald-400"
+                                    value={pane.kind}
+                                    onChange={(event) => {
+                                        const mode = event.currentTarget.value;
+                                        if (mode === "terminals" || mode === "files" || mode === "agents") {
+                                            setPane(id, mode);
+                                        }
+                                    }}
+                                >
+                                    <option value="terminals">Terminals</option>
+                                    <option value="files">Files</option>
+                                    <option value="agents">Agents</option>
+                                </select>
+                            </div>
+                            <div className="min-h-0 min-w-0 flex-1 overflow-hidden">{paneContent(id, pane)}</div>
+                        </section>
+                    );
+                })}
             </div>
             {phase.dialog?.kind === "list" ? (
                 <Dialog
@@ -94,17 +124,14 @@ export function ComputerPage({ store }: { readonly store: TerminalManagementStor
                     description="Switch to a running terminal or start another."
                     onClose={dismissDialog}
                 >
-                    {terminalList}
+                    {terminalList(phase.dialog.pane)}
                 </Dialog>
-            ) : null}
-            {phase.dialog?.kind === "agent-history" ? (
-                <AgentHistoryDialog store={phase.dialog.store} onClose={dismissDialog} />
             ) : null}
             {phase.dialog?.kind === "sharing" ? (
                 <SharingDialog
                     store={phase.dialog.store}
                     onClose={dismissDialog}
-                    sharesHistory={historyButton !== null}
+                    sharesHistory={(phase.list.historyRoots?.length ?? 0) > 0}
                 />
             ) : null}
             {phase.dialog?.kind === "new" ||
@@ -125,7 +152,14 @@ export function ComputerPage({ store }: { readonly store: TerminalManagementStor
                     ) : phase.dialog.kind === "shell-probe-failed" ? (
                         <div>
                             <p>Could not check installed shells.</p>
-                            <Button variant="secondary" onClick={showProfiles}>
+                            <Button
+                                variant="secondary"
+                                onClick={() =>
+                                    showProfiles(
+                                        phase.dialog?.kind === "shell-probe-failed" ? phase.dialog.pane : "first",
+                                    )
+                                }
+                            >
                                 Try again
                             </Button>
                         </div>
@@ -167,7 +201,6 @@ function TerminalList({
     selectedId,
     pending,
     onNew,
-    onShare,
     onSelect,
     onClose,
 }: {
@@ -175,7 +208,6 @@ function TerminalList({
     readonly selectedId: string | null;
     readonly pending: boolean;
     readonly onNew: () => void;
-    readonly onShare: () => void;
     readonly onSelect: (id: string) => void;
     readonly onClose: (id: string) => void;
 }) {
@@ -185,11 +217,7 @@ function TerminalList({
                 <Plus aria-hidden="true" className="size-4" />
                 New terminal
             </Button>
-            <Button variant="secondary" className="w-full justify-start" onClick={onShare} disabled={pending}>
-                <Share2 aria-hidden="true" className="size-4" />
-                Share computer
-            </Button>
-            <nav aria-label="Terminals" className="min-h-0 space-y-1 overflow-y-auto">
+            <nav aria-label="Terminals" className="flex max-h-24 flex-wrap gap-1 overflow-auto">
                 {terminals.map(({ id, label }) => (
                     <div key={id} className="flex min-w-0 rounded-lg">
                         <button

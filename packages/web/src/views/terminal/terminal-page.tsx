@@ -21,11 +21,13 @@ export function TerminalPage({
     store,
     navigation,
     embeddedName,
+    onBrowseFiles,
     managementId = null,
 }: {
     readonly store: TerminalStore;
     readonly navigation: ComputerNavigationStore;
     readonly embeddedName?: string;
+    readonly onBrowseFiles?: () => void;
     readonly managementId?: string | null;
 }) {
     const phase = useStore(store, (state) => state.phase);
@@ -62,7 +64,7 @@ export function TerminalPage({
                 composerOpen={composer.open}
                 onToggleComposer={toggleComposer}
                 onDevices={openDevices}
-                onFiles={openFiles}
+                onFiles={onBrowseFiles ?? openFiles}
             />
             <AccessReminder access={access} />
             <main className="min-h-0 flex-1">

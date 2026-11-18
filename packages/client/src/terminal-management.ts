@@ -20,6 +20,7 @@ export const managementRequestSchema = v.variant("action", [
 export type ManagementRequest = v.InferOutput<typeof managementRequestSchema>;
 
 const managementStateSchema = v.object({
+    fileExplorerRoot: v.optional(v.pipe(v.string(), v.maxLength(32768))),
     historyRoots: v.optional(historyRootsSchema),
     executableProbe: v.optional(v.picklist(["windows", "unix"])),
     profiles: v.pipe(v.array(v.object({ id: profileId, label })), v.maxLength(32)),

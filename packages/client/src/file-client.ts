@@ -67,7 +67,12 @@ export function createFileClient(send: (requestId: string, request: FileRequest)
     let capability:
         | { readonly kind: "unavailable" }
         | { readonly kind: "ready"; readonly root: string }
-        | { readonly kind: "management"; readonly executableProbe: boolean; readonly historyRoots: readonly string[] }
+        | {
+              readonly kind: "management";
+              readonly executableProbe: boolean;
+              readonly historyRoots: readonly string[];
+              readonly root: string | null;
+          }
         | { readonly kind: "closed" } = { kind: "unavailable" };
     const pending = new Map<
         string,
@@ -86,7 +91,7 @@ export function createFileClient(send: (requestId: string, request: FileRequest)
                 ? capability.kind === "management" && capability.executableProbe
                 : request.operation === "history-list" || request.operation === "history-read"
                   ? capability.kind === "management" && capability.historyRoots.includes(request.root)
-                  : capability.kind === "ready";
+                  : capability.kind === "ready" || (capability.kind === "management" && capability.root !== null);
         if (!supported) {
             throw new ClaytonError("files_unsupported", "File explorer needs an updated Clayton CLI on this computer.");
         }
@@ -133,7 +138,7 @@ export function createFileClient(send: (requestId: string, request: FileRequest)
     };
     const invalid = () => new ClaytonError("invalid_file_reply", "The computer returned an invalid file response.");
     const cancel = (id: string) => {
-        if (capability.kind === "ready") {
+        if (capability.kind === "ready" || (capability.kind === "management" && capability.root !== null)) {
             send(generateIdentifier(), { operation: "cancel", id });
         }
     };
@@ -171,7 +176,7 @@ export function createFileClient(send: (requestId: string, request: FileRequest)
             }
             return result.found;
         },
-        root: () => (capability.kind === "ready" ? capability.root : null),
+        root: () => (capability.kind === "ready" || capability.kind === "management" ? capability.root : null),
         list: async (path, signal, offset = 0) => {
             const result = await call({ operation: "list", path, offset }, signal);
             if (result.kind !== "directory") {
@@ -253,8 +258,8 @@ export function createFileClient(send: (requestId: string, request: FileRequest)
     };
     return {
         client,
-        enableManagement: (executableProbe: boolean, historyRoots: readonly string[]) => {
-            capability = { kind: "management", executableProbe, historyRoots };
+        enableManagement: (executableProbe: boolean, historyRoots: readonly string[], root: string | null) => {
+            capability = { kind: "management", executableProbe, historyRoots, root };
         },
         enable: (path: string | null) => {
             capability = path === null ? { kind: "unavailable" } : { kind: "ready", root: path };

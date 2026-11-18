@@ -2,11 +2,11 @@ import { useStore } from "zustand";
 import { FileExplorerPanel, FolderContents, FolderPath } from "../../components/files/file-browser.tsx";
 import type { FileExplorerStore } from "../../view-models/terminal/file-explorer-store.ts";
 
-export function FileExplorer({ store, onClose }: { readonly store: FileExplorerStore; readonly onClose: () => void }) {
+export function FileExplorer({ store, onClose }: { readonly store: FileExplorerStore; readonly onClose?: () => void }) {
     const state = useStore(store);
     const busy = state.operation.kind === "running" || state.folder.kind === "more";
-    return (
-        <FileExplorerPanel onClose={onClose}>
+    const content = (
+        <>
             <FolderPath
                 key={state.path}
                 path={state.path}
@@ -67,6 +67,13 @@ export function FileExplorer({ store, onClose }: { readonly store: FileExplorerS
                     </p>
                 )}
             </footer>
-        </FileExplorerPanel>
+        </>
+    );
+    return onClose === undefined ? (
+        <section aria-label="Files" className="flex h-full min-h-0 flex-col overflow-auto">
+            {content}
+        </section>
+    ) : (
+        <FileExplorerPanel onClose={onClose}>{content}</FileExplorerPanel>
     );
 }

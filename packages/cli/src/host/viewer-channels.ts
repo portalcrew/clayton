@@ -31,6 +31,7 @@ export type SharingEndpoint =
           readonly kind: "management";
           readonly management: TerminalManagement;
           readonly env: NodeJS.ProcessEnv;
+          readonly cwd: string;
           readonly historyRoots: ReadonlyMap<string, HistoryRoot>;
           readonly log: (line: string) => void;
       };
@@ -147,7 +148,7 @@ export function createViewerChannels(
                     participation:
                         message.passive === true ? { kind: "observer" } : { kind: "participant", size: message.size },
                     followsProgramStatus: message.features?.includes(PROGRAM_STATUS_FEATURE) === true,
-                    ...(endpoint.kind === "terminal" && message.features?.includes(FILE_EXPLORER_FEATURE) === true
+                    ...(message.features?.includes(FILE_EXPLORER_FEATURE) === true
                         ? { fileExplorerRoot: endpoint.cwd }
                         : {}),
                 };

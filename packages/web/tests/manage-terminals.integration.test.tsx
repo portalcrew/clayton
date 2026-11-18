@@ -18,6 +18,10 @@ test("Given a new Clayton host, When its owner opens two shells, Then both can b
         const manager = new URL(started.stdout.match(/https?:\/\/\S+\/computer\/\S+#\S+/u)?.[0] ?? "");
         const { user } = renderApplication(manager.href);
         await screen.findByText("No terminals yet.");
+        const firstPane = within(screen.getByRole("region", { name: "First pane" }));
+        const secondPane = within(screen.getByRole("region", { name: "Second pane" }));
+        const files = within(secondPane.getByRole("region", { name: "Files" }));
+        expect(await files.findByLabelText("Upload files")).toBeTruthy();
         await user.click(screen.getByRole("button", { name: "New terminal" }));
         const profiles = screen.getByRole("dialog", { name: "New terminal" });
         const shell =
@@ -45,6 +49,19 @@ test("Given a new Clayton host, When its owner opens two shells, Then both can b
         const first = screen.getByRole("button", { name: label });
         await user.click(first);
         await waitFor(() => expect(first.getAttribute("aria-pressed")).toBe("true"));
+
+        const secondMode = secondPane.getByRole("combobox", { name: "Second pane" });
+        await user.selectOptions(secondMode, "terminals");
+        await user.click(secondPane.getByRole("button", { name: `${label} (2)` }));
+        await secondPane.findByText("Live");
+        expect(firstPane.getByRole("button", { name: label, pressed: true })).toBeTruthy();
+        expect(secondPane.getByRole("button", { name: `${label} (2)`, pressed: true })).toBeTruthy();
+        await user.selectOptions(secondMode, "agents");
+        expect(secondPane.getByRole("region", { name: "Agent history" })).toBeTruthy();
+        expect(firstPane.getByText("Live")).toBeTruthy();
+        await user.click(firstPane.getByRole("button", { name: "Files" }));
+        expect(await secondPane.findByRole("region", { name: "Files" })).toBeTruthy();
+        expect(firstPane.getByText("Live")).toBeTruthy();
 
         await using legacy = await startSharedTerminal(relay.origin, testShell.command);
         cleanup();

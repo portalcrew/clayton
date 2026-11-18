@@ -1,7 +1,6 @@
 import type { HistoryEntry } from "@clayton/client";
 import { useStore } from "zustand";
 import { Button } from "../../components/ui/button.tsx";
-import { Dialog } from "../../components/ui/dialog.tsx";
 import type { AgentHistoryStore } from "../../view-models/computer/agent-history-store.ts";
 import type { TranscriptBlock, TranscriptRow } from "../../view-models/computer/transcript.ts";
 
@@ -9,77 +8,69 @@ function title(session: HistoryEntry): string {
     return session.parts.join(" / ").replace(/\.jsonl$/iu, "");
 }
 
-export function AgentHistoryDialog({
-    store,
-    onClose,
-}: {
-    readonly store: AgentHistoryStore;
-    readonly onClose: () => void;
-}) {
+export function AgentHistoryPanel({ store }: { readonly store: AgentHistoryStore }) {
     const phase = useStore(store, (state) => state.phase);
     const { agents, back, loadSessions, openSession, loadOlder } = store.getState();
     return (
-        <Dialog title="Agent history" description="Browse saved conversations on this computer." onClose={onClose}>
-            <div className="max-h-[65dvh] space-y-3 overflow-y-auto">
-                {phase.kind !== "agents" && (
-                    <Button variant="secondary" onClick={back}>
-                        Back
-                    </Button>
-                )}
-                {phase.kind === "agents" &&
-                    (agents.length === 0 ? (
-                        <p>No agent history is enabled on this computer.</p>
-                    ) : (
-                        agents.map((agent) => (
-                            <Button key={agent.id} variant="secondary" onClick={() => loadSessions(agent)}>
-                                {agent.label}
-                            </Button>
-                        ))
-                    ))}
-                {phase.kind === "loading" && <p role="status">Reading saved history…</p>}
-                {phase.kind === "failed" && <p role="alert">{phase.message}</p>}
-                {phase.kind === "sessions" && (
-                    <>
-                        <h3 className="font-semibold">{phase.agent.label}</h3>
-                        {phase.sessions.length === 0 && <p>No saved sessions found.</p>}
-                        <ul className="space-y-2">
-                            {phase.sessions.map((session) => (
-                                <li key={session.parts.join("/")}>
-                                    <button
-                                        type="button"
-                                        className="w-full rounded border border-white/10 p-2 text-left hover:bg-white/10"
-                                        onClick={() => openSession(phase.agent, session)}
-                                    >
-                                        <span className="block break-all">{title(session)}</span>
-                                        <span className="block text-xs text-zinc-400">
-                                            {new Date(session.modified).toLocaleString()}
-                                        </span>
-                                    </button>
-                                </li>
-                            ))}
-                        </ul>
-                        {phase.truncated && (
-                            <p className="text-sm text-zinc-400">
-                                Only the most recent sessions found in this scan are shown.
-                            </p>
-                        )}
-                    </>
-                )}
-                {phase.kind === "conversation" && (
-                    <>
-                        <h3 className="break-all font-semibold">{title(phase.session)}</h3>
-                        {phase.offset > 0 && (
-                            <Button variant="secondary" disabled={phase.loadingOlder} onClick={loadOlder}>
-                                {phase.loadingOlder ? "Loading…" : "Load older messages"}
-                            </Button>
-                        )}
-                        {phase.problem && <p role="alert">{phase.problem}</p>}
-                        {phase.rows.length === 0 && <p>No readable entries on this page.</p>}
-                        <Transcript rows={phase.rows} assistant={phase.agent.label} />
-                    </>
-                )}
-            </div>
-        </Dialog>
+        <section aria-label="Agent history" className="h-full space-y-3 overflow-y-auto p-3">
+            {phase.kind !== "agents" && (
+                <Button variant="secondary" onClick={back}>
+                    Back
+                </Button>
+            )}
+            {phase.kind === "agents" &&
+                (agents.length === 0 ? (
+                    <p>No saved agent history directories found on this computer.</p>
+                ) : (
+                    agents.map((agent) => (
+                        <Button key={agent.id} variant="secondary" onClick={() => loadSessions(agent)}>
+                            {agent.label}
+                        </Button>
+                    ))
+                ))}
+            {phase.kind === "loading" && <p role="status">Reading saved history…</p>}
+            {phase.kind === "failed" && <p role="alert">{phase.message}</p>}
+            {phase.kind === "sessions" && (
+                <>
+                    <h3 className="font-semibold">{phase.agent.label}</h3>
+                    {phase.sessions.length === 0 && <p>No saved sessions found.</p>}
+                    <ul className="space-y-2">
+                        {phase.sessions.map((session) => (
+                            <li key={session.parts.join("/")}>
+                                <button
+                                    type="button"
+                                    className="w-full rounded border border-white/10 p-2 text-left hover:bg-white/10"
+                                    onClick={() => openSession(phase.agent, session)}
+                                >
+                                    <span className="block break-all">{title(session)}</span>
+                                    <span className="block text-xs text-zinc-400">
+                                        {new Date(session.modified).toLocaleString()}
+                                    </span>
+                                </button>
+                            </li>
+                        ))}
+                    </ul>
+                    {phase.truncated && (
+                        <p className="text-sm text-zinc-400">
+                            Only the most recent sessions found in this scan are shown.
+                        </p>
+                    )}
+                </>
+            )}
+            {phase.kind === "conversation" && (
+                <>
+                    <h3 className="break-all font-semibold">{title(phase.session)}</h3>
+                    {phase.offset > 0 && (
+                        <Button variant="secondary" disabled={phase.loadingOlder} onClick={loadOlder}>
+                            {phase.loadingOlder ? "Loading…" : "Load older messages"}
+                        </Button>
+                    )}
+                    {phase.problem && <p role="alert">{phase.problem}</p>}
+                    {phase.rows.length === 0 && <p>No readable entries on this page.</p>}
+                    <Transcript rows={phase.rows} assistant={phase.agent.label} />
+                </>
+            )}
+        </section>
     );
 }
 

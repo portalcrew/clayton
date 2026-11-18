@@ -228,10 +228,15 @@ export async function connectViewer(options: ViewerConnectionOptions): Promise<V
                     return;
                 }
                 state = { kind: "live" };
-                if (message.state.executableProbe !== undefined || message.state.historyRoots !== undefined) {
+                if (
+                    message.state.executableProbe !== undefined ||
+                    message.state.historyRoots !== undefined ||
+                    message.state.fileExplorerRoot !== undefined
+                ) {
                     files.enableManagement(
                         message.state.executableProbe !== undefined,
                         message.state.historyRoots ?? [],
+                        options.fileExplorer === true ? (message.state.fileExplorerRoot ?? null) : null,
                     );
                 }
                 options.onManagement(message);

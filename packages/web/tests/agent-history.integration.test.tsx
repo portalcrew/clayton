@@ -46,12 +46,13 @@ test("Given Claude session files on the computer, When I choose an agent and ses
         );
         const started = await runClayton(["start", "--relay", relay.origin], state, undefined, {
             ...process.env,
-            CLAYTON_AGENT_HISTORY: JSON.stringify({ claude: root }),
+            CLAYTON_AGENT_HISTORY: undefined,
+            CLAUDE_CONFIG_DIR: directory.path,
         });
         expect(started.code).toBe(0);
         const app = renderApplication(started.stdout.match(/https?:\/\/\S+\/computer\/\S+#\S+/u)?.[0] ?? "");
-        await app.user.click(await screen.findByRole("button", { name: "Agents" }));
-        const dialog = await screen.findByRole("dialog", { name: "Agent history" });
+        await app.user.selectOptions(await screen.findByRole("combobox", { name: "Second pane" }), "agents");
+        const dialog = await screen.findByRole("region", { name: "Agent history" });
         await app.user.click(within(dialog).getByRole("button", { name: "Claude Code" }));
         await app.user.click(await within(dialog).findByRole("button", { name: /sample-project.*test-session/u }));
         expect(await within(dialog).findByText("Explain this project.")).toBeTruthy();
@@ -113,14 +114,13 @@ test("Given Codex rollout files in session and archive folders, When I open Code
         );
         const started = await runClayton(["start", "--relay", relay.origin], state, undefined, {
             ...process.env,
-            CLAYTON_AGENT_HISTORY: JSON.stringify({
-                codex: { path: root, folders: ["sessions", "archived_sessions"], depth: 4, prefix: "rollout-" },
-            }),
+            CLAYTON_AGENT_HISTORY: undefined,
+            CODEX_HOME: root,
         });
         expect(started.code).toBe(0);
         const app = renderApplication(started.stdout.match(/https?:\/\/\S+\/computer\/\S+#\S+/u)?.[0] ?? "");
-        await app.user.click(await screen.findByRole("button", { name: "Agents" }));
-        const dialog = within(await screen.findByRole("dialog", { name: "Agent history" }));
+        await app.user.selectOptions(await screen.findByRole("combobox", { name: "Second pane" }), "agents");
+        const dialog = within(await screen.findByRole("region", { name: "Agent history" }));
         await app.user.click(dialog.getByRole("button", { name: "Codex" }));
         await app.user.click(await dialog.findByRole("button", { name: /2026.*rollout-active/u }));
         expect(await dialog.findByText("This is a Codex response.")).toBeTruthy();

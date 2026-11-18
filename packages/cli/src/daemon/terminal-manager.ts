@@ -12,7 +12,7 @@ import {
     managementLink,
 } from "@clayton/client";
 import { resolveExecutable } from "../host/resolve-executable.ts";
-import { configuredHistoryRoots, type HistoryRoot } from "../host/session-history.ts";
+import { discoverHistoryRoots, type HistoryRoot } from "../host/session-history.ts";
 import { type Sharing, startSharing } from "../host/sharing.ts";
 import { detectShellProfiles, type ShellProfile } from "../host/shell-profiles.ts";
 import {
@@ -53,6 +53,7 @@ export function createTerminalManager(options: {
         kind: "management.state",
         state: {
             historyRoots: [...(current?.historyRoots.keys() ?? [])],
+            ...(current === null ? {} : { fileExplorerRoot: current.cwd }),
             executableProbe: process.platform === "win32" ? "windows" : "unix",
             profiles: current?.profiles.map(({ id, label }) => ({ id, label })) ?? [],
             terminals: [...terminals.values()].map(({ identity, label }) => ({ id: identity.computerId, label })),
@@ -194,7 +195,7 @@ export function createTerminalManager(options: {
                 );
             }
             if (current === null || current.sharing.status().kind === "ended") {
-                const historyRoots = configuredHistoryRoots(env["CLAYTON_AGENT_HISTORY"]);
+                const historyRoots = await discoverHistoryRoots(env, signal);
                 const profiles = await detectShellProfiles(process.platform, env, signal);
                 const rotateOrCreate = async () => {
                     const saved = await ensureIdentity(identities, relayOrigin, signal);
@@ -212,6 +213,7 @@ export function createTerminalManager(options: {
                     endpoint: {
                         kind: "management",
                         env,
+                        cwd,
                         historyRoots,
                         log,
                         management: {

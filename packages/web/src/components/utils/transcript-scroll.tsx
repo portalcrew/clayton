@@ -86,6 +86,23 @@ export function TranscriptScroll({
                 aria-label="Conversation history"
                 className="relative h-full overflow-y-auto [overflow-anchor:none] [scrollbar-gutter:stable_both-edges] focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-ring"
                 onScroll={onScroll}
+                onKeyDown={(event) => {
+                    scrollerProps.onKeyDown?.(event);
+                    if (
+                        event.target === event.currentTarget &&
+                        event.key === "Home" &&
+                        !event.defaultPrevented &&
+                        !event.nativeEvent.isComposing &&
+                        !event.altKey &&
+                        !event.ctrlKey &&
+                        !event.metaKey &&
+                        !event.shiftKey
+                    ) {
+                        // Keep the jump with the virtualizer while newly mounted rows are measured.
+                        event.preventDefault();
+                        viewport.restoreScrollOffset(0);
+                    }
+                }}
             >
                 <div className={nativeChatTranscriptOuterClass(false)}>
                     <div

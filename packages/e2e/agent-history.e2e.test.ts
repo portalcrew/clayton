@@ -261,7 +261,7 @@ test("Given a long saved conversation, When I scroll across it, Then only nearby
         await expect(previousReply).toBeInViewport();
         await expect(history.getByRole("button", { name: "Jump to latest" })).toBeVisible();
         await transcript.press("Home");
-        await expect(first).toBeVisible();
+        await expect(first).toBeInViewport();
         await transcript.getByText("Context summary", { exact: true }).click();
         const summary = transcript.getByText("First saved context summary.", { exact: true });
         await expect(summary).toBeVisible();

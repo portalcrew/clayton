@@ -30,7 +30,7 @@ export function claudeToolResultFailed(value: Record<string, unknown>): boolean 
     );
 }
 
-export function* claudeToolResultTextParts(content: unknown): Generator<string> {
+function* claudeToolResultTextParts(content: unknown): Generator<string> {
     const parts = Array.isArray(content) ? content : [content];
     for (const part of parts) {
         if (typeof part === "string") {

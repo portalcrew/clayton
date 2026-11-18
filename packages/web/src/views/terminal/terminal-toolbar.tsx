@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { FolderOpen, MessageSquareText, Monitor, Share2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { useStore } from "zustand";
@@ -14,6 +15,7 @@ import { StatusBadge } from "./terminal-status.tsx";
 export function TerminalToolbar({
     navigation,
     embeddedName,
+    managementId,
     phase,
     access,
     composerOpen,
@@ -24,6 +26,7 @@ export function TerminalToolbar({
 }: {
     readonly navigation: ComputerNavigationStore;
     readonly embeddedName?: string;
+    readonly managementId: string | null;
     readonly phase: TerminalPhase;
     readonly access: DeviceAccessView;
     readonly composerOpen: boolean;
@@ -57,6 +60,20 @@ export function TerminalToolbar({
                             <StatusBadge phase={phase} />
                         </div>
                     )}
+                    {embeddedName === undefined ? (
+                        <div className="flex flex-wrap items-center gap-x-3 px-2 text-xs text-zinc-400">
+                            <span>Shared terminal</span>
+                            {managementId === null ? null : (
+                                <Link
+                                    to="/computer/$computerId"
+                                    params={{ computerId: managementId }}
+                                    className="flex min-h-8 items-center rounded-sm text-emerald-300 underline outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                                >
+                                    Your terminals
+                                </Link>
+                            )}
+                        </div>
+                    ) : null}
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
                     {typing ? (

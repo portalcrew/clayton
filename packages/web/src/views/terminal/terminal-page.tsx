@@ -22,10 +22,12 @@ export function TerminalPage({
     store,
     navigation,
     embeddedName,
+    managementId = null,
 }: {
     readonly store: TerminalStore;
     readonly navigation: ComputerNavigationStore;
     readonly embeddedName?: string;
+    readonly managementId?: string | null;
 }) {
     const phase = useStore(store, (state) => state.phase);
     const access = useStore(store, (state) => state.access);
@@ -56,6 +58,7 @@ export function TerminalPage({
             <TerminalToolbar
                 navigation={navigation}
                 {...(embeddedName === undefined ? {} : { embeddedName })}
+                managementId={managementId}
                 phase={phase}
                 access={access}
                 composerOpen={composer.open}

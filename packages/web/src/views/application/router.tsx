@@ -17,7 +17,12 @@ export function createApplicationRouter(application: ClaytonApplication) {
         getParentRoute: () => root,
         path: "/",
         loader: () => {
-            const computerId = application.deviceAccess.lastComputer(Date.now());
+            const now = Date.now();
+            const managementId = application.deviceAccess.lastManagement(now);
+            if (managementId !== null) {
+                throw redirect({ to: "/computer/$computerId", params: { computerId: managementId }, replace: true });
+            }
+            const computerId = application.deviceAccess.lastComputer(now);
             if (computerId !== null) {
                 throw redirect({ to: "/terminal/$computerId", params: { computerId }, replace: true });
             }
@@ -52,7 +57,7 @@ export function createApplicationRouter(application: ClaytonApplication) {
             const navigation = createComputerNavigationStore(application, computerId.output);
             navigation.getState().refresh();
             store.getState().open();
-            return { terminal: store, navigation };
+            return { terminal: store, navigation, managementId: application.deviceAccess.lastManagement(Date.now()) };
         },
         staleTime: 0,
         onLeave: ({ loaderData }) => loaderData?.terminal.getState().close(),
@@ -61,7 +66,7 @@ export function createApplicationRouter(application: ClaytonApplication) {
             return store === null ? (
                 <NotFoundPage />
             ) : (
-                <TerminalPage store={store.terminal} navigation={store.navigation} />
+                <TerminalPage store={store.terminal} navigation={store.navigation} managementId={store.managementId} />
             );
         },
     });

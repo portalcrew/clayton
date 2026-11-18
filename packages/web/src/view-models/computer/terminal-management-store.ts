@@ -28,7 +28,11 @@ type Phase =
           readonly list: ManagementState;
           readonly selected: OpenTerminal | null;
           readonly operation: ManagementRequest | null;
-          readonly dialog: { readonly kind: "new" } | { readonly kind: "close"; readonly id: string } | null;
+          readonly dialog:
+              | { readonly kind: "list" }
+              | { readonly kind: "new" }
+              | { readonly kind: "close"; readonly id: string }
+              | null;
           readonly problem: string | null;
       };
 
@@ -36,6 +40,7 @@ interface ComputerState {
     readonly phase: Phase;
     readonly open: () => void;
     readonly close: () => void;
+    readonly showList: () => void;
     readonly showProfiles: () => void;
     readonly confirmClose: (id: string) => void;
     readonly dismissDialog: () => void;
@@ -108,7 +113,7 @@ export function createTerminalManagementStore(application: ClaytonApplication, c
             child = { id, store, navigation: createComputerNavigationStore(terminalApplication, id) };
             store.getState().open();
             clearTimer();
-            set({ phase: { ...phase, selected: child, operation: null } });
+            set({ phase: { ...phase, selected: child, operation: null, dialog: null } });
         };
         const receive = async (message: ManagementReply, signal: AbortSignal) => {
             if (signal.aborted) {
@@ -118,6 +123,7 @@ export function createTerminalManagementStore(application: ClaytonApplication, c
             switch (message.kind) {
                 case "management.state": {
                     if (phase.kind === "connecting") {
+                        application.deviceAccess.visitManagement(computerId);
                         clearTimer();
                         set({
                             phase: {
@@ -260,6 +266,13 @@ export function createTerminalManagementStore(application: ClaytonApplication, c
             }
         };
 
+        const showDialog = (dialog: Extract<Phase, { kind: "ready" }>["dialog"]) => {
+            const phase = get().phase;
+            if (phase.kind === "ready") {
+                set({ phase: { ...phase, dialog } });
+            }
+        };
+
         return {
             phase: { kind: "connecting" },
             open: () => {
@@ -275,24 +288,10 @@ export function createTerminalManagementStore(application: ClaytonApplication, c
                 });
             },
             close,
-            showProfiles: () => {
-                const phase = get().phase;
-                if (phase.kind === "ready") {
-                    set({ phase: { ...phase, dialog: { kind: "new" } } });
-                }
-            },
-            confirmClose: (id) => {
-                const phase = get().phase;
-                if (phase.kind === "ready") {
-                    set({ phase: { ...phase, dialog: { kind: "close", id } } });
-                }
-            },
-            dismissDialog: () => {
-                const phase = get().phase;
-                if (phase.kind === "ready") {
-                    set({ phase: { ...phase, dialog: null } });
-                }
-            },
+            showList: () => showDialog({ kind: "list" }),
+            showProfiles: () => showDialog({ kind: "new" }),
+            confirmClose: (id) => showDialog({ kind: "close", id }),
+            dismissDialog: () => showDialog(null),
             run: (request) => {
                 const phase = get().phase;
                 if (phase.kind !== "ready" || phase.operation !== null || connection === null) {

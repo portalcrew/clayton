@@ -32,7 +32,8 @@ test("Given a new Clayton host, When its owner opens two shells, Then both can b
         await waitFor(() => expect(second.getAttribute("aria-pressed")).toBe("true"));
         await user.click(await screen.findByRole("button", { name: "Share" }));
         const secondLink = await screen.findByRole("textbox", { name: "Sharing link" });
-        const sibling = new URL(secondLink.getAttribute("value") ?? "").pathname.split("/").at(-1) ?? "";
+        const siblingLink = new URL(secondLink.getAttribute("value") ?? "");
+        const sibling = siblingLink.pathname.split("/").at(-1) ?? "";
         await user.keyboard("{Escape}");
 
         const first = screen.getByRole("button", { name: label });
@@ -55,8 +56,15 @@ test("Given a new Clayton host, When its owner opens two shells, Then both can b
         await expect(api.createConnectionTicket(sibling, device.deviceCredential, signal)).rejects.toMatchObject({
             code: "unauthorized",
         });
+        cleanup();
+        const owner = renderApplication(siblingLink.href);
+        const back = await screen.findByRole("link", { name: "Your terminals" });
+        await owner.user.click(back);
+        await screen.findByRole("navigation", { name: "Terminals" });
+        expect(await screen.findByRole("button", { name: `${label} (2)` })).toBeTruthy();
     } finally {
         cleanup();
+        window.localStorage.clear();
         await runClayton(["stop"], directory.path);
         await relay.close();
     }

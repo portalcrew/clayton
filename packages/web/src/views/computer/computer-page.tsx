@@ -1,4 +1,5 @@
-import { Plus, X } from "lucide-react";
+import type { ManagementState } from "@clayton/client";
+import { List, Plus, SquareTerminal, X } from "lucide-react";
 import { useStore } from "zustand";
 import { Button } from "../../components/ui/button.tsx";
 import { Dialog } from "../../components/ui/dialog.tsx";
@@ -8,7 +9,7 @@ import { TerminalPage } from "../terminal/terminal-page.tsx";
 
 export function ComputerPage({ store }: { readonly store: TerminalManagementStore }) {
     const phase = useStore(store, (state) => state.phase);
-    const { open, showProfiles, confirmClose, dismissDialog, run } = store.getState();
+    const { open, showList, showProfiles, confirmClose, dismissDialog, run } = store.getState();
     if (phase.kind === "connecting") {
         return <Notice title="Connecting to the computer…" />;
     }
@@ -21,65 +22,64 @@ export function ComputerPage({ store }: { readonly store: TerminalManagementStor
     const selected = phase.list.terminals.find(({ id }) => id === phase.selected?.id);
     const closing = phase.dialog?.kind === "close" ? phase.dialog.id : null;
     const closeTarget = phase.list.terminals.find(({ id }) => id === closing);
+    const terminalList = (
+        <TerminalList
+            terminals={phase.list.terminals}
+            selectedId={selected?.id ?? null}
+            pending={pending}
+            onNew={showProfiles}
+            onSelect={(id) => run({ action: "open", terminalId: id })}
+            onClose={confirmClose}
+        />
+    );
     return (
-        <div className="flex h-dvh flex-col bg-[#0b0d10] text-zinc-200">
-            <header className="flex shrink-0 flex-wrap items-center gap-3 border-b border-white/10 px-3 py-2">
-                <h1 className="font-semibold">Terminals</h1>
-                <nav
-                    className="order-last flex w-full gap-1 overflow-x-auto sm:order-none sm:w-auto sm:flex-1"
-                    aria-label="Terminals"
-                >
-                    {phase.list.terminals.map(({ id, label }) => (
-                        <div key={id} className="flex shrink-0 items-center rounded-lg border border-white/10">
-                            <button
-                                type="button"
-                                className="min-h-11 rounded-l-lg px-3 text-sm hover:bg-white/10 aria-pressed:bg-emerald-400/15 aria-pressed:text-emerald-200"
-                                aria-pressed={selected?.id === id}
-                                disabled={pending}
-                                onClick={() => run({ action: "open", terminalId: id })}
-                            >
-                                {label}
-                            </button>
-                            <button
-                                type="button"
-                                className="inline-grid min-h-11 min-w-11 place-items-center rounded-r-lg text-zinc-400 hover:bg-white/10 hover:text-zinc-50"
-                                aria-label={`Close ${label}`}
-                                disabled={pending}
-                                onClick={() => confirmClose(id)}
-                            >
-                                <X aria-hidden="true" className="size-4" />
-                            </button>
-                        </div>
-                    ))}
-                </nav>
-                <Button variant="secondary" className="ml-auto" onClick={showProfiles} disabled={pending}>
-                    <Plus aria-hidden="true" className="size-4" />
-                    New terminal
-                </Button>
-            </header>
-            {phase.problem === null ? null : (
-                <p role="alert" className="px-3 py-2 text-sm text-amber-200">
-                    {phase.problem}
-                </p>
-            )}
-            <div className="min-h-0 flex-1">
-                {opening ? (
-                    <Notice title="Opening terminal…" />
-                ) : phase.selected === null || selected === undefined ? (
-                    <Notice
-                        title={
-                            phase.list.terminals.length === 0 ? "No terminals yet." : "Select a terminal to open it."
-                        }
-                    />
-                ) : (
-                    <TerminalPage
-                        key={selected.id}
-                        store={phase.selected.store}
-                        navigation={phase.selected.navigation}
-                        embeddedName={selected.label}
-                    />
+        <div className="flex h-dvh bg-[#0b0d10] text-zinc-200">
+            <aside className="hidden w-60 shrink-0 flex-col border-r border-white/10 bg-white/2 sm:flex lg:w-72">
+                <h1 className="px-4 pt-4 pb-2 text-sm font-semibold">Terminals</h1>
+                {terminalList}
+            </aside>
+            <div className="flex min-w-0 flex-1 flex-col">
+                <header className="flex shrink-0 items-center gap-3 border-b border-white/10 px-3 py-1.5 sm:hidden">
+                    <Button variant="secondary" onClick={showList} disabled={pending}>
+                        <List aria-hidden="true" className="size-4" />
+                        Terminals
+                    </Button>
+                </header>
+                {phase.problem === null ? null : (
+                    <p role="alert" className="px-3 py-2 text-sm text-amber-200">
+                        {phase.problem}
+                    </p>
                 )}
+                <div className="min-h-0 flex-1">
+                    {opening ? (
+                        <Notice title="Opening terminal…" />
+                    ) : phase.selected === null || selected === undefined ? (
+                        <Notice
+                            title={
+                                phase.list.terminals.length === 0
+                                    ? "No terminals yet."
+                                    : "Select a terminal to open it."
+                            }
+                        />
+                    ) : (
+                        <TerminalPage
+                            key={selected.id}
+                            store={phase.selected.store}
+                            navigation={phase.selected.navigation}
+                            embeddedName={selected.label}
+                        />
+                    )}
+                </div>
             </div>
+            {phase.dialog?.kind === "list" ? (
+                <Dialog
+                    title="Terminals"
+                    description="Switch to a running terminal or start another."
+                    onClose={dismissDialog}
+                >
+                    {terminalList}
+                </Dialog>
+            ) : null}
             {phase.dialog?.kind === "new" ? (
                 <Dialog
                     title="New terminal"
@@ -119,6 +119,57 @@ export function ComputerPage({ store }: { readonly store: TerminalManagementStor
                     </div>
                 </Dialog>
             )}
+        </div>
+    );
+}
+
+function TerminalList({
+    terminals,
+    selectedId,
+    pending,
+    onNew,
+    onSelect,
+    onClose,
+}: {
+    readonly terminals: ManagementState["terminals"];
+    readonly selectedId: string | null;
+    readonly pending: boolean;
+    readonly onNew: () => void;
+    readonly onSelect: (id: string) => void;
+    readonly onClose: (id: string) => void;
+}) {
+    return (
+        <div className="flex min-h-0 flex-col gap-2 p-2">
+            <Button variant="secondary" className="w-full justify-start" onClick={onNew} disabled={pending}>
+                <Plus aria-hidden="true" className="size-4" />
+                New terminal
+            </Button>
+            <nav aria-label="Terminals" className="min-h-0 space-y-1 overflow-y-auto">
+                {terminals.map(({ id, label }) => (
+                    <div key={id} className="flex min-w-0 rounded-lg">
+                        <button
+                            type="button"
+                            className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 text-left text-sm outline-none hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-400 aria-pressed:bg-emerald-400/15 aria-pressed:text-emerald-200"
+                            aria-pressed={selectedId === id}
+                            disabled={pending}
+                            title={label}
+                            onClick={() => onSelect(id)}
+                        >
+                            <SquareTerminal aria-hidden="true" className="size-4 shrink-0" />
+                            <span className="truncate">{label}</span>
+                        </button>
+                        <button
+                            type="button"
+                            className="grid min-h-11 min-w-11 shrink-0 place-items-center rounded-lg text-zinc-400 outline-none hover:bg-white/10 hover:text-zinc-50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-400"
+                            aria-label={`Close ${label}`}
+                            disabled={pending}
+                            onClick={() => onClose(id)}
+                        >
+                            <X aria-hidden="true" className="size-4" />
+                        </button>
+                    </div>
+                ))}
+            </nav>
         </div>
     );
 }

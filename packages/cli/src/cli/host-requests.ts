@@ -58,7 +58,7 @@ export async function shareThroughHost(
     },
     start: HostStart,
     signal: AbortSignal,
-): Promise<Extract<ControlResponse, { kind: "shared" }>> {
+): Promise<Extract<ControlResponse, { kind: "managing" }>> {
     const relayOrigin = parseOrigin(request.relay);
     const [command = defaultShell(process.env, process.platform), ...args] = request.commandLine;
     await ensureHost(directory, start, signal);
@@ -66,11 +66,10 @@ export async function shareThroughHost(
         await requestHost(
             directory,
             {
-                kind: "share",
+                kind: "manage",
                 relayOrigin,
                 term: request.term ?? DEFAULT_ACCESS_TERM,
-                command,
-                args,
+                initial: { command, args },
                 cwd: request.cwd,
                 env: definedEnvironment(start.env),
             },
@@ -95,12 +94,12 @@ export async function writeQrCode(directory: string, link: string): Promise<stri
     }
 }
 
-function expectShared(response: ControlResponse | null): Extract<ControlResponse, { kind: "shared" }> {
+function expectShared(response: ControlResponse | null): Extract<ControlResponse, { kind: "managing" }> {
     if (response === null) {
         throw new ClaytonError("host_not_running", "The Clayton host stopped. See clayton logs.");
     }
     switch (response.kind) {
-        case "shared":
+        case "managing":
             return response;
         case "error":
             throw new ClaytonError(response.code, response.message);

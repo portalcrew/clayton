@@ -26,6 +26,7 @@ afterEach(() => {
 });
 
 test("Given a sharing link another device already used, When it is opened, Then the page says the link no longer works", async () => {
+    visit(relay.origin);
     await using shared = await startSharedTerminal(relay.origin, testShell.command);
     const grant = parseSharingGrant(shared.link.hash);
     visit(relay.origin);

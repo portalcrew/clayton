@@ -71,32 +71,15 @@ test("Given a shared shell, When its program exits, Then the page keeps the fina
     await expect(page.getByTestId("terminal-surface")).toContainText("final-7");
 });
 
-test("Given a person using a shared terminal, When they share it from the browser with another person, Then that person can use the same terminal", async ({
+test("Given an existing terminal-only link, When a person opens it, Then it remains usable without computer sharing controls", async ({
     page,
-    browser,
 }) => {
-    const shared = await startSharedTerminal(relay.origin, testShell.command);
-    const guest = await browser.newContext();
-    try {
-        await page.goto(shared.link.href);
-        await expect(page.getByText("Live", { exact: true })).toBeVisible();
-        await page.getByRole("button", { name: "Share" }).click();
-        const link = await page.getByRole("textbox", { name: "Sharing link" }).inputValue();
-
-        const guestPage = await guest.newPage();
-        await guestPage.goto(link);
-        await expect(guestPage.getByText("Live", { exact: true })).toBeVisible();
-        await guestPage.getByTestId("terminal-surface").click();
-        await guestPage.keyboard.type(testShell.printSum("guest", 20, 22));
-        await guestPage.keyboard.press("Enter");
-
-        await expect(guestPage.getByTestId("terminal-surface")).toContainText("guest-42");
-        await page.keyboard.press("Escape");
-        await expect(page.getByTestId("terminal-surface")).toContainText("guest-42");
-    } finally {
-        await guest.close();
-        await shared.stop();
-    }
+    await using shared = await startSharedTerminal(relay.origin, testShell.command);
+    await page.goto(shared.link.href);
+    await expect(page.getByText("Shared terminal", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Share computer" })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "Your terminals" })).toHaveCount(0);
+    await expect(page.getByText("Live", { exact: true })).toBeVisible();
 });
 
 /** The compose box is open by default on touch screens; elsewhere the header button opens it. */
@@ -215,7 +198,6 @@ test("Given a terminal at a narrow viewport, When the person names its computer 
     await page.reload();
     await expect(page.getByRole("button", { name: "Switch computer, My Windows computer" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Compose", exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Share", exact: true })).toBeVisible();
     const toolbar = page.getByRole("banner");
     expect(await toolbar.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
     const switcher = page.getByRole("button", { name: "Switch computer, My Windows computer" });
@@ -224,11 +206,7 @@ test("Given a terminal at a narrow viewport, When the person names its computer 
     await expect(page.getByRole("menu")).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(switcher).toBeFocused();
-    for (const button of [
-        switcher,
-        page.getByRole("button", { name: "Compose", exact: true }),
-        page.getByRole("button", { name: "Share", exact: true }),
-    ]) {
+    for (const button of [switcher, page.getByRole("button", { name: "Compose", exact: true })]) {
         const bounds = await button.boundingBox();
         expect(bounds?.height).toBeGreaterThanOrEqual(44);
     }

@@ -14,7 +14,6 @@ import type {
 } from "../../view-models/terminal/terminal-store.ts";
 import { DevicesDialog } from "./devices-dialog.tsx";
 import { FileExplorer } from "./file-explorer.tsx";
-import { SharingDialog } from "./sharing-dialog.tsx";
 import { ProgramWaiting } from "./terminal-status.tsx";
 import { TerminalToolbar } from "./terminal-toolbar.tsx";
 
@@ -39,7 +38,6 @@ export function TerminalPage({
         retry,
         bindSink,
         viewportSize,
-        openSharing,
         openDevices,
         openFiles,
         closePanel,
@@ -63,7 +61,6 @@ export function TerminalPage({
                 access={access}
                 composerOpen={composer.open}
                 onToggleComposer={toggleComposer}
-                onShare={openSharing}
                 onDevices={openDevices}
                 onFiles={openFiles}
             />
@@ -135,8 +132,6 @@ function PanelDialog({ panel, onClose }: { readonly panel: TerminalPanel; readon
             return null;
         case "files":
             return <FileExplorer store={panel.store} onClose={onClose} />;
-        case "sharing":
-            return <SharingDialog store={panel.store} onClose={onClose} />;
         case "devices":
             return <DevicesDialog store={panel.store} onClose={onClose} />;
         default:

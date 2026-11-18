@@ -8,6 +8,7 @@ import {
     computerIdFromLink,
     type LocalRelay,
     redrawingTuiCommand,
+    runClayton,
     type StateDirectory,
     startLocalRelay,
     startSharedTerminal,
@@ -288,6 +289,34 @@ test("Given a command that can end two ways, When an agent waits for either text
     expect(result.matchedText).toBe("either-3");
     expect(result.sharedProgram).toBe(testShell.command.join(" "));
 });
+
+test("Given one computer invitation, When the agent creates two terminals, Then both sessions work independently", async () => {
+    await using directory = await temporaryStateDirectory();
+    try {
+        const started = await runClayton(["start", "--relay", relay.origin], directory.path);
+        expect(started.code).toBe(0);
+        const link = started.stdout.match(/https?:\/\/\S+\/computer\/\S+#\S+/u)?.[0] ?? "";
+        await using computer = await helper.openComputer({ link });
+        expect(computer.list().terminals).toEqual([]);
+        const profile = process.platform === "win32" ? "powershell" : "sh";
+        expect(computer.list().profiles).toContainEqual(expect.objectContaining({ id: profile }));
+        await using first = await computer.createTerminal(profile);
+        await using second = await computer.createTerminal(profile);
+        const run = (session: Helper.ComputerTerminal, marker: string, answer: number) =>
+            session.interact({
+                text: testShell.printSum(marker, 2, answer - 2),
+                keys: ["enter"],
+                waitFor: { text: `${marker}-${answer}` },
+            });
+        const results = await Promise.all([run(first, "first", 31), run(second, "second", 42)]);
+        expect(results.map(({ matchedText }) => matchedText)).toEqual(["first-31", "second-42"]);
+        expect(computer.list().terminals.map(({ id }) => id)).toEqual([first.terminalId, second.terminalId]);
+        await using reopened = await computer.openTerminal(first.terminalId);
+        expect((await reopened.interact()).screen.lines.join("\n")).toContain("first-31");
+    } finally {
+        await runClayton(["stop"], directory.path);
+    }
+}, 60_000);
 
 test("Given an agent with access, When it uploads, lists and downloads a file, Then the bytes arrive unchanged without touching the terminal", async () => {
     await using shared = await startSharedTerminal(relay.origin, testShell.command);

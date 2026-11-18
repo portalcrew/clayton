@@ -79,7 +79,7 @@ test("Given an AI agent, When it reads the agent guide, Then it learns where to 
 
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("text/markdown; charset=utf-8");
-    expect(guide).toMatch(/^# Use a shared Clayton terminal/u);
+    expect(guide).toMatch(/^# Use a shared Clayton computer/u);
     expect(guide.length).toBeLessThan(16 * 1024);
     expect(guide).not.toContain("{{");
     expect(guide).toContain("[`clayton-agent.mjs`](./agent/clayton-agent.mjs)");

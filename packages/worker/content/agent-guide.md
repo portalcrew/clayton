@@ -1,8 +1,7 @@
-# Use a shared Clayton terminal
+# Use a shared Clayton computer
 
-A person shared a terminal with you through Clayton. It runs on their own computer, as their operating-system
-account: whatever you type there runs with their permissions. Only do the work they asked for, in the terminal they
-shared. If the terminal is not shared right now, tell them; do not try to start it.
+A computer invitation lets you list its terminal profiles, open running terminals, and start new ones. Programs run
+on the person's computer with their operating-system permissions. Work only on the task they authorized.
 
 The sharing link, its fragment, and the access you get from it are secrets. Never print, log, commit, or forward
 them. The fragment holds the terminal's encryption secret; it stays on your machine and is never sent to Clayton.
@@ -26,7 +25,39 @@ It needs no package installation and talks only to the Clayton origin in the lin
 [`THIRD-PARTY-NOTICES.txt`](./agent/THIRD-PARTY-NOTICES.txt). Keep your own scripts in the same
 directory so `import ... from "./clayton-agent.mjs"` finds it.
 
-## Join once, keep the access
+## Open the computer and use its terminals
+
+For a `/computer/…` link, open it once in a Node process. Keep the computer connection open while working. Pick a
+profile from `computer.list().profiles` to start a terminal, or a terminal ID from `computer.list().terminals` to
+connect to a running program. Separate terminal connections can work in parallel.
+
+```js
+import { openComputer } from "./clayton-agent.mjs";
+
+await using computer = await openComputer({ link, label: "My agent" });
+const { profiles, terminals } = computer.list();
+const first = terminals[0];
+if (first) {
+    await using terminal = await computer.openTerminal(first.id);
+    const { screen } = await terminal.interact();
+    console.log(screen.lines.join("\n"));
+}
+const profile = profiles[0];
+if (profile) {
+    await using terminal = await computer.createTerminal(profile.id);
+    // Use terminal.interact(), terminal.listFiles(), terminal.uploadFile(), or terminal.downloadFile().
+}
+```
+
+Closing a view leaves its program running. The one-time invitation is consumed by `openComputer`. When the
+connection ends, ask for a new invitation before opening another computer connection.
+
+## Earlier terminal links
+
+The following helpers continue to work with existing `/terminal/…` invitations. These grant one terminal and
+cannot open the computer workspace.
+
+### Join once, keep the access
 
 `link` is the sharing link exactly as the person gave it, wherever they put it: the full URL, including the part
 after `#` (surrounding whitespace is ignored). Join with it once and save the returned access with `saveAccess`, which

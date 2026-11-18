@@ -1,3 +1,4 @@
+import { basename } from "node:path";
 import {
     type AccessTerm,
     ClaytonError,
@@ -12,7 +13,13 @@ import {
 } from "@clayton/client";
 import { type Sharing, startSharing } from "../host/sharing.ts";
 import { detectShellProfiles, type ShellProfile } from "../host/shell-profiles.ts";
-import { ensureIdentity, revokeAccessAcross, revokeAllAccess, rotateCredential } from "../state/computer-identity.ts";
+import {
+    ensureIdentity,
+    isCredentialReused,
+    revokeAccessAcross,
+    revokeAllAccess,
+    rotateCredential,
+} from "../state/computer-identity.ts";
 import type { ComputerIdentity, IdentityStore } from "../state/identity-store.ts";
 import { type HostedTerminal, startHostedTerminal } from "./hosted-terminal.ts";
 
@@ -30,6 +37,7 @@ export function createTerminalManager(options: {
 }) {
     const { identities, signal, serially, log } = options;
     const terminals = new Map<string, ManagedTerminal>();
+    let primaryId: string | null = null;
     let current: {
         readonly sharing: Sharing;
         readonly identity: ComputerIdentity;
@@ -58,30 +66,17 @@ export function createTerminalManager(options: {
         };
     };
 
-    const handle = async (request: ManagementRequest, operation: AbortSignal): Promise<ManagementReply> => {
-        operation.throwIfAborted();
-        if (request.action !== "create") {
-            const target = terminals.get(request.terminalId);
-            if (target === undefined) {
-                return failure("terminal_missing");
-            }
-            if (request.action === "open") {
-                return await open(target, operation);
-            }
-            target.terminal.terminate();
-            await target.terminal.exited;
-            return state();
+    const launch = async (
+        profile: Pick<ShellProfile, "command" | "args" | "label">,
+        relayOrigin: string,
+        cwd: string,
+        env: Readonly<Record<string, string>>,
+        operation: AbortSignal,
+    ): Promise<ManagedTerminal> => {
+        if (terminals.size >= MAX_MANAGED_TERMINALS) {
+            throw new ClaytonError("terminal_limit", "Close a terminal before opening another.");
         }
 
-        const profile = current?.profiles.find((shell) => shell.id === request.profileId);
-        if (profile === undefined || current === null) {
-            return failure("profile_unavailable");
-        }
-        if (terminals.size >= MAX_MANAGED_TERMINALS) {
-            return failure("terminal_limit");
-        }
-        const { cwd, env } = current;
-        const { relayOrigin } = current.identity;
         const created = await createClaytonApi(relayOrigin, fetch).createComputer(operation);
         operation.throwIfAborted();
         const identity: ComputerIdentity = {
@@ -107,8 +102,40 @@ export function createTerminalManager(options: {
         terminals.set(identity.computerId, entry);
         void terminal.exited.then(() => {
             terminals.delete(identity.computerId);
+            if (primaryId === identity.computerId) {
+                primaryId = null;
+            }
             current?.sharing.publishManagement();
         });
+        return entry;
+    };
+
+    const primary = () => (primaryId === null ? null : (terminals.get(primaryId) ?? null));
+
+    const handle = async (request: ManagementRequest, operation: AbortSignal): Promise<ManagementReply> => {
+        operation.throwIfAborted();
+        if (request.action !== "create") {
+            const target = terminals.get(request.terminalId);
+            if (target === undefined) {
+                return failure("terminal_missing");
+            }
+            if (request.action === "open") {
+                return await open(target, operation);
+            }
+            target.terminal.terminate();
+            await target.terminal.exited;
+            return state();
+        }
+
+        const profile = current?.profiles.find((shell) => shell.id === request.profileId);
+        if (profile === undefined || current === null) {
+            return failure("profile_unavailable");
+        }
+        if (terminals.size >= MAX_MANAGED_TERMINALS) {
+            return failure("terminal_limit");
+        }
+        const entry = await launch(profile, current.identity.relayOrigin, current.cwd, current.env, operation);
+        const { terminal } = entry;
         try {
             const opened = await open(entry, operation);
             current?.sharing.publishManagement();
@@ -131,11 +158,13 @@ export function createTerminalManager(options: {
 
     return {
         active: () => current !== null,
+        primary: () => primary()?.terminal ?? null,
         share: async (request: {
             readonly relayOrigin: string;
             readonly cwd: string;
             readonly env: Readonly<Record<string, string>>;
             readonly term: AccessTerm;
+            readonly initial?: { readonly command: string; readonly args: readonly string[] } | undefined;
         }) => {
             const { relayOrigin, cwd, env, term } = request;
             if (current !== null && current.identity.relayOrigin !== relayOrigin) {
@@ -146,8 +175,17 @@ export function createTerminalManager(options: {
             }
             if (current === null || current.sharing.status().kind === "ended") {
                 const profiles = await detectShellProfiles(process.platform, env, signal);
-                const saved = await ensureIdentity(identities, relayOrigin, signal);
-                const identity = await rotateCredential(identities, saved, signal);
+                const rotateOrCreate = async () => {
+                    const saved = await ensureIdentity(identities, relayOrigin, signal);
+                    return await rotateCredential(identities, saved, signal);
+                };
+                const identity = await rotateOrCreate().catch(async (error: unknown) => {
+                    if (!isCredentialReused(error)) {
+                        throw error;
+                    }
+                    await identities.remove(relayOrigin);
+                    return await rotateOrCreate();
+                });
                 const sharing = await startSharing({
                     identity,
                     endpoint: {
@@ -162,7 +200,16 @@ export function createTerminalManager(options: {
                             },
                         },
                     },
-                    onStatus: (status) => log(`Computer connection: ${status.kind}.`),
+                    onStatus: (status) => {
+                        log(`Computer connection: ${status.kind}.`);
+                        if (status.kind === "ended") {
+                            void serially(async () => {
+                                if (current?.identity.computerId === identity.computerId) {
+                                    await stopTerminals();
+                                }
+                            }).catch(() => log("Could not end terminals after computer access was revoked."));
+                        }
+                    },
                 });
                 current = { sharing, identity, cwd, env, profiles };
             }
@@ -173,10 +220,29 @@ export function createTerminalManager(options: {
                 { term },
                 signal,
             );
-            return managementLink(relayOrigin, identity.computerId, {
+            let initial = primary();
+            const started = initial === null && request.initial !== undefined;
+            if (initial === null && request.initial !== undefined) {
+                initial = await launch(
+                    { ...request.initial, label: basename(request.initial.command).slice(0, 120) },
+                    relayOrigin,
+                    cwd,
+                    env,
+                    signal,
+                );
+                primaryId = initial.identity.computerId;
+                current.sharing.publishManagement();
+            }
+            const link = managementLink(relayOrigin, identity.computerId, {
                 ticket: grant.ticket,
                 encryptionSecret: identity.encryptionSecret,
             });
+            return {
+                link,
+                expiresAt: grant.expiresAt,
+                accessExpiresAt: grant.accessExpiresAt ?? null,
+                ...(initial === null ? {} : { initial: { started, status: initial.terminal.status() } }),
+            };
         },
         rotate: async () => {
             if (current !== null && current.sharing.status().kind !== "ended") {

@@ -14,6 +14,8 @@ import type { ClaytonApplication } from "../clayton-application.ts";
 import { type ComputerNavigationStore, createComputerNavigationStore } from "../terminal/computer-navigation-store.ts";
 import { createTerminalStore, type TerminalStore } from "../terminal/terminal-store.ts";
 
+import { createSharingStore, type SharingStore } from "./sharing-store.ts";
+
 interface OpenTerminal {
     readonly id: string;
     readonly store: TerminalStore;
@@ -31,6 +33,7 @@ type Phase =
           readonly dialog:
               | { readonly kind: "list" }
               | { readonly kind: "new" }
+              | { readonly kind: "sharing"; readonly store: SharingStore }
               | { readonly kind: "close"; readonly id: string }
               | null;
           readonly problem: string | null;
@@ -41,6 +44,7 @@ interface ComputerState {
     readonly open: () => void;
     readonly close: () => void;
     readonly showList: () => void;
+    readonly showSharing: () => void;
     readonly showProfiles: () => void;
     readonly confirmClose: (id: string) => void;
     readonly dismissDialog: () => void;
@@ -85,7 +89,14 @@ export function createTerminalManagementStore(application: ClaytonApplication, c
                 timer = null;
             }
         };
+        const closeSharing = () => {
+            const phase = get().phase;
+            if (phase.kind === "ready" && phase.dialog?.kind === "sharing") {
+                phase.dialog.store.getState().close();
+            }
+        };
         const close = () => {
+            closeSharing();
             lifetime?.abort();
             lifetime = null;
             connection?.close();
@@ -269,6 +280,7 @@ export function createTerminalManagementStore(application: ClaytonApplication, c
         const showDialog = (dialog: Extract<Phase, { kind: "ready" }>["dialog"]) => {
             const phase = get().phase;
             if (phase.kind === "ready") {
+                closeSharing();
                 set({ phase: { ...phase, dialog } });
             }
         };
@@ -289,6 +301,16 @@ export function createTerminalManagementStore(application: ClaytonApplication, c
             },
             close,
             showList: () => showDialog({ kind: "list" }),
+            showSharing: () => {
+                if (get().phase.kind !== "ready") {
+                    return;
+                }
+                const store = createSharingStore(application, computerId, () =>
+                    fail("Computer access has ended. Open a new link from the host."),
+                );
+                showDialog({ kind: "sharing", store });
+                store.getState().start();
+            },
             showProfiles: () => showDialog({ kind: "new" }),
             confirmClose: (id) => showDialog({ kind: "close", id }),
             dismissDialog: () => showDialog(null),

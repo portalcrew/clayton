@@ -36,7 +36,7 @@ const profiles =
               { label: "sh", prompt: /[$#]\s*$/u, input: "printf 'second-%s\\n' \"$((17 + 8))\"", result: "second-25" },
           ];
 
-test("Given a host with no terminals, When I open installed shells, Then they run independently and a shared link opens only its terminal", async ({
+test("Given a host with no terminals, When I open installed shells, Then they run independently and a computer invitation opens the same workspace", async ({
     page,
     browser,
     isMobile,
@@ -48,7 +48,6 @@ test("Given a host with no terminals, When I open installed shells, Then they ru
         const started = await runClayton(["start", "--relay", relay.origin], state.path);
         expect(started.code, started.stderr).toBe(0);
         const link = new URL(started.stdout.match(/https?:\/\/[^\s]+\/computer\/[^\s]+#[^\s]+/u)?.[0] ?? "");
-        const computer = new URL(link.pathname, link.origin);
         await page.goto(link.href);
         await expect(page.getByText("No terminals yet.")).toBeVisible();
         const showList = async () => {
@@ -86,17 +85,22 @@ test("Given a host with no terminals, When I open installed shells, Then they ru
         await select(first.label).click();
         await expect(page.getByTestId("terminal-surface")).toContainText(first.result);
         await expect(page.getByTestId("terminal-surface")).not.toContainText(second.result);
-        await page.getByRole("button", { name: "Share", exact: true }).click();
+        await showList();
+        await page.getByRole("button", { name: "Share computer", exact: true }).click();
         const shared = await page.getByRole("textbox", { name: "Sharing link" }).inputValue();
+        expect(new URL(shared).pathname).toBe(link.pathname);
 
-        const viewer = await guest.newPage();
-        await viewer.goto(shared);
-        await expect(viewer.getByTestId("terminal-surface")).toContainText(first.result);
-        await expect(viewer.getByText("Shared terminal", { exact: true })).toBeVisible();
-        await expect(viewer.getByRole("button", { name: "New terminal" })).toHaveCount(0);
-        await expect(viewer.getByRole("link", { name: "Your terminals" })).toHaveCount(0);
-        await viewer.goto(computer.href);
-        await expect(viewer.getByText("Open a new computer link from Clayton on the host.")).toBeVisible();
+        const recipient = await guest.newPage();
+        await recipient.goto(shared);
+        if (isMobile) {
+            await recipient.getByRole("button", { name: "Terminals", exact: true }).click();
+        }
+        await expect(recipient.getByRole("button", { name: "New terminal", exact: true })).toBeVisible();
+        await recipient
+            .getByRole("navigation", { name: "Terminals" })
+            .getByRole("button", { name: first.label, exact: true })
+            .click();
+        await expect(recipient.getByTestId("terminal-surface")).toContainText(first.result);
 
         await page.keyboard.press("Escape");
         await showList();

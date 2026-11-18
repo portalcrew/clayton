@@ -5,18 +5,28 @@ import {
     parseSharingGrant,
     sharingLink,
 } from "@clayton/client";
-import { type LocalRelay, startLocalRelay } from "@clayton/test-support";
+import {
+    type LocalRelay,
+    runClayton,
+    type StateDirectory,
+    startLocalRelay,
+    temporaryStateDirectory,
+} from "@clayton/test-support";
 import { cleanup, screen, within } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, expect, test } from "vitest";
 import { renderApplication, visit } from "./infra/test-app.tsx";
 
 let relay: LocalRelay;
+let managerDirectory: StateDirectory;
 
 beforeAll(async () => {
     relay = await startLocalRelay();
+    managerDirectory = await temporaryStateDirectory();
 });
 
 afterAll(async () => {
+    await runClayton(["stop"], managerDirectory.path);
+    await managerDirectory[Symbol.asyncDispose]();
     await relay.close();
 });
 
@@ -60,16 +70,29 @@ async function openTerminalPage(computer: SharedComputer, term: "1h" | "1d" = "1
     return app;
 }
 
-test("Given a device with access, When the person shares the terminal from the browser, Then another person can join with the link it shows", async () => {
-    const computer = await sharedComputer();
-    const { user } = await openTerminalPage(computer);
+async function openComputerPage() {
+    const started = await runClayton(["start", "--relay", relay.origin], managerDirectory.path);
+    expect(started.code).toBe(0);
+    const link = new URL(started.stdout.match(/https?:\/\/\S+\/computer\/\S+#\S+/u)?.[0] ?? "");
+    const computer = {
+        api: createClaytonApi(relay.origin, fetch),
+        computerId: link.pathname.split("/").at(-1) ?? "",
+        encryptionSecret: parseSharingGrant(link.hash)?.encryptionSecret,
+    };
+    const { user } = renderApplication(link.href);
+    await screen.findByRole("button", { name: "Share computer" });
+    return { computer, user };
+}
 
-    await user.click(screen.getByRole("button", { name: "Share" }));
-    const dialog = await screen.findByRole("dialog", { name: "Share this terminal" });
+test("Given a device with access, When the person shares the computer from the browser, Then another person can join with the link it shows", async () => {
+    const { computer, user } = await openComputerPage();
+
+    await user.click(screen.getByRole("button", { name: "Share computer" }));
+    const dialog = await screen.findByRole("dialog", { name: "Share computer" });
     const field = await within(dialog).findByRole("textbox", { name: "Sharing link" });
 
     expect(within(dialog).getByRole("img", { name: "QR code for the sharing link" })).toBeTruthy();
-    expect(within(dialog).getByText(/Anyone who opens this link can see this terminal and type into it/u)).toBeTruthy();
+    expect(within(dialog).getByText(/Anyone who opens this link can open, create, and close terminals/u)).toBeTruthy();
     const shared = new URL(field.getAttribute("value") ?? "");
     const grant = parseSharingGrant(shared.hash);
     expect(grant?.encryptionSecret).toBe(computer.encryptionSecret);
@@ -83,10 +106,9 @@ test("Given a device with access, When the person shares the terminal from the b
 });
 
 test("Given a sharing dialog, When the person chooses another term, Then only the new link works", async () => {
-    const computer = await sharedComputer();
-    const { user } = await openTerminalPage(computer);
-    await user.click(screen.getByRole("button", { name: "Share" }));
-    const dialog = await screen.findByRole("dialog", { name: "Share this terminal" });
+    const { computer, user } = await openComputerPage();
+    await user.click(screen.getByRole("button", { name: "Share computer" }));
+    const dialog = await screen.findByRole("dialog", { name: "Share computer" });
     const first = (await within(dialog).findByRole("textbox", { name: "Sharing link" })).getAttribute("value") ?? "";
 
     await user.click(within(dialog).getByRole("radio", { name: "1 hour" }));
@@ -157,10 +179,9 @@ test("Given a device with a day of access, When it opens the terminal, Then the 
 });
 
 test("Given a sharing dialog, When the person shares with an AI agent, Then it shows instructions with the agent guide and the same one-time link", async () => {
-    const computer = await sharedComputer();
-    const { user } = await openTerminalPage(computer);
-    await user.click(screen.getByRole("button", { name: "Share" }));
-    const dialog = await screen.findByRole("dialog", { name: "Share this terminal" });
+    const { user } = await openComputerPage();
+    await user.click(screen.getByRole("button", { name: "Share computer" }));
+    const dialog = await screen.findByRole("dialog", { name: "Share computer" });
     const link = (await within(dialog).findByRole("textbox", { name: "Sharing link" })).getAttribute("value") ?? "";
 
     await user.click(within(dialog).getByRole("radio", { name: "An AI agent" }));

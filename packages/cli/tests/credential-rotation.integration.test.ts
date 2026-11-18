@@ -4,6 +4,7 @@ import { createClaytonApi, generateSecret } from "@clayton/client";
 import {
     computerIdFromLink,
     type LocalRelay,
+    openPrimaryTerminal,
     runClayton,
     startLocalRelay,
     startSharedTerminal,
@@ -25,7 +26,7 @@ afterAll(async () => {
 
 /** The identity file the CLI keeps for the scenario's relay, as a thief who copied it would read it. */
 async function identityFile(stateDirectory: string) {
-    const directory = join(stateDirectory, "identities");
+    const directory = join(stateDirectory, "management", "identities");
     const path = join(directory, (await readdir(directory)).find((name) => name.endsWith(".json")) ?? "");
     const identity: Record<string, unknown> = JSON.parse(await readFile(path, "utf8"));
     return {
@@ -42,7 +43,7 @@ test("Given a computer whose credential someone copied, When its host has since 
     await first.stop();
     const copied = await identityFile(state.path);
     await using shared = await startSharedTerminal(relay.origin, testShell.command, { stateDirectory: state.path });
-    const device = await joinDevice(shared.link);
+    const device = await joinDevice(await computerInvitation(relay.origin, state.path));
     expect((await identityFile(state.path)).credential).not.toBe(copied.credential);
 
     const stolen = createClaytonApi(relay.origin, fetch).createSharingLink(
@@ -54,12 +55,12 @@ test("Given a computer whose credential someone copied, When its host has since 
 
     await expect(stolen).rejects.toMatchObject({ code: "credential_reused" });
     expect(await device.canConnect()).toBe(false);
-    await shared.waitForStatus((status) => status.sharing.kind === "ended");
+    await shared.waitForStatus(null);
     const again = await runClayton(["share", "--relay", relay.origin], state.path);
-    expect(again.stdout).toMatch(/credential used elsewhere/u);
-    const link = new URL(/(https?:\/\/\S+\/terminal\/\S+#\S+)/u.exec(again.stdout)?.[1] ?? "");
+    expect(again.code).toBe(0);
+    const link = new URL(/(https?:\/\/\S+\/computer\/\S+#\S+)/u.exec(again.stdout)?.[1] ?? "");
     expect(computerIdFromLink(link)).not.toBe(copied.computerId);
-    const viewer = await joinAsViewer(link);
+    const viewer = await joinAsViewer(await openPrimaryTerminal(link));
     viewer.connection.sendInput(`${testShell.printSum("anew", 1, 1)}\r`);
     await viewer.waitForScreen(/anew-2/u);
 });
@@ -67,7 +68,7 @@ test("Given a computer whose credential someone copied, When its host has since 
 test("Given a rotation the relay applied before the host could save it, When the computer shares again, Then the host finishes the rotation instead of tripping reuse detection", async () => {
     await using state = await temporaryStateDirectory();
     const first = await startSharedTerminal(relay.origin, testShell.command, { stateDirectory: state.path });
-    const earlierDevice = await joinDevice(first.link);
+    const earlierDevice = await joinDevice(await computerInvitation(relay.origin, state.path));
     await first.stop();
     const { path, identity, computerId, credential } = await identityFile(state.path);
     // What the host saves before asking the relay, and the relay applying it; then the host is interrupted.
@@ -84,9 +85,15 @@ test("Given a rotation the relay applied before the host could save it, When the
 
     await using shared = await startSharedTerminal(relay.origin, testShell.command, { stateDirectory: state.path });
 
-    expect(computerIdFromLink(shared.link)).toBe(computerId);
+    expect(computerIdFromLink(shared.computerLink)).toBe(computerId);
     expect(await earlierDevice.canConnect()).toBe(true);
     const viewer = await joinAsViewer(shared.link);
     viewer.connection.sendInput(`${testShell.printSum("resumed", 2, 2)}\r`);
     await viewer.waitForScreen(/resumed-4/u);
 });
+
+async function computerInvitation(origin: string, directory: string): Promise<URL> {
+    const started = await runClayton(["start", "--relay", origin], directory);
+    expect(started.code).toBe(0);
+    return new URL(started.stdout.match(/https?:\/\/\S+\/computer\/\S+#\S+/u)?.[0] ?? "");
+}

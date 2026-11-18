@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { FolderOpen, MessageSquareText, Monitor, Share2 } from "lucide-react";
+import { FolderOpen, MessageSquareText, Monitor } from "lucide-react";
 import type { ReactNode } from "react";
 import { useStore } from "zustand";
 import { ComputerNameForm } from "../../components/terminal/computer-name-form.tsx";
@@ -20,7 +20,6 @@ export function TerminalToolbar({
     access,
     composerOpen,
     onToggleComposer,
-    onShare,
     onDevices,
     onFiles,
 }: {
@@ -31,7 +30,6 @@ export function TerminalToolbar({
     readonly access: DeviceAccessView;
     readonly composerOpen: boolean;
     readonly onToggleComposer: () => void;
-    readonly onShare: () => void;
     readonly onDevices: () => void;
     readonly onFiles: () => void;
 }) {
@@ -89,11 +87,6 @@ export function TerminalToolbar({
                     {access.kind === "held" && embeddedName !== undefined ? (
                         <HeaderButton label="Devices" onClick={onDevices}>
                             <Monitor aria-hidden="true" className="size-4" />
-                        </HeaderButton>
-                    ) : null}
-                    {access.kind === "held" ? (
-                        <HeaderButton label="Share" onClick={onShare}>
-                            <Share2 aria-hidden="true" className="size-4" />
                         </HeaderButton>
                     ) : null}
                 </div>

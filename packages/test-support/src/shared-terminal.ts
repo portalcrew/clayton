@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { join } from "node:path";
+import { openPrimaryTerminal } from "./computer-terminal.ts";
 import { temporaryStateDirectory } from "./state-directory.ts";
 
 const entrypoint =
@@ -18,6 +19,7 @@ interface SharedTerminalStatus {
  */
 export interface SharedTerminal extends AsyncDisposable {
     readonly link: URL;
+    readonly computerLink: URL;
     readonly stateDirectory: string;
     /** What `clayton share` printed. */
     readonly output: string;
@@ -42,7 +44,7 @@ export async function startSharedTerminal(
         options.cliEntry,
     );
     const output = shared.stdout + shared.stderr;
-    const match = /(https?:\/\/\S+\/terminal\/\S+#\S+)/u.exec(shared.stdout);
+    const match = /(https?:\/\/\S+\/(?:terminal|computer)\/\S+#\S+)/u.exec(shared.stdout);
     if (shared.code !== 0 || match?.[1] === undefined) {
         await stopHost(stateDirectory, options.cliEntry);
         await owned?.[Symbol.asyncDispose]();
@@ -64,6 +66,12 @@ export async function startSharedTerminal(
         }
         throw new Error(`clayton status never reported the awaited terminal; last:\n${last}`);
     };
+    const computerLink = new URL(match[1]);
+    const link = await openPrimaryTerminal(computerLink).catch(async (error: unknown) => {
+        await stopHost(stateDirectory, options.cliEntry);
+        await owned?.[Symbol.asyncDispose]();
+        throw error;
+    });
     let stopped = false;
     const stop = async () => {
         if (stopped) {
@@ -74,7 +82,8 @@ export async function startSharedTerminal(
         await owned?.[Symbol.asyncDispose]();
     };
     return {
-        link: new URL(match[1]),
+        link,
+        computerLink,
         stateDirectory,
         output,
         waitForStatus,

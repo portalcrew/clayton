@@ -7,7 +7,7 @@ import { ChoiceGroup } from "../../components/ui/choice-group.tsx";
 import { CopyButton } from "../../components/ui/copy-button.tsx";
 import { Dialog } from "../../components/ui/dialog.tsx";
 import { formatMoment } from "../../components/utils/time.ts";
-import type { SharingLink, SharingRecipient, SharingStore } from "../../view-models/terminal/sharing-store.ts";
+import type { SharingLink, SharingRecipient, SharingStore } from "../../view-models/computer/sharing-store.ts";
 
 const TERMS: readonly { readonly value: AccessTerm; readonly label: string }[] = [
     { value: "1h", label: "1 hour" },
@@ -29,14 +29,14 @@ export function SharingDialog({ store, onClose }: { readonly store: SharingStore
     const { chooseRecipient, chooseTerm, retry, copyLink } = store.getState();
     return (
         <Dialog
-            title="Share this terminal"
-            description="Give a person on another device, or an AI agent, access to this terminal."
+            title="Share computer"
+            description="Let a person or AI agent use the terminals on this computer."
             onClose={onClose}
         >
             <div className="space-y-5">
                 <p role="alert" className="flex gap-2 rounded-lg bg-amber-400/10 p-3 text-sm text-amber-200">
                     <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-                    Anyone who opens this link can see this terminal and type into it, as you.
+                    Anyone who opens this link can open, create, and close terminals and run commands as you.
                 </p>
                 <ChoiceGroup
                     legend="Share with"
@@ -99,7 +99,8 @@ function LinkContent({
                         <label className="block space-y-1.5">
                             <span className="text-sm font-medium text-zinc-100">Instructions for the agent</span>
                             <span className="block text-sm text-zinc-400">
-                                Paste these into your AI agent's chat. They tell it how to join and use this terminal.
+                                Paste these into your AI agent's chat. They tell it how to join your computer and use
+                                its terminals.
                             </span>
                             <textarea
                                 readOnly

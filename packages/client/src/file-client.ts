@@ -12,9 +12,6 @@ import {
     type FileSearchEntry,
     fileRequestSchema,
     MAX_FILE_BYTES,
-    type SqliteHistoryProvider,
-    type SqliteHistoryRead,
-    type SqliteHistoryResult,
     type SqliteRows,
     type SqliteSelect,
 } from "./files.ts";
@@ -35,12 +32,8 @@ export interface FileClient {
         onChange: (state: FileChange["state"]) => void,
     ) => Promise<void>;
     readonly canWatch: () => boolean;
-    readonly canReadSqliteHistory: (provider: SqliteHistoryProvider) => boolean;
-    readonly readSqliteHistory: (
-        provider: SqliteHistoryProvider,
-        read: SqliteHistoryRead,
-        signal: AbortSignal,
-    ) => Promise<SqliteHistoryResult>;
+    readonly canSnapshotSqlite: () => boolean;
+    readonly snapshotSqlite: (path: string, signal: AbortSignal) => Promise<Uint8Array>;
     readonly canReadSqlite: () => boolean;
     readonly selectSqlite: (path: string, query: SqliteSelect, signal: AbortSignal) => Promise<SqliteRows>;
     readonly readRange: (path: string, offset: number, signal: AbortSignal) => Promise<FilePage>;
@@ -97,7 +90,7 @@ export function createFileClient(send: (requestId: string, request: FileRequest)
               readonly kind: "management";
               readonly executableProbe: boolean;
               readonly watching: boolean;
-              readonly sqliteHistoryProviders: readonly string[];
+              readonly sqliteSnapshot: boolean;
               readonly sqliteReading: boolean;
               readonly home: string | null;
               readonly root: string | null;
@@ -120,8 +113,8 @@ export function createFileClient(send: (requestId: string, request: FileRequest)
             throw new ClaytonError("file_connection_closed", "The file connection closed. Reconnect and try again.");
         }
         const supported =
-            request.operation === "sqlite-history"
-                ? capability.kind === "management" && capability.sqliteHistoryProviders.includes(request.provider)
+            request.operation === "sqlite-snapshot"
+                ? capability.kind === "management" && capability.sqliteSnapshot
                 : request.operation === "sqlite-select"
                   ? capability.kind === "management" && capability.sqliteReading
                   : request.operation === "probe-executables"
@@ -199,6 +192,49 @@ export function createFileClient(send: (requestId: string, request: FileRequest)
             identity: result.identity,
         };
     };
+    const download = async (
+        operation: "download" | "sqlite-snapshot",
+        path: string,
+        outer: AbortSignal,
+        progress: (bytes: number, total: number) => void,
+    ) => {
+        const id = generateIdentifier();
+        const signal = AbortSignal.any([outer, AbortSignal.timeout(120_000)]);
+        try {
+            const file = await call({ operation, id, path }, signal);
+            if (file.kind !== "file") {
+                throw invalid();
+            }
+            const bytes = new Uint8Array(file.size);
+            let offset = 0;
+            for (;;) {
+                const result = await call({ operation: "read", id, offset }, signal);
+                if (result.kind !== "chunk" || result.offset !== offset) {
+                    throw invalid();
+                }
+                const chunk = decodeBase64Url(result.data);
+                if (
+                    chunk === null ||
+                    offset + chunk.byteLength > bytes.byteLength ||
+                    (chunk.byteLength === 0 && result.hash === undefined)
+                ) {
+                    throw invalid();
+                }
+                bytes.set(chunk, offset);
+                offset += chunk.byteLength;
+                progress(offset, file.size);
+                if (result.hash !== undefined) {
+                    if (offset !== bytes.byteLength || (await digest(bytes)) !== result.hash) {
+                        throw invalid();
+                    }
+                    checkAbort(signal);
+                    return { name: file.name, bytes };
+                }
+            }
+        } finally {
+            cancel(id);
+        }
+    };
     const client: FileClient = {
         canWatch: () => capability.kind === "management" && capability.watching,
         watch: async (path, signal, notify) => {
@@ -234,15 +270,9 @@ export function createFileClient(send: (requestId: string, request: FileRequest)
                 throw cause;
             }
         },
-        canReadSqliteHistory: (provider) =>
-            capability.kind === "management" && capability.sqliteHistoryProviders.includes(provider),
-        readSqliteHistory: async (provider, read, signal) => {
-            const result = await call({ operation: "sqlite-history", provider, read }, signal);
-            if (result.kind === "sqlite-history-catalog" || result.kind === "sqlite-history-page") {
-                return result;
-            }
-            throw invalid();
-        },
+        canSnapshotSqlite: () => capability.kind === "management" && capability.sqliteSnapshot,
+        snapshotSqlite: async (path, signal) =>
+            (await download("sqlite-snapshot", path, signal, () => undefined)).bytes,
         canReadSqlite: () => capability.kind === "management" && capability.sqliteReading,
         selectSqlite: async (path, query, signal) => {
             const result = await call({ operation: "sqlite-select", path, query }, signal);
@@ -321,44 +351,7 @@ export function createFileClient(send: (requestId: string, request: FileRequest)
                 cancel(id);
             }
         },
-        download: async (path, outer, progress) => {
-            const id = generateIdentifier();
-            const signal = AbortSignal.any([outer, AbortSignal.timeout(120_000)]);
-            try {
-                const file = await call({ operation: "download", id, path }, signal);
-                if (file.kind !== "file") {
-                    throw invalid();
-                }
-                const bytes = new Uint8Array(file.size);
-                let offset = 0;
-                for (;;) {
-                    const result = await call({ operation: "read", id, offset }, signal);
-                    if (result.kind !== "chunk" || result.offset !== offset) {
-                        throw invalid();
-                    }
-                    const chunk = decodeBase64Url(result.data);
-                    if (
-                        chunk === null ||
-                        offset + chunk.byteLength > bytes.byteLength ||
-                        (chunk.byteLength === 0 && result.hash === undefined)
-                    ) {
-                        throw invalid();
-                    }
-                    bytes.set(chunk, offset);
-                    offset += chunk.byteLength;
-                    progress(offset, file.size);
-                    if (result.hash !== undefined) {
-                        if (offset !== bytes.byteLength || (await digest(bytes)) !== result.hash) {
-                            throw invalid();
-                        }
-                        checkAbort(signal);
-                        return { name: file.name, bytes };
-                    }
-                }
-            } finally {
-                cancel(id);
-            }
-        },
+        download: (path, signal, progress) => download("download", path, signal, progress),
     };
     return {
         client,
@@ -368,7 +361,7 @@ export function createFileClient(send: (requestId: string, request: FileRequest)
             root: string | null,
             watching: boolean,
             sqliteReading: boolean,
-            sqliteHistoryProviders: readonly string[] = [],
+            sqliteSnapshot: boolean,
         ) => {
             capability = {
                 kind: "management",
@@ -377,7 +370,7 @@ export function createFileClient(send: (requestId: string, request: FileRequest)
                 root,
                 watching,
                 sqliteReading,
-                sqliteHistoryProviders,
+                sqliteSnapshot,
             };
         },
         enable: (path: string | null) => {

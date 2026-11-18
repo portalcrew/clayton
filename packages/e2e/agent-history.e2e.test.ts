@@ -1,7 +1,6 @@
 import { appendFile, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { fileURLToPath } from "node:url";
 import { zstdCompressSync } from "node:zlib";
 import { runClayton, startLocalRelay, temporaryStateDirectory } from "@clayton/test-support";
 import { expect, test } from "@playwright/test";
@@ -547,7 +546,6 @@ test("Given a ZCode WAL transcript, When I browse older history, Then Orca prese
     const relay = await startLocalRelay({ built: true });
     await using home = await temporaryStateDirectory();
     const state = join(home.path, "state");
-    const cli = fileURLToPath(new URL("../cli/dist/cli.js", import.meta.url));
     try {
         const folder = join(home.path, ".zcode", "cli", "db");
         await mkdir(folder, { recursive: true });
@@ -599,7 +597,7 @@ test("Given a ZCode WAL transcript, When I browse older history, Then Orca prese
                 0,
             );
         }
-        const run = await runClayton(["start", "--relay", relay.origin], state, cli, {
+        const run = await runClayton(["start", "--relay", relay.origin], state, undefined, {
             ...process.env,
             HOME: home.path,
             USERPROFILE: home.path,
@@ -624,12 +622,12 @@ test("Given a ZCode WAL transcript, When I browse older history, Then Orca prese
         await history.getByRole("button", { name: "Back to sessions" }).click();
         await expect(history.getByRole("button", { name: /Archived ZCode session/u })).toHaveCount(0);
     } finally {
-        await runClayton(["stop"], state, cli);
+        await runClayton(["stop"], state);
         await relay.close();
     }
 });
 
-test("Given Hermes conversations across SQLite profiles, When I open saved history, Then Orca stitches continuations and reads older turns", async ({
+test("Given Hermes profiles on disk and a different daemon environment, When I open history, Then Orca stitches continuations in the browser", async ({
     page,
 }) => {
     const relay = await startLocalRelay({ built: true });
@@ -637,7 +635,6 @@ test("Given Hermes conversations across SQLite profiles, When I open saved histo
     const state = join(home.path, "state");
     const hermes = join(home.path, ".hermes");
     const profile = join(hermes, "profiles", "review");
-    const cli = fileURLToPath(new URL("../cli/dist/cli.js", import.meta.url));
     try {
         await mkdir(profile, { recursive: true });
         const open = (path: string) => {
@@ -699,11 +696,11 @@ test("Given Hermes conversations across SQLite profiles, When I open saved histo
         );
         add.run("tip", "tool", "Saved Hermes tool output.", 1800000091, "test-tool", null, null, null);
         add.run("tip", "assistant", "Model-only Hermes message.", 1800000092, null, null, null, '{"model_only":true}');
-        const run = await runClayton(["start", "--relay", relay.origin], state, cli, {
+        const run = await runClayton(["start", "--relay", relay.origin], state, undefined, {
             ...process.env,
             HOME: home.path,
             USERPROFILE: home.path,
-            HERMES_HOME: hermes,
+            HERMES_HOME: join(home.path, "unused-daemon-hermes-home"),
         });
         expect(run.code, run.stderr).toBe(0);
         await page.goto(run.stdout.match(/https?:\/\/\S+\/computer\/\S+#\S+/u)?.[0] ?? "");
@@ -727,7 +724,7 @@ test("Given Hermes conversations across SQLite profiles, When I open saved histo
         await expect(history.getByText("Profile-specific question.", { exact: true })).toBeVisible();
         await expect(history.getByText("Original Hermes question.", { exact: true })).toHaveCount(0);
     } finally {
-        await runClayton(["stop"], state, cli);
+        await runClayton(["stop"], state);
         await relay.close();
     }
 });

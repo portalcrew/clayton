@@ -1,4 +1,4 @@
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
@@ -207,6 +207,11 @@ test("Given an active SQLite WAL database, When a computer viewer runs a read-on
             await expect(
                 viewer.files.selectSqlite(live, { ...query, table: "sessions; DROP TABLE sessions" }, signal()),
             ).rejects.toMatchObject({ code: "invalid_file_request" });
+            expect(viewer.files.canSnapshotSqlite()).toBe(true);
+            const snapshotPath = join(workspace.path, "snapshot.sqlite");
+            await writeFile(snapshotPath, await viewer.files.snapshotSqlite(live, signal()));
+            using snapshot = new DatabaseSync(snapshotPath, { readOnly: true });
+            expect(snapshot.prepare("SELECT title FROM sessions").all()).toEqual([{ title: "committed" }]);
         } finally {
             viewer.close();
         }

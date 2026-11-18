@@ -256,7 +256,7 @@ export function createViewerChannels(
                         }
                         if (
                             state.files === null ||
-                            ((request.operation === "sqlite-select" || request.operation === "sqlite-history") &&
+                            ((request.operation === "sqlite-select" || request.operation === "sqlite-snapshot") &&
                                 endpoint.kind !== "management")
                         ) {
                             reject(channel);

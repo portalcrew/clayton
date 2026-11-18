@@ -1,6 +1,6 @@
 import { realpath, stat } from "node:fs/promises";
 import { Worker } from "node:worker_threads";
-import { ClaytonError, type FileRequest, sqliteRowsSchema } from "@clayton/client";
+import { ClaytonError, type FileRequest, type SqliteRows, sqliteRowsSchema } from "@clayton/client";
 import { safeParse } from "valibot";
 
 export async function selectSqlite(request: Extract<FileRequest, { operation: "sqlite-select" }>, signal: AbortSignal) {
@@ -10,31 +10,18 @@ export async function selectSqlite(request: Extract<FileRequest, { operation: "s
     }
     signal.throwIfAborted();
     const source = import.meta.url.endsWith(".ts") ? "./sqlite-reader.ts" : "./sqlite-reader.js";
-    return runSqliteWorker(new URL(source, import.meta.url), { ...request, path }, signal, (value) => {
-        const decoded = safeParse(sqliteRowsSchema, value);
-        return decoded.success ? decoded.output : null;
-    });
-}
-
-export async function runSqliteWorker<Result>(
-    source: URL,
-    request: FileRequest,
-    signal: AbortSignal,
-    decode: (input: unknown) => Result | null,
-): Promise<Result> {
-    signal.throwIfAborted();
-    const worker = new Worker(source, { workerData: request });
+    const worker = new Worker(new URL(source, import.meta.url), { workerData: { ...request, path } });
     const unavailable = (cause?: unknown) =>
         new ClaytonError("sqlite_unavailable", "The computer could not read this SQLite database.", { cause });
-    const result = Promise.withResolvers<Result>();
+    const result = Promise.withResolvers<SqliteRows>();
     const abort = () => result.reject(signal.reason);
     signal.addEventListener("abort", abort, { once: true });
     worker.once("message", (value: unknown) => {
-        const decoded = decode(value);
-        if (decoded === null) {
-            result.reject(unavailable());
+        const decoded = safeParse(sqliteRowsSchema, value);
+        if (decoded.success) {
+            result.resolve(decoded.output);
         } else {
-            result.resolve(decoded);
+            result.reject(unavailable());
         }
     });
     worker.once("error", (error) => result.reject(unavailable(error)));

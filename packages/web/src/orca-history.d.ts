@@ -112,7 +112,76 @@ declare module "virtual:clayton-orca-vault" {
         readonly reset: () => void;
     }
 
+    type SQLiteDatabase = import("./services/orca-vault-runtime.ts").OrcaSqliteDatabase;
+    interface HermesSchema {
+        readonly scope: "schema";
+    }
+    interface HermesConversation {
+        readonly scope: "conversation";
+    }
+    interface HermesMessageIdentity {
+        readonly id: number;
+    }
+    interface HermesMessageRow {
+        readonly id: number;
+    }
+
     export function createOrcaVault(host: import("./services/orca-vault-runtime.ts").OrcaFileHost): Promise<{
+        readonly HERMES_PROFILE_NAME: RegExp;
+        readonly listHermesSqliteSessions: (args: {
+            readonly dbPaths: readonly string[];
+            readonly limit: number;
+            readonly issues: unknown[];
+        }) => readonly { readonly file: { readonly path: string; readonly mtimeMs: number } }[];
+        readonly parseHermesSqliteSession: (args: {
+            readonly dbPath: string;
+            readonly sessionId: string;
+            readonly platform: import("./services/orca-vault-runtime.ts").OrcaFileHost["platform"];
+        }) => { readonly title: string; readonly cwd: string | null } | null;
+        readonly readHermesSchema: (db: SQLiteDatabase, path: string) => HermesSchema | null;
+        readonly readHermesConversation: (
+            db: SQLiteDatabase,
+            schema: HermesSchema,
+            id: string,
+        ) => HermesConversation | null;
+        readonly readMessageIdentities: (
+            db: SQLiteDatabase,
+            schema: HermesSchema,
+            conversation: HermesConversation,
+        ) => readonly HermesMessageIdentity[];
+        readonly displayedMessages: (rows: readonly HermesMessageIdentity[]) => readonly HermesMessageIdentity[];
+        readonly readMessageBodies: (
+            db: SQLiteDatabase,
+            schema: HermesSchema,
+            rows: readonly HermesMessageIdentity[],
+            options: {
+                readonly full: true;
+                readonly tools: true;
+                readonly textChars: number;
+            },
+        ) => Iterable<HermesMessageRow>;
+        readonly hermesChatMessages: (row: HermesMessageRow) => readonly unknown[];
+        readonly listOpenCodeSqliteSessions: (args: {
+            readonly dbPaths: readonly string[];
+            readonly limit: number;
+            readonly issues: unknown[];
+            readonly agent: "zcode";
+        }) => Promise<readonly { readonly file: { readonly path: string; readonly mtimeMs: number } }[]>;
+        readonly splitOpenCodeSqliteCandidate: (
+            path: string,
+            provider: "zcode" | "hermes",
+        ) => { readonly dbPath: string; readonly sessionId: string } | null;
+        readonly readOpenCodeTranscriptPage: (args: {
+            readonly dbPath: string;
+            readonly sessionId: string;
+            readonly limit: number;
+            readonly beforeMessageRowId?: number;
+            readonly agent: "zcode";
+        }) => {
+            readonly items: readonly { readonly message: unknown }[];
+            readonly hasMore: boolean;
+            readonly beforeMessageRowId: number | null;
+        } | null;
         readonly AI_VAULT_AGENT_SOURCES: Readonly<Record<string, OrcaDiscoverySource | undefined>>;
         readonly isDiscoverableSessionFile: (source: OrcaDiscoverySource, root: string, file: string) => boolean;
         readonly aiVaultSessionLogFilePath: (session: {

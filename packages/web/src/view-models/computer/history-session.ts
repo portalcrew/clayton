@@ -10,7 +10,6 @@ import {
 import { claudeUserMessage, record, textValue } from "./transcript.ts";
 
 export interface HistorySession extends FileSearchEntry {
-    readonly sqliteStore?: string;
     readonly project: string | null;
     readonly title: string;
 }

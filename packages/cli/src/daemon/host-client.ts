@@ -210,6 +210,7 @@ export async function attachHost(
                 case "management.opened":
                 case "management.error":
                 case "files.reply":
+                case "files.changed":
                 case "resized":
                 case "status":
                 case "challenge":

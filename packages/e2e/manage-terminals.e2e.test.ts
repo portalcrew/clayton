@@ -55,7 +55,7 @@ test("Given a host with no terminals, When I open installed shells, Then they ru
                 await page.getByRole("button", { name: "Terminals", exact: true }).click();
             }
         };
-        for (const profile of profiles) {
+        for (const [index, profile] of profiles.entries()) {
             await showList();
             await page.getByRole("button", { name: "New terminal" }).click();
             await page
@@ -69,6 +69,7 @@ test("Given a host with no terminals, When I open installed shells, Then they ru
                     page.getByRole("button", { name: profile.label, exact: true, pressed: true }),
                 ).toBeVisible();
             }
+            await sendCommand(page, remember(profile.label, index + 1), profile.prompt);
             await sendCommand(page, profile.input, profile.prompt);
             await expect(page.getByTestId("terminal-surface")).toContainText(profile.result);
         }
@@ -83,9 +84,7 @@ test("Given a host with no terminals, When I open installed shells, Then they ru
         const select = (label: string) =>
             page.getByRole("navigation", { name: "Terminals" }).getByRole("button", { name: label, exact: true });
         await select(first.label).click();
-        await expect(page.getByTestId("terminal-surface")).toContainText(first.result);
-        await expect(page.getByTestId("terminal-surface")).not.toContainText(second.result);
-        await showList();
+        await expectRemembered(page, first, 1);
         await page.getByRole("button", { name: "Share computer", exact: true }).click();
         const shared = await page.getByRole("textbox", { name: "Sharing link" }).inputValue();
         expect(new URL(shared).pathname).toBe(link.pathname);
@@ -100,7 +99,7 @@ test("Given a host with no terminals, When I open installed shells, Then they ru
             .getByRole("navigation", { name: "Terminals" })
             .getByRole("button", { name: first.label, exact: true })
             .click();
-        await expect(recipient.getByTestId("terminal-surface")).toContainText(first.result);
+        await expectRemembered(recipient, first, 1);
 
         await page.keyboard.press("Escape");
         await showList();
@@ -109,13 +108,31 @@ test("Given a host with no terminals, When I open installed shells, Then they ru
         await showList();
         await expect(select(first.label)).toHaveCount(0);
         await select(second.label).click();
-        await expect(page.getByTestId("terminal-surface")).toContainText(second.result);
+        await expectRemembered(page, second, 2);
     } finally {
         await guest.close();
         await runClayton(["stop"], state.path);
         await relay.close();
     }
 });
+
+function remember(label: string, value: number): string {
+    if (label === "Command Prompt") {
+        return `set CLAYTON_TEST_MARKER=${value}`;
+    }
+    return (label.includes("PowerShell") ? "$env:CLAYTON_TEST_MARKER=" : "CLAYTON_TEST_MARKER=") + value;
+}
+
+async function expectRemembered(page: Page, profile: (typeof profiles)[number], value: number) {
+    const command =
+        profile.label === "Command Prompt"
+            ? "echo remembered-%CLAYTON_TEST_MARKER%"
+            : profile.label.includes("PowerShell")
+              ? "Write-Output ('remembered-' + $env:CLAYTON_TEST_MARKER)"
+              : "printf 'remembered-%s\\n' \"$CLAYTON_TEST_MARKER\"";
+    await sendCommand(page, command, profile.prompt);
+    await expect(page.getByTestId("terminal-surface")).toContainText(`remembered-${value}`);
+}
 
 async function sendCommand(page: Page, input: string, prompt: RegExp) {
     await expect(page.getByText("Live", { exact: true })).toBeVisible();

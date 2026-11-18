@@ -12,6 +12,7 @@ import { createStore } from "zustand/vanilla";
 import type { DeviceAccess } from "../../services/device-access-storage.ts";
 import type { ClaytonApplication } from "../clayton-application.ts";
 import { type ComputerNavigationStore, createComputerNavigationStore } from "../terminal/computer-navigation-store.ts";
+import { createFileExplorerStore, type FileExplorerStore } from "../terminal/file-explorer-store.ts";
 import { createTerminalStore, type TerminalStore } from "../terminal/terminal-store.ts";
 
 import { type AgentHistoryStore, createAgentHistoryStore } from "./agent-history-store.ts";
@@ -24,21 +25,28 @@ interface OpenTerminal {
     readonly navigation: ComputerNavigationStore;
 }
 
+export type WorkspacePaneId = "first" | "second";
+export type WorkspacePane =
+    | { readonly kind: "terminals" }
+    | { readonly kind: "files"; readonly store: FileExplorerStore }
+    | { readonly kind: "agents"; readonly store: AgentHistoryStore };
+const paneIds = ["first", "second"] as const;
+
 type Phase =
     | { readonly kind: "connecting" }
     | { readonly kind: "failed"; readonly message: string }
     | {
           readonly kind: "ready";
           readonly list: ManagementState;
-          readonly selected: OpenTerminal | null;
+          readonly selected: Readonly<Record<WorkspacePaneId, OpenTerminal | null>>;
+          readonly panes: Readonly<Record<WorkspacePaneId, WorkspacePane>>;
           readonly operation: ManagementRequest | null;
           readonly dialog:
-              | { readonly kind: "list" }
+              | { readonly kind: "list"; readonly pane: WorkspacePaneId }
               | { readonly kind: "detecting-shells" }
-              | { readonly kind: "shell-probe-failed" }
+              | { readonly kind: "shell-probe-failed"; readonly pane: WorkspacePaneId }
               | { readonly kind: "shell-probe-unsupported" }
               | { readonly kind: "new"; readonly choices: readonly ShellChoice[] }
-              | { readonly kind: "agent-history"; readonly store: AgentHistoryStore }
               | { readonly kind: "sharing"; readonly store: SharingStore }
               | { readonly kind: "close"; readonly id: string }
               | null;
@@ -49,13 +57,13 @@ interface ComputerState {
     readonly phase: Phase;
     readonly open: () => void;
     readonly close: () => void;
-    readonly showList: () => void;
-    readonly showHistory: () => void;
+    readonly showList: (pane: WorkspacePaneId) => void;
+    readonly setPane: (pane: WorkspacePaneId, kind: WorkspacePane["kind"]) => void;
     readonly showSharing: () => void;
-    readonly showProfiles: () => void;
+    readonly showProfiles: (pane: WorkspacePaneId) => void;
     readonly confirmClose: (id: string) => void;
     readonly dismissDialog: () => void;
-    readonly run: (request: ManagementRequest) => void;
+    readonly run: (request: ManagementRequest, pane?: WorkspacePaneId) => void;
 }
 
 const messages: Readonly<Record<ManagementErrorCode, string>> = {
@@ -76,7 +84,8 @@ export function createTerminalManagementStore(application: ClaytonApplication, c
     let connection: ViewerConnection | null = null;
     let timer: ReturnType<typeof setTimeout> | null = null;
     let expiration: ReturnType<typeof setTimeout> | null = null;
-    let child: OpenTerminal | null = null;
+    let targetPane: WorkspacePaneId = "first";
+    const childrenByPane: Record<WorkspacePaneId, OpenTerminal | null> = { first: null, second: null };
     // Terminal devices created through this view are kept only while the computer page is open.
     const children = new Map<string, DeviceAccess>();
     const terminalApplication: ClaytonApplication = {
@@ -99,11 +108,31 @@ export function createTerminalManagementStore(application: ClaytonApplication, c
         };
         const closeDialog = () => {
             const phase = get().phase;
-            if (
-                phase.kind === "ready" &&
-                (phase.dialog?.kind === "sharing" || phase.dialog?.kind === "agent-history")
-            ) {
+            if (phase.kind === "ready" && phase.dialog?.kind === "sharing") {
                 phase.dialog.store.getState().close();
+            }
+        };
+        const closePane = (pane: WorkspacePane) => {
+            if (pane.kind !== "terminals") {
+                pane.store.getState().close();
+            }
+        };
+        const createFiles = () => createFileExplorerStore(() => connection?.files ?? null, application.clipboard);
+        const setPane = (id: WorkspacePaneId, kind: WorkspacePane["kind"]) => {
+            const phase = get().phase;
+            if (phase.kind !== "ready" || connection === null || phase.panes[id].kind === kind) {
+                return;
+            }
+            closePane(phase.panes[id]);
+            const pane: WorkspacePane =
+                kind === "terminals"
+                    ? { kind }
+                    : kind === "files"
+                      ? { kind, store: createFiles() }
+                      : { kind, store: createAgentHistoryStore(connection.files) };
+            set({ phase: { ...phase, panes: { ...phase.panes, [id]: pane } } });
+            if (pane.kind === "files") {
+                pane.store.getState().open();
             }
         };
         const close = () => {
@@ -114,8 +143,14 @@ export function createTerminalManagementStore(application: ClaytonApplication, c
             lifetime = null;
             connection?.close();
             connection = null;
-            child?.store.getState().close();
-            child = null;
+            const phase = get().phase;
+            for (const id of paneIds) {
+                if (phase.kind === "ready") {
+                    closePane(phase.panes[id]);
+                }
+                childrenByPane[id]?.store.getState().close();
+                childrenByPane[id] = null;
+            }
             children.clear();
             clearTimer();
             if (expiration !== null) {
@@ -132,12 +167,16 @@ export function createTerminalManagementStore(application: ClaytonApplication, c
             if (phase.kind !== "ready" || !phase.list.terminals.some((terminal) => terminal.id === id)) {
                 return;
             }
-            child?.store.getState().close();
+            childrenByPane[targetPane]?.store.getState().close();
             const store = createTerminalStore(terminalApplication, id);
-            child = { id, store, navigation: createComputerNavigationStore(terminalApplication, id) };
+            childrenByPane[targetPane] = {
+                id,
+                store,
+                navigation: createComputerNavigationStore(terminalApplication, id),
+            };
             store.getState().open();
             clearTimer();
-            set({ phase: { ...phase, selected: child, operation: null, dialog: null } });
+            set({ phase: { ...phase, selected: { ...childrenByPane }, operation: null, dialog: null } });
         };
         const receive = async (message: ManagementReply, signal: AbortSignal) => {
             if (signal.aborted) {
@@ -149,16 +188,21 @@ export function createTerminalManagementStore(application: ClaytonApplication, c
                     if (phase.kind === "connecting") {
                         application.deviceAccess.visitManagement(computerId);
                         clearTimer();
+                        const files = createFiles();
                         set({
                             phase: {
                                 kind: "ready",
                                 list: message.state,
-                                selected: null,
+                                selected: { ...childrenByPane },
+                                panes: { first: { kind: "terminals" }, second: { kind: "files", store: files } },
                                 operation: null,
                                 dialog: null,
                                 problem: null,
                             },
                         });
+                        if (connection !== null) {
+                            files.getState().open();
+                        }
                         return;
                     }
                     if (phase.kind !== "ready") {
@@ -170,9 +214,12 @@ export function createTerminalManagementStore(application: ClaytonApplication, c
                             children.delete(id);
                         }
                     }
-                    if (child !== null && !exists(child.id)) {
-                        child.store.getState().close();
-                        child = null;
+                    for (const pane of paneIds) {
+                        const child = childrenByPane[pane];
+                        if (child !== null && !exists(child.id)) {
+                            child.store.getState().close();
+                            childrenByPane[pane] = null;
+                        }
                     }
                     const finished = phase.operation?.action === "close" && !exists(phase.operation.terminalId);
                     if (finished) {
@@ -182,7 +229,7 @@ export function createTerminalManagementStore(application: ClaytonApplication, c
                         phase: {
                             ...phase,
                             list: message.state,
-                            selected: child,
+                            selected: { ...childrenByPane },
                             operation: finished ? null : phase.operation,
                         },
                     });
@@ -253,6 +300,7 @@ export function createTerminalManagementStore(application: ClaytonApplication, c
                 size: { cols: 80, rows: 24 },
                 passive: true,
                 followProgramStatus: false,
+                fileExplorer: true,
                 signal,
                 onManagement: (message) => {
                     void receive(message, signal).catch(() => {
@@ -287,6 +335,10 @@ export function createTerminalManagementStore(application: ClaytonApplication, c
                 connected.close();
             } else {
                 connection = connected;
+                const phase = get().phase;
+                if (phase.kind === "ready" && phase.panes.second.kind === "files") {
+                    phase.panes.second.store.getState().open();
+                }
             }
         };
 
@@ -315,16 +367,8 @@ export function createTerminalManagementStore(application: ClaytonApplication, c
                 });
             },
             close,
-            showList: () => showDialog({ kind: "list" }),
-            showHistory: () => {
-                const phase = get().phase;
-                if (phase.kind === "ready" && connection !== null && phase.list.historyRoots !== undefined) {
-                    showDialog({
-                        kind: "agent-history",
-                        store: createAgentHistoryStore(phase.list.historyRoots, connection.files),
-                    });
-                }
-            },
+            showList: (pane) => showDialog({ kind: "list", pane }),
+            setPane,
             showSharing: () => {
                 if (get().phase.kind !== "ready") {
                     return;
@@ -335,11 +379,12 @@ export function createTerminalManagementStore(application: ClaytonApplication, c
                 showDialog({ kind: "sharing", store });
                 store.getState().start();
             },
-            showProfiles: () => {
+            showProfiles: (pane) => {
                 const phase = get().phase;
                 if (phase.kind !== "ready" || connection === null || phase.operation !== null) {
                     return;
                 }
+                targetPane = pane;
                 const platform = phase.list.executableProbe;
                 if (platform === undefined) {
                     showDialog({ kind: "shell-probe-unsupported" });
@@ -356,17 +401,20 @@ export function createTerminalManagementStore(application: ClaytonApplication, c
                     },
                     () => {
                         if (!controller.signal.aborted) {
-                            showDialog({ kind: "shell-probe-failed" });
+                            showDialog({ kind: "shell-probe-failed", pane });
                         }
                     },
                 );
             },
             confirmClose: (id) => showDialog({ kind: "close", id }),
             dismissDialog: () => showDialog(null),
-            run: (request) => {
+            run: (request, pane) => {
                 const phase = get().phase;
                 if (phase.kind !== "ready" || phase.operation !== null || connection === null) {
                     return;
+                }
+                if (pane !== undefined) {
+                    targetPane = pane;
                 }
                 if (request.action === "open") {
                     const access = children.get(request.terminalId);

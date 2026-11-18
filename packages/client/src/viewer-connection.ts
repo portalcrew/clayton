@@ -228,10 +228,16 @@ export async function connectViewer(options: ViewerConnectionOptions): Promise<V
                     return;
                 }
                 state = { kind: "live" };
-                if (message.state.executableProbe !== undefined || message.state.historyRoots !== undefined) {
+                if (
+                    message.state.executableProbe !== undefined ||
+                    message.state.fileHome !== undefined ||
+                    message.state.fileExplorerRoot !== undefined
+                ) {
                     files.enableManagement(
                         message.state.executableProbe !== undefined,
-                        message.state.historyRoots ?? [],
+                        options.fileExplorer === true ? (message.state.fileHome ?? null) : null,
+                        options.fileExplorer === true ? (message.state.fileExplorerRoot ?? null) : null,
+                        options.fileExplorer === true && message.state.fileWatching === true,
                     );
                 }
                 options.onManagement(message);
@@ -263,6 +269,9 @@ export async function connectViewer(options: ViewerConnectionOptions): Promise<V
                 return;
             case "exited":
                 events.onExited(message.exitCode);
+                return;
+            case "files.changed":
+                files.changed(message);
                 return;
             case "files.reply":
                 files.receive(message);

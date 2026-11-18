@@ -22,25 +22,31 @@ export const executableQuerySchema = v.object({
     ),
 });
 export type ExecutableQuery = v.InferOutput<typeof executableQuerySchema>;
-const historyRoot = v.pipe(v.string(), v.regex(/^[a-z][a-z0-9-]{0,29}$/u));
-const historyPart = v.pipe(
-    v.string(),
-    v.minLength(1),
-    v.maxLength(255),
-    v.check((part) => part !== "." && part !== ".." && !/[\\/\0:]/u.test(part)),
-);
-const historyPath = v.pipe(v.array(historyPart), v.minLength(1), v.maxLength(5));
 const bytePosition = v.pipe(v.number(), v.safeInteger(), v.minValue(0));
-const historyEntry = v.object({ parts: historyPath, modified: v.number() });
-export type HistoryEntry = v.InferOutput<typeof historyEntry>;
-export const historyRootsSchema = v.pipe(v.array(historyRoot), v.maxLength(8));
+const filenameFilter = v.pipe(
+    v.string(),
+    v.maxLength(80),
+    v.check((value) => !/[\\\\/\0:]/u.test(value)),
+);
+const searchEntry = v.object({ path, name: v.pipe(v.string(), v.maxLength(255)), modified: v.number() });
+export type FileSearchEntry = v.InferOutput<typeof searchEntry>;
 export const fileRequestSchema = v.variant("operation", [
-    v.object({ operation: v.literal("history-list"), root: historyRoot }),
+    v.object({ operation: v.literal("watch"), id: identifierSchema, path }),
+    v.object({ operation: v.literal("unwatch"), id: identifierSchema }),
+    v.object({ operation: v.literal("read-range"), path, offset: bytePosition }),
+
     v.object({
-        operation: v.literal("history-read"),
-        root: historyRoot,
-        parts: historyPath,
+        operation: v.literal("search"),
+        path,
+        depth: v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(4)),
+        prefix: v.optional(filenameFilter),
+        suffix: v.optional(filenameFilter),
+    }),
+    v.object({
+        operation: v.literal("read-tail"),
+        path,
         before: v.optional(bytePosition),
+        lineAligned: v.optional(v.boolean()),
     }),
     v.object({
         operation: v.literal("probe-executables"),
@@ -75,11 +81,18 @@ const fileEntrySchema = v.object({
 export type FileEntry = v.InferOutput<typeof fileEntrySchema>;
 const fileResultSchema = v.variant("kind", [
     v.object({
-        kind: v.literal("history-index"),
-        sessions: v.pipe(v.array(historyEntry), v.maxLength(200)),
+        kind: v.literal("search-results"),
+        entries: v.pipe(v.array(searchEntry), v.maxLength(200)),
         truncated: v.boolean(),
     }),
-    v.object({ kind: v.literal("history-page"), offset: bytePosition, data }),
+    v.object({
+        kind: v.literal("tail-page"),
+        offset: bytePosition,
+        size: bytePosition,
+        identity: v.pipe(v.string(), v.maxLength(120)),
+        modified: v.number(),
+        data,
+    }),
 
     v.object({
         kind: v.literal("directory"),
@@ -112,3 +125,10 @@ export const fileReplyMessageSchema = v.object({
     result: fileResultSchema,
 });
 export type FileReply = v.InferOutput<typeof fileReplyMessageSchema>;
+
+export const fileChangedMessageSchema = v.object({
+    kind: v.literal("files.changed"),
+    id: identifierSchema,
+    state: v.picklist(["changed", "ended"]),
+});
+export type FileChange = v.InferOutput<typeof fileChangedMessageSchema>;

@@ -1,5 +1,5 @@
 import * as v from "valibot";
-import { executableQuerySchema, historyRootsSchema } from "./files.ts";
+import { executableQuerySchema } from "./files.ts";
 import { encryptionSecretSchema, identifierSchema, secretSchema } from "./identifiers.ts";
 
 export const TERMINAL_MANAGEMENT_FEATURE = "terminal-management";
@@ -20,7 +20,9 @@ export const managementRequestSchema = v.variant("action", [
 export type ManagementRequest = v.InferOutput<typeof managementRequestSchema>;
 
 const managementStateSchema = v.object({
-    historyRoots: v.optional(historyRootsSchema),
+    fileExplorerRoot: v.optional(v.pipe(v.string(), v.maxLength(32768))),
+    fileWatching: v.optional(v.literal(true)),
+    fileHome: v.optional(v.pipe(v.string(), v.maxLength(32768))),
     executableProbe: v.optional(v.picklist(["windows", "unix"])),
     profiles: v.pipe(v.array(v.object({ id: profileId, label })), v.maxLength(32)),
     terminals: v.pipe(v.array(v.object({ id: identifierSchema, label })), v.maxLength(MAX_MANAGED_TERMINALS)),

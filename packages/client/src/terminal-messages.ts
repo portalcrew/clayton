@@ -1,5 +1,5 @@
 import * as v from "valibot";
-import { fileReplyMessageSchema, fileRequestMessageSchema } from "./files.ts";
+import { fileChangedMessageSchema, fileReplyMessageSchema, fileRequestMessageSchema } from "./files.ts";
 import { encryptionSecretSchema } from "./identifiers.ts";
 
 /** Messages inside encrypted boxes. Only the host and authorized viewers can read them. */
@@ -74,6 +74,7 @@ export type ViewerMessage = v.InferOutput<typeof viewerMessageSchema>;
 
 export const hostMessageSchema = v.variant("kind", [
     fileReplyMessageSchema,
+    fileChangedMessageSchema,
     managementReplySchema,
     v.object({ kind: v.literal("challenge"), challenge: nonceSchema }),
     v.object({

@@ -117,7 +117,7 @@ export async function connectViewer(options: ViewerConnectionOptions): Promise<V
         heartbeatDeadline = setTimeout(() => end({ kind: "connection-lost" }), HEARTBEAT_TIMEOUT_MILLISECONDS);
     }, HEARTBEAT_INTERVAL_MILLISECONDS);
 
-    const end = (closure: ViewerClosure, code = 1000) => {
+    const end = (closure: ViewerClosure) => {
         if (state.kind === "ended") {
             return;
         }
@@ -127,7 +127,8 @@ export async function connectViewer(options: ViewerConnectionOptions): Promise<V
         clearInterval(heartbeat);
         clearHeartbeatDeadline();
         signal.removeEventListener("abort", abort);
-        socket.close(code);
+        // Browser-style WebSockets cannot send reserved protocol close codes.
+        socket.close(1000);
         events.onClosed(closure);
     };
     const abort = () => end({ kind: "closed" });
@@ -164,7 +165,7 @@ export async function connectViewer(options: ViewerConnectionOptions): Promise<V
         }
         const frame = decodeFrame(relayToViewerFrameSchema, event.data);
         if (frame === null) {
-            end({ kind: "rejected", code: "invalid_relay_frame" }, 1002);
+            end({ kind: "rejected", code: "invalid_relay_frame" });
             return;
         }
         switch (frame.type) {
@@ -197,7 +198,7 @@ export async function connectViewer(options: ViewerConnectionOptions): Promise<V
                 cipher.open(frame).then(
                     (plaintext) => receive(plaintext),
                     (cause: unknown) =>
-                        end({ kind: "rejected", code: cause instanceof E2EError ? cause.code : "e2e_failed" }, 1008),
+                        end({ kind: "rejected", code: cause instanceof E2EError ? cause.code : "e2e_failed" }),
                 );
                 return;
             default:
@@ -211,7 +212,7 @@ export async function connectViewer(options: ViewerConnectionOptions): Promise<V
         }
         const parsed = v.safeParse(hostMessageSchema, plaintext);
         if (!parsed.success) {
-            end({ kind: "rejected", code: "invalid_host_message" }, 1008);
+            end({ kind: "rejected", code: "invalid_host_message" });
             return;
         }
         const message = parsed.output;
@@ -223,7 +224,7 @@ export async function connectViewer(options: ViewerConnectionOptions): Promise<V
                 return;
             case "management.state":
                 if (options.onManagement === undefined) {
-                    end({ kind: "rejected", code: "unexpected_management" }, 1008);
+                    end({ kind: "rejected", code: "unexpected_management" });
                     return;
                 }
                 state = { kind: "live" };
@@ -237,7 +238,7 @@ export async function connectViewer(options: ViewerConnectionOptions): Promise<V
                 return;
             case "snapshot":
                 if (options.onManagement !== undefined) {
-                    end({ kind: "rejected", code: "management_unavailable" }, 1008);
+                    end({ kind: "rejected", code: "management_unavailable" });
                     return;
                 }
                 files.enable(message.fileExplorerRoot ?? null);

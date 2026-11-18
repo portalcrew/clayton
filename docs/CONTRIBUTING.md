@@ -46,6 +46,39 @@ node packages/cli/src/cli/entrypoint.ts share --relay http://localhost:5173
 
 Build the distributable CLI with `pnpm build:cli`; the bundle is `packages/cli/dist/cli.js`.
 
+### Orca history compatibility
+
+Clayton bundles pinned Orca code for read-only history. The browser obtains files and SQLite rows through the shared
+computer's encrypted file connection. Reuse Orca's decoders and views where their dependencies can be provided
+through browser adapters. A Zstandard archive's compressed input, decompression window, and decoded contents each
+have a 32 MiB limit. Clayton keeps the uncompressed rollout when both forms exist at the same location.
+
+ZCode and Hermes require a CLI with the bundled Orca SQLite reader. It runs the pinned upstream queries against the
+local database and returns visible transcript pages. For Hermes, the reader discovers the default and named profiles,
+combines compression continuations, and uses Orca's display projection before paging. Use the bundled CLI from a local
+build to test these paths. Older CLIs continue to use the existing file and SQLite interfaces.
+
+The browser uses Orca's transcript window, scroll behavior, and disclosure state to display saved turns. It keeps the
+last turn mounted so live file updates can resize it while a reader browses older turns. Orca selects each turn's
+tool runs and the response that holds its controls. Clayton supplies saved turns and older-page requests.
+
+Orca's transcript row controls spacing and places the file-change summary at the end of each saved turn. Its shared
+message component renders prompts, assistant replies, reasoning, and grouped tool activity. Read-only slots carry no
+live approval receipts, subagent controls, or pull request cards.
+
+Clayton supplies the clipboard, browser-safe Markdown, and transcript viewport. Its notice adapter keeps archived
+context summaries expandable. Stored image references use the encrypted file connection, and references without a
+readable path retain an attachment label. Reopening a sender's session, rewinding, and forking require Orca's live
+agent session.
+
+Grouped tool activity uses Orca's tool-run component, including its header, inline diffs, task lists, and reasoning.
+Clayton adds a disclosure for the saved tool input and output. The browser adapter loads tool-read images through
+Clayton's encrypted file connection. Reopening a live Orca browser tab requires the desktop runtime.
+
+Importing Orca's full desktop message list through the browser bundler pulls in the desktop store and editor stack
+(including TipTap), plus live-session sources for prompts and side chats. Clayton loads reusable transcript modules
+through its browser adapter and has no Orca desktop session to supply to that entry point.
+
 ### Deploying
 
 The repository's `wrangler.jsonc` describes only local development. A deployment keeps its own Wrangler configuration

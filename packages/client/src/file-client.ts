@@ -39,9 +39,9 @@ function checkAbort(signal: AbortSignal): void {
     throw new ClaytonCancellationError({ cause: reason });
 }
 async function digest(bytes: Uint8Array): Promise<string> {
-    return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes.slice().buffer)), (byte) =>
-        byte.toString(16).padStart(2, "0"),
-    ).join("");
+    // Node Buffer.slice() keeps the original backing buffer, including bytes outside the file.
+    const hash = await crypto.subtle.digest("SHA-256", new Uint8Array(bytes));
+    return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 export function createFileClient(send: (requestId: string, request: FileRequest) => void) {
     let capability:

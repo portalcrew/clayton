@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { stat, writeFile } from "node:fs/promises";
+import { readFile, stat, writeFile } from "node:fs/promises";
 import { connect, createServer, type Socket } from "node:net";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -338,6 +338,18 @@ test("Given an agent with access, When it uploads, lists and downloads a file, T
     ).rejects.toMatchObject({ code: expect.any(String) });
 });
 
+test("Given an agent uploading a Buffer view, When the host verifies the upload, Then it saves only the visible bytes", async () => {
+    await using shared = await startSharedTerminal(relay.origin, testShell.command);
+    await using folder = await temporaryStateDirectory();
+    const access = await helper.joinTerminal({ link: shared.link.href });
+    const storage = Buffer.alloc(64, 90);
+    const bytes = storage.subarray(11, 17);
+    bytes.set(Buffer.from("hello\n"));
+
+    const saved = await helper.uploadFile({ access, directory: folder.path, name: "tiny.txt", bytes });
+
+    expect(await readFile(saved, "utf8")).toBe("hello\n");
+});
 test("Given output longer than the screen, When an agent asks for history, Then it reads the lines that scrolled off", async () => {
     await using shared = await startSharedTerminal(relay.origin, testShell.command);
     const access = await helper.joinTerminal({ link: shared.link.href });

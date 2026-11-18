@@ -11,7 +11,7 @@
             "entry": ["tests/**/*.integration.test.ts"]
         },
         "packages/cli": {
-            "entry": ["src/cli/entrypoint.ts", "tests/**/*.integration.test.ts"]
+            "entry": ["src/cli/entrypoint.ts", "src/host/sqlite-reader.ts", "tests/**/*.integration.test.ts"]
         },
         "packages/e2e": {
             "entry": ["*.e2e.test.ts"]

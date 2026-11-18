@@ -1,9 +1,18 @@
 import { readdir, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
-import { FILE_CHUNK_BYTES } from "@clayton/client";
 import {
+    connectViewer,
+    createClaytonApi,
+    FILE_CHUNK_BYTES,
+    importTerminalKey,
+    parseSharingGrant,
+} from "@clayton/client";
+import {
+    computerIdFromLink,
     type LocalRelay,
+    runClayton,
     startLocalRelay,
     startSharedTerminal,
     temporaryStateDirectory,
@@ -134,5 +143,75 @@ test("Given bytes that change during an upload, When the transfer commits, Then 
         await viewer.waitForScreen(/still-live-9/u);
     } finally {
         viewer.connection.close();
+    }
+});
+
+test("Given an active SQLite WAL database, When a computer viewer runs a read-only query, Then it can page committed rows", async () => {
+    await using workspace = await temporaryStateDirectory();
+    const state = join(workspace.path, "state");
+    const started = await runClayton(["start", "--relay", relay.origin], state);
+    expect(started.code).toBe(0);
+    const lifetime = new AbortController();
+    try {
+        const link = new URL(started.stdout.match(/https?:\/\/\S+\/computer\/\S+#\S+/u)?.[0] ?? "");
+        const grant = parseSharingGrant(link.hash);
+        if (grant === null) {
+            throw new Error("Missing computer invitation");
+        }
+        const computerId = computerIdFromLink(link);
+        const api = createClaytonApi(link.origin, fetch);
+        const device = await api.joinDevice(computerId, { ticket: grant.ticket }, signal());
+        const ready = Promise.withResolvers<void>();
+        const viewer = await connectViewer({
+            api,
+            origin: link.origin,
+            computerId,
+            deviceCredential: device.deviceCredential,
+            key: await importTerminalKey(grant.encryptionSecret, computerId),
+            passive: true,
+            fileExplorer: true,
+            followProgramStatus: false,
+            size: { cols: 80, rows: 24 },
+            signal: AbortSignal.any([lifetime.signal, signal()]),
+            onManagement: () => ready.resolve(),
+            events: {
+                onHostOffline: () => undefined,
+                onSnapshot: () => undefined,
+                onOutput: () => undefined,
+                onResized: () => undefined,
+                onExited: () => undefined,
+                onProgramStatus: () => undefined,
+                onClosed: () => undefined,
+            },
+        });
+        try {
+            await ready.promise;
+            const live = join(workspace.path, "live.sqlite");
+            using writer = new DatabaseSync(live);
+            writer.exec(
+                "PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; CREATE TABLE sessions(title TEXT); INSERT INTO sessions VALUES('committed'); BEGIN; INSERT INTO sessions VALUES('uncommitted');",
+            );
+            expect(viewer.files.canReadSqlite()).toBe(true);
+            const query = {
+                table: "sessions",
+                columns: ["title"],
+                filters: [],
+                order: { column: "title", direction: "asc" as const },
+                limit: 1,
+                offset: 0,
+            };
+            expect(await viewer.files.selectSqlite(live, query, signal())).toMatchObject({
+                rows: [["committed"]],
+                hasMore: false,
+            });
+            await expect(
+                viewer.files.selectSqlite(live, { ...query, table: "sessions; DROP TABLE sessions" }, signal()),
+            ).rejects.toMatchObject({ code: "invalid_file_request" });
+        } finally {
+            viewer.close();
+        }
+    } finally {
+        lifetime.abort();
+        await runClayton(["stop"], state);
     }
 });

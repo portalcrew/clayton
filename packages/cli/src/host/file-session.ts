@@ -14,6 +14,7 @@ import {
     MAX_FILE_BYTES,
 } from "@clayton/client";
 import { readFilePage, searchFiles, watchFile } from "./file-queries.ts";
+import { selectSqlite } from "./sqlite-query.ts";
 
 type Transfer =
     | { readonly kind: "none" }
@@ -123,6 +124,9 @@ export function createFileSession(cwd: string, onChange?: (event: FileChange) =>
         signal: AbortSignal,
     ): Promise<FileResult> => {
         signal.throwIfAborted();
+        if (request.operation === "sqlite-select") {
+            return await selectSqlite({ ...request, path: resolve(cwd, request.path) }, signal);
+        }
         if (request.operation === "search") {
             return await searchFiles(resolve(cwd, request.path), request, signal);
         }

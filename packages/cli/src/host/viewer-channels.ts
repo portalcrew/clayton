@@ -254,7 +254,10 @@ export function createViewerChannels(
                                 .finally(() => probing.delete(state.lifetime));
                             return;
                         }
-                        if (state.files === null) {
+                        if (
+                            state.files === null ||
+                            (request.operation === "sqlite-select" && endpoint.kind !== "management")
+                        ) {
                             reject(channel);
                             return;
                         }

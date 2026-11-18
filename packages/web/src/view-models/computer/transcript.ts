@@ -1,9 +1,8 @@
-import {
-    claudeToolResultFailed,
-    claudeToolResultText,
-    isClaudeToolResultContent,
-    isClaudeToolUseContent,
-} from "./orca/claude-tool-content.ts";
+import { historyRecords } from "./history-records.ts";
+import { type NativeChatBlock, type NativeChatMessage, record } from "./orca/transcript-record.ts";
+import { claudeContentBlocks } from "./orca/transcript-record-blocks.ts";
+
+export { record } from "./orca/transcript-record.ts";
 
 export type TranscriptBlock =
     | { readonly kind: "text" | "reasoning" | "summary"; readonly text: string }
@@ -18,48 +17,31 @@ export interface TranscriptRow {
     readonly blocks: readonly TranscriptBlock[];
 }
 
-export function record(value: unknown): value is Record<string, unknown> {
-    return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 export function textValue(value: unknown): string | null {
     return typeof value === "string" && value.trim() !== "" ? value : null;
 }
 
-// Adapts Orca's Claude content-block dispatch to Clayton's read-only display model.
-function block(value: unknown): TranscriptBlock {
-    if (typeof value === "string") {
-        return { kind: "text", text: value };
+function historyBlock(block: NativeChatBlock, reasoning = false): TranscriptBlock {
+    switch (block.type) {
+        case "text":
+            if (block.presentation === "compaction") {
+                return { kind: "summary", text: block.text };
+            }
+            return { kind: reasoning || block.presentation === "reasoning" ? "reasoning" : "text", text: block.text };
+        case "tool-call":
+            return { kind: "tool", callId: block.callId ?? null, name: block.name, input: block.input };
+        case "tool-result":
+            return { kind: "result", callId: block.callId ?? null, failed: block.isError === true, text: block.output };
+        case "image-ref":
+            return { kind: "attachment", label: "Image attachment" };
+        case "document-ref":
+            return { kind: "attachment", label: "Document attachment" };
     }
-    if (!record(value)) {
-        return { kind: "unknown", label: "Unknown content" };
-    }
-    if (value["type"] === "text" || value["type"] === "thinking") {
-        return {
-            kind: value["type"] === "text" ? "text" : "reasoning",
-            text: textValue(value["thinking"] ?? value["text"]) ?? "",
-        };
-    }
-    if (isClaudeToolUseContent(value)) {
-        return {
-            kind: "tool",
-            name: textValue(value["name"]) ?? "Tool",
-            callId: textValue(value["id"]),
-            input: value["input"],
-        };
-    }
-    if (isClaudeToolResultContent(value)) {
-        return {
-            kind: "result",
-            callId: textValue(value["tool_use_id"]),
-            failed: claudeToolResultFailed(value),
-            text: claudeToolResultText(value["content"]),
-        };
-    }
-    if (value["type"] === "image" || value["type"] === "document") {
-        return { kind: "attachment", label: value["type"] === "image" ? "Image attachment" : "Document attachment" };
-    }
-    return { kind: "unknown", label: textValue(value["type"])?.slice(0, 80) ?? "Unknown content" };
+}
+
+export function historyRow(message: NativeChatMessage, id = message.id): TranscriptRow {
+    const role = message.role === "tool" ? "system" : message.role === "reasoning" ? "assistant" : message.role;
+    return { id, role, blocks: message.blocks.map((block) => historyBlock(block, message.role === "reasoning")) };
 }
 
 export function claudeUserMessage(value: Record<string, unknown>): unknown {
@@ -81,14 +63,8 @@ export function lastDialogueId(rows: readonly TranscriptRow[]): string | undefin
 
 export function decodeClaudeTranscript(text: string, pageOffset: number): readonly TranscriptRow[] {
     const rows: TranscriptRow[] = [];
-    for (const [index, line] of text.split("\n").entries()) {
-        let value: unknown;
-        try {
-            value = JSON.parse(line);
-        } catch {
-            continue;
-        }
-        if (!record(value) || value["isSidechain"] === true || value["isMeta"] === true) {
+    for (const { index, value } of historyRecords(text)) {
+        if (value["isSidechain"] === true || value["isMeta"] === true) {
             continue;
         }
         const id = `${pageOffset}:${index}`;
@@ -102,14 +78,12 @@ export function decodeClaudeTranscript(text: string, pageOffset: number): readon
                 ],
             });
         } else if (value["type"] === "user" || value["type"] === "assistant") {
-            const blocks = (Array.isArray(content) ? content : [content])
-                .map(block)
-                .filter(({ kind }) => kind !== "unknown");
+            const blocks = claudeContentBlocks(record(content) ? [content] : content).map((part) => historyBlock(part));
             if (blocks.length > 0) {
                 rows.push({ id, role: value["type"], blocks });
             }
-        } else if (value["type"] === "system" && textValue(content) !== null) {
-            rows.push({ id, role: "system", blocks: [block(content)] });
+        } else if (value["type"] === "system" && typeof content === "string" && content.trim() !== "") {
+            rows.push({ id, role: "system", blocks: [{ kind: "text", text: content }] });
         }
     }
     return rows;

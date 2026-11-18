@@ -37,6 +37,11 @@ export function AgentHistoryPanel({
             )}
             {phase.kind === "sessions" && (
                 <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-2 py-3">
+                    {phase.pendingTitles.size > 0 && (
+                        <p role="status" className="px-2 text-xs text-zinc-400">
+                            Reading session titles...
+                        </p>
+                    )}
                     {phase.groups.length === 0 && (
                         <p className="px-2 text-sm text-zinc-400">No saved sessions found.</p>
                     )}
@@ -54,6 +59,7 @@ export function AgentHistoryPanel({
                                     <li key={session.path}>
                                         <button
                                             type="button"
+                                            title={session.title === "Untitled session" ? session.name : undefined}
                                             className="group flex w-full min-w-0 items-center gap-2.5 rounded-md px-2.5 py-2 text-left outline-none hover:bg-white/7 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-400"
                                             onClick={() => openSession(session)}
                                         >
@@ -83,13 +89,8 @@ export function AgentHistoryPanel({
                         </fieldset>
                     ))}
                     {phase.sessions.length < phase.entries.length && (
-                        <button
-                            type="button"
-                            className={control}
-                            disabled={phase.loadingMore}
-                            onClick={loadMoreSessions}
-                        >
-                            {phase.loadingMore ? "Loading..." : "Show more sessions"}
+                        <button type="button" className={control} onClick={loadMoreSessions}>
+                            Show more sessions
                         </button>
                     )}
                     {phase.truncated && (

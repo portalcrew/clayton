@@ -1,16 +1,18 @@
-import type { HistoryEntry } from "@clayton/client";
+import type { FileSearchEntry } from "@clayton/client";
 import { useStore } from "zustand";
 import { Button } from "../../components/ui/button.tsx";
 import type { AgentHistoryStore } from "../../view-models/computer/agent-history-store.ts";
 import type { TranscriptBlock, TranscriptRow } from "../../view-models/computer/transcript.ts";
 
-function title(session: HistoryEntry): string {
-    return session.parts.join(" / ").replace(/\.jsonl$/iu, "");
+function title(session: FileSearchEntry): string {
+    const directory = session.path.split(/[\\\\/]/u).at(-2);
+    const name = session.name.replace(/\.jsonl$/iu, "");
+    return directory === undefined ? name : [directory, name].join(" / ");
 }
 
 export function AgentHistoryPanel({ store }: { readonly store: AgentHistoryStore }) {
     const phase = useStore(store, (state) => state.phase);
-    const { agents, back, loadSessions, openSession, loadOlder } = store.getState();
+    const { agents, supported, back, loadSessions, openSession, loadOlder } = store.getState();
     return (
         <section aria-label="Agent history" className="h-full space-y-3 overflow-y-auto p-3">
             {phase.kind !== "agents" && (
@@ -19,8 +21,8 @@ export function AgentHistoryPanel({ store }: { readonly store: AgentHistoryStore
                 </Button>
             )}
             {phase.kind === "agents" &&
-                (agents.length === 0 ? (
-                    <p>No saved agent history directories found on this computer.</p>
+                (!supported ? (
+                    <p>Update Clayton on this computer to browse agent history.</p>
                 ) : (
                     agents.map((agent) => (
                         <Button key={agent.id} variant="secondary" onClick={() => loadSessions(agent)}>
@@ -36,7 +38,7 @@ export function AgentHistoryPanel({ store }: { readonly store: AgentHistoryStore
                     {phase.sessions.length === 0 && <p>No saved sessions found.</p>}
                     <ul className="space-y-2">
                         {phase.sessions.map((session) => (
-                            <li key={session.parts.join("/")}>
+                            <li key={session.path}>
                                 <button
                                     type="button"
                                     className="w-full rounded border border-white/10 p-2 text-left hover:bg-white/10"

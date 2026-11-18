@@ -8,27 +8,24 @@ import {
     type FileReply,
     type FileRequest,
     type FileResult,
+    type FileSearchEntry,
     fileRequestSchema,
-    type HistoryEntry,
     MAX_FILE_BYTES,
 } from "./files.ts";
 import { generateIdentifier } from "./identifiers.ts";
 
 export interface FileClient {
-    readonly listHistory: (
-        root: string,
+    readonly home: () => string | null;
+    readonly search: (
+        query: Omit<Extract<FileRequest, { operation: "search" }>, "operation">,
         signal: AbortSignal,
-    ) => Promise<{
-        readonly sessions: readonly HistoryEntry[];
-        readonly truncated: boolean;
-    }>;
-    readonly readHistory: (
-        root: string,
-        parts: readonly string[],
+    ) => Promise<{ readonly entries: readonly FileSearchEntry[]; readonly truncated: boolean }>;
+    readonly readTail: (
+        path: string,
         before: number | undefined,
+        lineAligned: boolean,
         signal: AbortSignal,
     ) => Promise<{ readonly offset: number; readonly bytes: Uint8Array }>;
-
     readonly probeExecutables: (
         queries: readonly ExecutableQuery[],
         signal: AbortSignal,
@@ -70,7 +67,7 @@ export function createFileClient(send: (requestId: string, request: FileRequest)
         | {
               readonly kind: "management";
               readonly executableProbe: boolean;
-              readonly historyRoots: readonly string[];
+              readonly home: string | null;
               readonly root: string | null;
           }
         | { readonly kind: "closed" } = { kind: "unavailable" };
@@ -89,8 +86,8 @@ export function createFileClient(send: (requestId: string, request: FileRequest)
         const supported =
             request.operation === "probe-executables"
                 ? capability.kind === "management" && capability.executableProbe
-                : request.operation === "history-list" || request.operation === "history-read"
-                  ? capability.kind === "management" && capability.historyRoots.includes(request.root)
+                : request.operation === "search" || request.operation === "read-tail"
+                  ? capability.kind === "management" && capability.home !== null
                   : capability.kind === "ready" || (capability.kind === "management" && capability.root !== null);
         if (!supported) {
             throw new ClaytonError("files_unsupported", "File explorer needs an updated Clayton CLI on this computer.");
@@ -143,24 +140,25 @@ export function createFileClient(send: (requestId: string, request: FileRequest)
         }
     };
     const client: FileClient = {
-        listHistory: async (root, signal) => {
-            const result = await call({ operation: "history-list", root }, signal);
-            if (result.kind !== "history-index") {
+        home: () => (capability.kind === "management" ? capability.home : null),
+        search: async (query, signal) => {
+            const result = await call({ operation: "search", ...query }, signal);
+            if (result.kind !== "search-results") {
                 throw invalid();
             }
             return result;
         },
-        readHistory: async (root, parts, before, signal) => {
+        readTail: async (path, before, lineAligned, signal) => {
             const result = await call(
                 {
-                    operation: "history-read",
-                    root,
-                    parts: [...parts],
+                    operation: "read-tail",
+                    path,
+                    lineAligned,
                     ...(before === undefined ? {} : { before }),
                 },
                 signal,
             );
-            if (result.kind !== "history-page") {
+            if (result.kind !== "tail-page") {
                 throw invalid();
             }
             const bytes = decodeBase64Url(result.data);
@@ -258,8 +256,8 @@ export function createFileClient(send: (requestId: string, request: FileRequest)
     };
     return {
         client,
-        enableManagement: (executableProbe: boolean, historyRoots: readonly string[], root: string | null) => {
-            capability = { kind: "management", executableProbe, historyRoots, root };
+        enableManagement: (executableProbe: boolean, home: string | null, root: string | null) => {
+            capability = { kind: "management", executableProbe, home, root };
         },
         enable: (path: string | null) => {
             capability = path === null ? { kind: "unavailable" } : { kind: "ready", root: path };

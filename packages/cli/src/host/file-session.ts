@@ -12,6 +12,7 @@ import {
     type FileResult,
     MAX_FILE_BYTES,
 } from "@clayton/client";
+import { readFileTail, searchFiles } from "./file-queries.ts";
 
 type Transfer =
     | { readonly kind: "none" }
@@ -111,10 +112,16 @@ export function createFileSession(cwd: string) {
         }, 120_000);
     };
     const execute = async (
-        request: Exclude<FileRequest, { operation: "probe-executables" | "history-list" | "history-read" }>,
+        request: Exclude<FileRequest, { operation: "probe-executables" }>,
         signal: AbortSignal,
     ): Promise<FileResult> => {
         signal.throwIfAborted();
+        if (request.operation === "search") {
+            return await searchFiles(resolve(cwd, request.path), request, signal);
+        }
+        if (request.operation === "read-tail") {
+            return await readFileTail(resolve(cwd, request.path), request, signal);
+        }
         if (request.operation === "cancel") {
             if (transfer.kind !== "none" && transfer.id === request.id) {
                 await clean();
@@ -321,9 +328,7 @@ export function createFileSession(cwd: string) {
         }
     };
     return {
-        request: (
-            request: Exclude<FileRequest, { operation: "probe-executables" | "history-list" | "history-read" }>,
-        ): Promise<FileResult> => {
+        request: (request: Exclude<FileRequest, { operation: "probe-executables" }>): Promise<FileResult> => {
             if (queued >= 4) {
                 return Promise.resolve({
                     kind: "error",
@@ -337,7 +342,7 @@ export function createFileSession(cwd: string) {
                     return await execute(request, AbortSignal.any([lifetime.signal, AbortSignal.timeout(20_000)]));
                 } catch (cause) {
                     try {
-                        if (request.operation !== "list" && transfer.kind !== "none" && transfer.id === request.id) {
+                        if ("id" in request && transfer.kind !== "none" && transfer.id === request.id) {
                             await clean();
                         }
                     } catch (cleanupCause) {

@@ -131,7 +131,7 @@ export function ComputerPage({ store }: { readonly store: TerminalManagementStor
                 <SharingDialog
                     store={phase.dialog.store}
                     onClose={dismissDialog}
-                    sharesHistory={(phase.list.historyRoots?.length ?? 0) > 0}
+                    sharesHistory={phase.list.fileHome !== undefined}
                 />
             ) : null}
             {phase.dialog?.kind === "new" ||

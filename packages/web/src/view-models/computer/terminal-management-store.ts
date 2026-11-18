@@ -129,7 +129,7 @@ export function createTerminalManagementStore(application: ClaytonApplication, c
                     ? { kind }
                     : kind === "files"
                       ? { kind, store: createFiles() }
-                      : { kind, store: createAgentHistoryStore(phase.list.historyRoots ?? [], connection.files) };
+                      : { kind, store: createAgentHistoryStore(connection.files) };
             set({ phase: { ...phase, panes: { ...phase.panes, [id]: pane } } });
             if (pane.kind === "files") {
                 pane.store.getState().open();

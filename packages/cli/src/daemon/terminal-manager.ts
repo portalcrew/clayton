@@ -1,3 +1,4 @@
+import { homedir } from "node:os";
 import { basename } from "node:path";
 import {
     type AccessTerm,
@@ -12,7 +13,6 @@ import {
     managementLink,
 } from "@clayton/client";
 import { resolveExecutable } from "../host/resolve-executable.ts";
-import { discoverHistoryRoots, type HistoryRoot } from "../host/session-history.ts";
 import { type Sharing, startSharing } from "../host/sharing.ts";
 import { detectShellProfiles, type ShellProfile } from "../host/shell-profiles.ts";
 import {
@@ -45,15 +45,13 @@ export function createTerminalManager(options: {
         readonly identity: ComputerIdentity;
         readonly cwd: string;
         readonly env: Readonly<Record<string, string>>;
-        readonly historyRoots: ReadonlyMap<string, HistoryRoot>;
         readonly profiles: readonly ShellProfile[];
     } | null = null;
 
     const state = (): ManagementReply => ({
         kind: "management.state",
         state: {
-            historyRoots: [...(current?.historyRoots.keys() ?? [])],
-            ...(current === null ? {} : { fileExplorerRoot: current.cwd }),
+            ...(current === null ? {} : { fileExplorerRoot: current.cwd, fileHome: homedir() }),
             executableProbe: process.platform === "win32" ? "windows" : "unix",
             profiles: current?.profiles.map(({ id, label }) => ({ id, label })) ?? [],
             terminals: [...terminals.values()].map(({ identity, label }) => ({ id: identity.computerId, label })),
@@ -195,7 +193,6 @@ export function createTerminalManager(options: {
                 );
             }
             if (current === null || current.sharing.status().kind === "ended") {
-                const historyRoots = await discoverHistoryRoots(env, signal);
                 const profiles = await detectShellProfiles(process.platform, env, signal);
                 const rotateOrCreate = async () => {
                     const saved = await ensureIdentity(identities, relayOrigin, signal);
@@ -214,7 +211,6 @@ export function createTerminalManager(options: {
                         kind: "management",
                         env,
                         cwd,
-                        historyRoots,
                         log,
                         management: {
                             state,
@@ -254,7 +250,7 @@ export function createTerminalManager(options: {
                         }
                     },
                 });
-                current = { sharing, identity, cwd, env, profiles, historyRoots };
+                current = { sharing, identity, cwd, env, profiles };
             }
             const { identity } = current;
             const grant = await createClaytonApi(relayOrigin, fetch).createSharingLink(

@@ -46,7 +46,7 @@ export function SharingDialog({
                     <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
                     <span>
                         Anyone who opens this link can open, create, and close terminals and run commands as you.
-                        {sharesHistory && " They can also read the agent history enabled on this computer."}
+                        {sharesHistory && " They can also browse files and saved agent history on this computer."}
                     </span>
                 </p>
                 <ChoiceGroup

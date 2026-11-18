@@ -1,11 +1,24 @@
-import type { FileClient, HistoryEntry } from "@clayton/client";
+import type { FileClient, FileSearchEntry } from "@clayton/client";
 import { createStore } from "zustand/vanilla";
 import { decodeCodexTranscript } from "./codex-transcript.ts";
 import { decodeClaudeTranscript, type TranscriptRow } from "./transcript.ts";
 
 const agents = [
-    { id: "claude", label: "Claude Code", decode: decodeClaudeTranscript },
-    { id: "codex", label: "Codex", decode: decodeCodexTranscript },
+    {
+        id: "claude",
+        label: "Claude Code",
+        decode: decodeClaudeTranscript,
+        locations: [{ path: ".claude/projects", depth: 1, prefix: "" }],
+    },
+    {
+        id: "codex",
+        label: "Codex",
+        decode: decodeCodexTranscript,
+        locations: [
+            { path: ".codex/sessions", depth: 3, prefix: "rollout-" },
+            { path: ".codex/archived_sessions", depth: 0, prefix: "rollout-" },
+        ],
+    },
 ] as const;
 type Agent = (typeof agents)[number];
 
@@ -15,13 +28,13 @@ type HistoryPhase =
     | {
           readonly kind: "sessions";
           readonly agent: Agent;
-          readonly sessions: readonly HistoryEntry[];
+          readonly sessions: readonly FileSearchEntry[];
           readonly truncated: boolean;
       }
     | {
           readonly kind: "conversation";
           readonly agent: Agent;
-          readonly session: HistoryEntry;
+          readonly session: FileSearchEntry;
           readonly rows: readonly TranscriptRow[];
           readonly offset: number;
           readonly loadingOlder: boolean;
@@ -31,17 +44,18 @@ type HistoryPhase =
 
 interface State {
     readonly agents: readonly Agent[];
+    readonly supported: boolean;
     readonly phase: HistoryPhase;
     readonly back: () => void;
     readonly loadSessions: (agent: Agent) => void;
-    readonly openSession: (agent: Agent, session: HistoryEntry) => void;
+    readonly openSession: (agent: Agent, session: FileSearchEntry) => void;
     readonly loadOlder: () => void;
     readonly close: () => void;
 }
 
 export type AgentHistoryStore = ReturnType<typeof createAgentHistoryStore>;
 
-export function createAgentHistoryStore(roots: readonly string[], files: FileClient) {
+export function createAgentHistoryStore(files: FileClient) {
     let pending: AbortController | null = null;
     return createStore<State>()((set, get) => {
         const close = () => {
@@ -54,12 +68,37 @@ export function createAgentHistoryStore(roots: readonly string[], files: FileCli
             return pending.signal;
         };
         const loadSessions = (agent: Agent) => {
+            const home = files.home();
+            if (home === null) {
+                return;
+            }
             const signal = begin();
             set({ phase: { kind: "loading", agent } });
-            void files.listHistory(agent.id, signal).then(
-                ({ sessions, truncated }) => {
+            const requests = agent.locations.map(({ path, depth, prefix }) =>
+                files.search(
+                    {
+                        path: [home, path].join("/"),
+                        depth,
+                        prefix,
+                        suffix: ".jsonl",
+                    },
+                    signal,
+                ),
+            );
+            void Promise.all(requests).then(
+                (results) => {
                     if (!signal.aborted) {
-                        set({ phase: { kind: "sessions", agent, sessions, truncated } });
+                        const sessions = results
+                            .flatMap(({ entries }) => entries)
+                            .sort((a, b) => b.modified - a.modified);
+                        set({
+                            phase: {
+                                kind: "sessions",
+                                agent,
+                                sessions,
+                                truncated: results.some((result) => result.truncated),
+                            },
+                        });
                     }
                 },
                 () => {
@@ -71,7 +110,7 @@ export function createAgentHistoryStore(roots: readonly string[], files: FileCli
         };
         const read = (
             agent: Agent,
-            session: HistoryEntry,
+            session: FileSearchEntry,
             previous?: Extract<HistoryPhase, { kind: "conversation" }>,
         ) => {
             const signal = begin();
@@ -81,7 +120,7 @@ export function createAgentHistoryStore(roots: readonly string[], files: FileCli
                         ? { kind: "loading", agent }
                         : { ...previous, loadingOlder: true, problem: null },
             });
-            void files.readHistory(agent.id, session.parts, previous?.offset, signal).then(
+            void files.readTail(session.path, previous?.offset, true, signal).then(
                 ({ offset, bytes }) => {
                     if (!signal.aborted) {
                         const rows = agent.decode(new TextDecoder().decode(bytes), offset);
@@ -112,7 +151,8 @@ export function createAgentHistoryStore(roots: readonly string[], files: FileCli
             );
         };
         return {
-            agents: agents.filter(({ id }) => roots.includes(id)),
+            agents,
+            supported: files.home() !== null,
             phase: { kind: "agents" },
             back: () => {
                 const phase = get().phase;

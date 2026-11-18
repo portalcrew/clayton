@@ -230,12 +230,12 @@ export async function connectViewer(options: ViewerConnectionOptions): Promise<V
                 state = { kind: "live" };
                 if (
                     message.state.executableProbe !== undefined ||
-                    message.state.historyRoots !== undefined ||
+                    message.state.fileHome !== undefined ||
                     message.state.fileExplorerRoot !== undefined
                 ) {
                     files.enableManagement(
                         message.state.executableProbe !== undefined,
-                        message.state.historyRoots ?? [],
+                        options.fileExplorer === true ? (message.state.fileHome ?? null) : null,
                         options.fileExplorer === true ? (message.state.fileExplorerRoot ?? null) : null,
                     );
                 }

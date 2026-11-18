@@ -8,7 +8,7 @@ import { renderApplication } from "./infra/test-app.tsx";
 test("Given Claude session files on the computer, When I choose an agent and session, Then I see its saved conversation", async () => {
     const relay = await startLocalRelay();
     await using directory = await temporaryStateDirectory();
-    const root = join(directory.path, "projects");
+    const root = join(directory.path, ".claude", "projects");
     const project = join(root, "sample-project");
     const state = join(directory.path, "state");
     try {
@@ -46,8 +46,8 @@ test("Given Claude session files on the computer, When I choose an agent and ses
         );
         const started = await runClayton(["start", "--relay", relay.origin], state, undefined, {
             ...process.env,
-            CLAYTON_AGENT_HISTORY: undefined,
-            CLAUDE_CONFIG_DIR: directory.path,
+            HOME: directory.path,
+            USERPROFILE: directory.path,
         });
         expect(started.code).toBe(0);
         const app = renderApplication(started.stdout.match(/https?:\/\/\S+\/computer\/\S+#\S+/u)?.[0] ?? "");
@@ -79,7 +79,7 @@ test("Given Claude session files on the computer, When I choose an agent and ses
 test("Given Codex rollout files in session and archive folders, When I open Codex history, Then I can read both and identify tools", async () => {
     const relay = await startLocalRelay();
     await using directory = await temporaryStateDirectory();
-    const root = join(directory.path, "codex");
+    const root = join(directory.path, ".codex");
     const project = join(root, "sessions", "2026", "11", "18");
     const archived = join(root, "archived_sessions");
     const state = join(directory.path, "state");
@@ -114,15 +114,15 @@ test("Given Codex rollout files in session and archive folders, When I open Code
         );
         const started = await runClayton(["start", "--relay", relay.origin], state, undefined, {
             ...process.env,
-            CLAYTON_AGENT_HISTORY: undefined,
-            CODEX_HOME: root,
+            HOME: directory.path,
+            USERPROFILE: directory.path,
         });
         expect(started.code).toBe(0);
         const app = renderApplication(started.stdout.match(/https?:\/\/\S+\/computer\/\S+#\S+/u)?.[0] ?? "");
         await app.user.selectOptions(await screen.findByRole("combobox", { name: "Second pane" }), "agents");
         const dialog = within(await screen.findByRole("region", { name: "Agent history" }));
         await app.user.click(dialog.getByRole("button", { name: "Codex" }));
-        await app.user.click(await dialog.findByRole("button", { name: /2026.*rollout-active/u }));
+        await app.user.click(await dialog.findByRole("button", { name: /18.*rollout-active/u }));
         expect(await dialog.findByText("This is a Codex response.")).toBeTruthy();
         expect(dialog.getAllByText("Explain the rollout.")).toHaveLength(1);
         expect(dialog.getByText("Thinking").closest("details")?.open).toBe(false);

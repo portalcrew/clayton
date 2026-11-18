@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { zstdCompressSync } from "node:zlib";
 import { FILE_CHUNK_BYTES } from "@clayton/client";
 import { runClayton, startLocalRelay, temporaryStateDirectory } from "@clayton/test-support";
-import { cleanup, screen, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { renderApplication } from "./infra/test-app.tsx";
 
@@ -132,7 +132,7 @@ test.each([
     30_000,
 );
 
-test("Given Codex rollout files in session and archive folders, When I open Codex history, Then I can read both and identify tools", async () => {
+test("Given active and archived Codex rollouts, When I open Codex history, Then only active sessions are available", async () => {
     const relay = await startLocalRelay();
     await using directory = await temporaryStateDirectory();
     const root = join(directory.path, ".codex");
@@ -192,11 +192,17 @@ test("Given Codex rollout files in session and archive folders, When I open Code
                 .join("\n")
                 .concat("\n"),
         );
+        const archiveFixture = JSON.stringify({
+            type: "event_msg",
+            payload: { type: "user_message", message: "Archived Codex fixture" },
+        }).concat("\n");
+        await writeFile(join(archived, "rollout-archived.jsonl"), archiveFixture);
+        await writeFile(join(project, "rollout-compressed.jsonl.zst"), zstdCompressSync(archiveFixture));
         await writeFile(
-            join(archived, "rollout-archived.jsonl"),
+            join(project, "rollout-markdown.jsonl"),
             JSON.stringify({
                 type: "event_msg",
-                payload: { type: "user_message", message: "Archived Codex fixture" },
+                payload: { type: "user_message", message: "Saved Codex Markdown" },
             }).concat("\n") +
                 JSON.stringify(
                     item({
@@ -206,7 +212,7 @@ test("Given Codex rollout files in session and archive folders, When I open Code
                             {
                                 type: "output_text",
                                 text: [
-                                    "An archived response.",
+                                    "A saved response.",
                                     "## Build steps",
                                     "- Run the test",
                                     "[Release notes](https://example.com/release)",
@@ -259,8 +265,10 @@ test("Given Codex rollout files in session and archive folders, When I open Code
         expect(dialog.getByText(/End of saved output/u)).toBeTruthy();
         await app.user.click(dialog.getByRole("button", { name: "Back to sessions" }));
         expect(dialog.queryByRole("button", { name: /auth/u })).toBeNull();
-        const archive = await dialog.findByRole("button", { name: /Archived Codex fixture/u });
-        await app.user.click(archive);
+        const markdown = await dialog.findByRole("button", { name: /Saved Codex Markdown/u });
+        await waitFor(() => expect(dialog.queryByText("Reading session titles...")).toBeNull());
+        expect(dialog.queryAllByRole("button", { name: /Archived Codex fixture/u })).toHaveLength(0);
+        await app.user.click(markdown);
         expect(await dialog.findByRole("heading", { name: "Build steps" })).toBeTruthy();
         expect(dialog.getByText("Run the test").closest("li")).toBeTruthy();
         expect(dialog.getByRole("link", { name: "Release notes" }).getAttribute("href")).toBe(
@@ -1068,64 +1076,6 @@ test("Given Devin exports and a read-only index, When I browse history, Then I s
         expect(history.getByText("indexed-devin", { exact: true })).toBeTruthy();
         expect(history.queryByText("Older copy.")).toBeNull();
         expect(history.queryByText("System template.")).toBeNull();
-    } finally {
-        cleanup();
-        window.localStorage.clear();
-        await runClayton(["stop"], state);
-        await relay.close();
-    }
-}, 30_000);
-
-test("Given a compressed Codex archive, When I open it and load older messages, Then Orca decodes both pages", async () => {
-    const relay = await startLocalRelay();
-    await using directory = await temporaryStateDirectory();
-    const home = directory.path;
-    const state = join(home, "state");
-    try {
-        const archives = join(home, ".codex", "archived_sessions");
-        await mkdir(archives, { recursive: true });
-        const reply = (text: string) => ({
-            type: "response_item",
-            payload: { type: "message", role: "assistant", content: [{ type: "output_text", text }] },
-        });
-        const fixture = [
-            { type: "session_meta", payload: { cwd: "/projects/codex-archive" } },
-            {
-                type: "response_item",
-                payload: {
-                    type: "message",
-                    role: "user",
-                    content: [{ type: "input_text", text: "Compressed archive question." }],
-                },
-            },
-            ...Array.from({ length: 110 }, (_, index) => reply(`Archived reply ${index}.`)),
-            reply("Latest **compressed** reply."),
-        ];
-        await writeFile(
-            join(archives, "rollout-2026-03-01T00-00-00-00000000-0000-4000-8000-000000000001.jsonl.zst"),
-            zstdCompressSync(
-                fixture
-                    .map((row) => JSON.stringify(row))
-                    .join("\n")
-                    .concat("\n"),
-            ),
-        );
-        const run = await runClayton(["start", "--relay", relay.origin], state, undefined, {
-            ...process.env,
-            HOME: home,
-            USERPROFILE: home,
-        });
-        expect(run.code).toBe(0);
-        const app = renderApplication(run.stdout.match(/https?:\/\/\S+\/computer\/\S+#\S+/u)?.[0] ?? "");
-        await app.user.selectOptions(await screen.findByRole("combobox", { name: "Second pane" }), "codex");
-        const history = within(await screen.findByRole("region", { name: "Codex history" }));
-        const entry = await history.findByRole("button", { name: /Compressed archive question/u }, { timeout: 5000 });
-        await app.user.click(entry);
-        expect((await history.findByText("compressed", { exact: true }, { timeout: 5000 })).tagName).toBe("STRONG");
-        expect(history.queryByText("Archived reply 0.")).toBeNull();
-        await app.user.click(history.getByRole("button", { name: "Load older messages" }));
-        expect(await history.findByText("Archived reply 0.", { exact: true }, { timeout: 5000 })).toBeTruthy();
-        expect(history.getAllByText("Archived reply 15.", { exact: true })).toHaveLength(1);
     } finally {
         cleanup();
         window.localStorage.clear();

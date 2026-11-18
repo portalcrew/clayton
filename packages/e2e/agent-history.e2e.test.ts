@@ -1,7 +1,6 @@
 import { appendFile, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { zstdCompressSync } from "node:zlib";
 import { runClayton, startLocalRelay, temporaryStateDirectory } from "@clayton/test-support";
 import { expect, test } from "@playwright/test";
 
@@ -442,38 +441,36 @@ test("Given Cline, Kimi, and Devin save multiple files, When I open their sessio
     }
 });
 
-test("Given a compressed Codex rollout, When I open it in the browser, Then Orca renders its history", async ({
+test("Given a regular Codex rollout, When I open it in the browser, Then Orca renders its history", async ({
     page,
 }) => {
     const relay = await startLocalRelay({ built: true });
     await using home = await temporaryStateDirectory();
     const state = join(home.path, "state");
-    const archived = join(home.path, ".codex", "archived_sessions");
+    const sessions = join(home.path, ".codex", "sessions", "2026", "03", "01");
     try {
-        await mkdir(archived, { recursive: true });
+        await mkdir(sessions, { recursive: true });
         const rows = [
             { type: "session_meta", payload: { cwd: "/projects/codex-browser" } },
             {
                 type: "response_item",
-                payload: { type: "message", role: "user", content: "Codex archive browser fixture." },
+                payload: { type: "message", role: "user", content: "Codex browser fixture." },
             },
             {
                 type: "response_item",
                 payload: {
                     type: "message",
                     role: "assistant",
-                    content: [{ type: "output_text", text: "Rendered from a **Zstandard archive**." }],
+                    content: [{ type: "output_text", text: "Rendered from a **saved rollout**." }],
                 },
             },
         ];
         await writeFile(
-            join(archived, "rollout-2026-03-01T00-00-00-00000000-0000-4000-8000-000000000004.jsonl.zst"),
-            zstdCompressSync(
-                rows
-                    .map((row) => JSON.stringify(row))
-                    .join("\n")
-                    .concat("\n"),
-            ),
+            join(sessions, "rollout-2026-03-01T00-00-00-00000000-0000-4000-8000-000000000004.jsonl"),
+            rows
+                .map((row) => JSON.stringify(row))
+                .join("\n")
+                .concat("\n"),
         );
         const run = await runClayton(["start", "--relay", relay.origin], state, undefined, {
             ...process.env,
@@ -484,8 +481,8 @@ test("Given a compressed Codex rollout, When I open it in the browser, Then Orca
         await page.goto(run.stdout.match(/https?:\/\/\S+\/computer\/\S+#\S+/u)?.[0] ?? "");
         await page.getByRole("combobox", { name: "Second pane" }).selectOption("codex");
         const history = page.getByRole("region", { name: "Codex history" });
-        await history.getByRole("button", { name: /Codex archive browser fixture/u }).click();
-        await expect(history.locator("strong").getByText("Zstandard archive")).toBeVisible();
+        await history.getByRole("button", { name: /Codex browser fixture/u }).click();
+        await expect(history.locator("strong").getByText("saved rollout")).toBeVisible();
         await expect(history.getByText("codex-browser", { exact: true })).toBeVisible();
     } finally {
         await runClayton(["stop"], state);

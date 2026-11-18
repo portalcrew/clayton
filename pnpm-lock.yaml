@@ -170,9 +170,6 @@ overrides:
 
 packageExtensionsChecksum: sha256-lFo5+nsC09ygLVE+SN+XpXBfpP0+yCFhBWDQytOlOhg=
 
-patchedDependencies:
-  fzstd@0.1.1: 7f126aeb65919bcb94b605f26ac4359a298cc60af4e97a0bda4245b64fb493f6
-
 importers:
 
   .:
@@ -355,9 +352,6 @@ importers:
       clsx:
         specifier: 'catalog:'
         version: 2.1.1
-      fzstd:
-        specifier: 0.1.1
-        version: 0.1.1(patch_hash=7f126aeb65919bcb94b605f26ac4359a298cc60af4e97a0bda4245b64fb493f6)
       hast-util-from-html-isomorphic:
         specifier: 2.0.0
         version: 2.0.0
@@ -3535,9 +3529,6 @@ packages:
 
   function-bind@1.1.2:
     resolution: {integrity: sha512-7XHNxH7qX9xG5mIwxkhumTox/MIRNcOgDrxWsMt2pAr23WHp6MrRlN7FBSFpCpr+oVO0F744iUgR82nJMfG2SA==}
-
-  fzstd@0.1.1:
-    resolution: {integrity: sha512-dkuVSOKKwh3eas5VkJy1AW1vFpet8TA/fGmVA5krThl8YcOVE/8ZIoEA1+U1vEn5ckxxhLirSdY837azmbaNHA==}
 
   get-caller-file@2.0.5:
     resolution: {integrity: sha512-DyFP3BM/3YHTQOCUL/w0OZHR0lpKeGrxotcHWcqNEdnltqFwXVfhEBQ94eIo34AfQpo0rGki4cyIiftY06h2Fg==}
@@ -7255,8 +7246,6 @@ snapshots:
     optional: true
 
   function-bind@1.1.2: {}
-
-  fzstd@0.1.1(patch_hash=7f126aeb65919bcb94b605f26ac4359a298cc60af4e97a0bda4245b64fb493f6): {}
 
   get-caller-file@2.0.5: {}
 

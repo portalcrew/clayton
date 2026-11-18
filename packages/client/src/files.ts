@@ -30,6 +30,36 @@ const filenameFilter = v.pipe(
 );
 const searchEntry = v.object({ path, name: v.pipe(v.string(), v.maxLength(255)), modified: v.number() });
 export type FileSearchEntry = v.InferOutput<typeof searchEntry>;
+const sqliteName = v.pipe(v.string(), v.regex(/^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/u));
+const sqliteValue = v.union([v.pipe(v.string(), v.maxLength(96 * 1024)), v.pipe(v.number(), v.finite()), v.null()]);
+const sqliteSelectSchema = v.object({
+    table: sqliteName,
+    columns: v.pipe(v.array(sqliteName), v.minLength(1), v.maxLength(16)),
+    filters: v.pipe(
+        v.array(
+            v.union([
+                v.object({ column: sqliteName, value: sqliteValue, compare: v.optional(v.literal("before")) }),
+                v.object({
+                    column: sqliteName,
+                    values: v.pipe(v.array(v.pipe(v.string(), v.maxLength(512))), v.minLength(1), v.maxLength(100)),
+                }),
+            ]),
+        ),
+        v.maxLength(4),
+    ),
+    omitLargeText: v.optional(v.pipe(v.array(sqliteName), v.maxLength(16))),
+    order: v.optional(v.object({ column: sqliteName, direction: v.picklist(["asc", "desc"]) })),
+    offset: v.pipe(v.number(), v.safeInteger(), v.minValue(0), v.maxValue(1_000_000)),
+    limit: v.pipe(v.number(), v.safeInteger(), v.minValue(1), v.maxValue(200)),
+});
+export type SqliteSelect = v.InferOutput<typeof sqliteSelectSchema>;
+export const sqliteRowsSchema = v.object({
+    kind: v.literal("sqlite-rows"),
+    rows: v.pipe(v.array(v.pipe(v.array(sqliteValue), v.maxLength(16))), v.maxLength(200)),
+    hasMore: v.boolean(),
+});
+export type SqliteRows = v.InferOutput<typeof sqliteRowsSchema>;
+
 export const fileRequestSchema = v.variant("operation", [
     v.object({ operation: v.literal("watch"), id: identifierSchema, path }),
     v.object({ operation: v.literal("unwatch"), id: identifierSchema }),
@@ -68,6 +98,7 @@ export const fileRequestSchema = v.variant("operation", [
     v.object({ operation: v.literal("write"), id: identifierSchema, offset: integer, data }),
     v.object({ operation: v.literal("commit"), id: identifierSchema }),
     v.object({ operation: v.literal("download"), id: identifierSchema, path }),
+    v.object({ operation: v.literal("sqlite-select"), path, query: sqliteSelectSchema }),
     v.object({ operation: v.literal("read"), id: identifierSchema, offset: integer }),
     v.object({ operation: v.literal("cancel"), id: identifierSchema }),
 ]);
@@ -80,6 +111,7 @@ const fileEntrySchema = v.object({
 });
 export type FileEntry = v.InferOutput<typeof fileEntrySchema>;
 const fileResultSchema = v.variant("kind", [
+    sqliteRowsSchema,
     v.object({
         kind: v.literal("search-results"),
         entries: v.pipe(v.array(searchEntry), v.maxLength(200)),

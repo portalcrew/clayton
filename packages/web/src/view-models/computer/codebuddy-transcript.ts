@@ -1,3 +1,4 @@
+import { historyRecords } from "./history-records.ts";
 import { record, type TranscriptRow, textValue } from "./transcript.ts";
 
 // Text extraction adapted from stablyai/orca's CodeBuddy session scanner at 2f5abbcc3cce3f84348e419aafa3cbad032d7953 (MIT).
@@ -35,16 +36,7 @@ export function codebuddyMessage(
 
 export function decodeCodeBuddyTranscript(text: string, pageOffset: number): readonly TranscriptRow[] {
     const rows: TranscriptRow[] = [];
-    for (const [index, line] of text.split("\n").entries()) {
-        let entry: unknown;
-        try {
-            entry = JSON.parse(line);
-        } catch {
-            continue;
-        }
-        if (!record(entry)) {
-            continue;
-        }
+    for (const { index, value: entry } of historyRecords(text)) {
         const id = [pageOffset, index].join(":");
         const callId = textValue(entry["callId"]);
         switch (entry["type"]) {

@@ -12,6 +12,8 @@ import {
     type FileSearchEntry,
     fileRequestSchema,
     MAX_FILE_BYTES,
+    type SqliteRows,
+    type SqliteSelect,
 } from "./files.ts";
 import { generateIdentifier } from "./identifiers.ts";
 
@@ -30,6 +32,8 @@ export interface FileClient {
         onChange: (state: FileChange["state"]) => void,
     ) => Promise<void>;
     readonly canWatch: () => boolean;
+    readonly canReadSqlite: () => boolean;
+    readonly selectSqlite: (path: string, query: SqliteSelect, signal: AbortSignal) => Promise<SqliteRows>;
     readonly readRange: (path: string, offset: number, signal: AbortSignal) => Promise<FilePage>;
     readonly home: () => string | null;
     readonly search: (
@@ -84,6 +88,7 @@ export function createFileClient(send: (requestId: string, request: FileRequest)
               readonly kind: "management";
               readonly executableProbe: boolean;
               readonly watching: boolean;
+              readonly sqliteReading: boolean;
               readonly home: string | null;
               readonly root: string | null;
           }
@@ -105,15 +110,17 @@ export function createFileClient(send: (requestId: string, request: FileRequest)
             throw new ClaytonError("file_connection_closed", "The file connection closed. Reconnect and try again.");
         }
         const supported =
-            request.operation === "probe-executables"
-                ? capability.kind === "management" && capability.executableProbe
-                : request.operation === "watch" || request.operation === "unwatch"
-                  ? capability.kind === "management" && capability.watching
-                  : request.operation === "search" ||
-                      request.operation === "read-tail" ||
-                      request.operation === "read-range"
-                    ? capability.kind === "management" && capability.home !== null
-                    : capability.kind === "ready" || (capability.kind === "management" && capability.root !== null);
+            request.operation === "sqlite-select"
+                ? capability.kind === "management" && capability.sqliteReading
+                : request.operation === "probe-executables"
+                  ? capability.kind === "management" && capability.executableProbe
+                  : request.operation === "watch" || request.operation === "unwatch"
+                    ? capability.kind === "management" && capability.watching
+                    : request.operation === "search" ||
+                        request.operation === "read-tail" ||
+                        request.operation === "read-range"
+                      ? capability.kind === "management" && capability.home !== null
+                      : capability.kind === "ready" || (capability.kind === "management" && capability.root !== null);
         if (!supported) {
             throw new ClaytonError("files_unsupported", "File explorer needs an updated Clayton CLI on this computer.");
         }
@@ -214,6 +221,14 @@ export function createFileClient(send: (requestId: string, request: FileRequest)
                 }
                 throw cause;
             }
+        },
+        canReadSqlite: () => capability.kind === "management" && capability.sqliteReading,
+        selectSqlite: async (path, query, signal) => {
+            const result = await call({ operation: "sqlite-select", path, query }, signal);
+            if (result.kind !== "sqlite-rows" || result.rows.some((row) => row.length !== query.columns.length)) {
+                throw invalid();
+            }
+            return result;
         },
         readRange: async (path, offset, signal) => page(await call({ operation: "read-range", path, offset }, signal)),
 
@@ -326,8 +341,14 @@ export function createFileClient(send: (requestId: string, request: FileRequest)
     };
     return {
         client,
-        enableManagement: (executableProbe: boolean, home: string | null, root: string | null, watching: boolean) => {
-            capability = { kind: "management", executableProbe, home, root, watching };
+        enableManagement: (
+            executableProbe: boolean,
+            home: string | null,
+            root: string | null,
+            watching: boolean,
+            sqliteReading: boolean,
+        ) => {
+            capability = { kind: "management", executableProbe, home, root, watching, sqliteReading };
         },
         enable: (path: string | null) => {
             capability = path === null ? { kind: "unavailable" } : { kind: "ready", root: path };

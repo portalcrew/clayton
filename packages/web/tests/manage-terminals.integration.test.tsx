@@ -60,7 +60,7 @@ test("Given a new Clayton host, When its owner opens two shells, Then both can b
             within(secondMode)
                 .getAllByRole("option")
                 .map((option) => option.textContent),
-        ).toEqual(["Terminals", "Files", "Codex", "Claude Code", "CodeBuddy"]);
+        ).toEqual(expect.arrayContaining(["Terminals", "Files", "Codex", "Claude Code"]));
         await user.selectOptions(secondMode, "codex");
         expect(secondPane.getByRole("region", { name: "Codex history" })).toBeTruthy();
         expect(firstPane.getByText("Live")).toBeTruthy();

@@ -26,9 +26,9 @@ for (const [name, version] of Object.entries(
     }
 }
 
-/** Bundles the CLI into one ESM file. The PTY stays external because it ships native binaries. */
+/** Bundles the CLI and its SQLite reader as ESM entry points. The PTY stays external because it ships native binaries. */
 const result = await build({
-    entryPoints: { cli: "src/cli/entrypoint.ts" },
+    entryPoints: { cli: "src/cli/entrypoint.ts", "sqlite-reader": "src/host/sqlite-reader.ts" },
     outdir: "dist",
     bundle: true,
     platform: "node",

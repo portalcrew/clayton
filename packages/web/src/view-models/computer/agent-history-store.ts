@@ -1,38 +1,10 @@
 import type { FileClient, FilePage, FileSearchEntry } from "@clayton/client";
 import { createStore } from "zustand/vanilla";
-import { decodeCodeBuddyTranscript } from "./codebuddy-transcript.ts";
-import { decodeCodexTranscript } from "./codex-transcript.ts";
+import { type HistoryAgent, type HistoryAgentId, historyAgents } from "./history-agents.ts";
 import { readHistoryImage } from "./history-image.ts";
 import { previousHistoryOffset, readHistoryWindow } from "./history-pagination.ts";
 import { groupSessions, type HistorySession, sessionDetails } from "./history-session.ts";
-import { decodeClaudeTranscript, lastDialogueId, type TranscriptRow } from "./transcript.ts";
-
-const agents = {
-    claude: {
-        label: "Claude Code",
-        decode: decodeClaudeTranscript,
-        locations: [{ path: ".claude/projects", depth: 1, prefix: "" }],
-    },
-    codex: {
-        label: "Codex",
-        decode: decodeCodexTranscript,
-        locations: [
-            { path: ".codex/sessions", depth: 3, prefix: "rollout-" },
-            { path: ".codex/archived_sessions", depth: 0, prefix: "rollout-" },
-        ],
-    },
-    codebuddy: {
-        label: "CodeBuddy",
-        decode: decodeCodeBuddyTranscript,
-        locations: [{ path: ".codebuddy/projects", depth: 1, prefix: "" }],
-    },
-} as const;
-export type HistoryAgentId = keyof typeof agents;
-
-export const historyAgentOptions = (["codex", "claude", "codebuddy"] as const).map((id) => ({
-    id,
-    label: agents[id].label,
-}));
+import { lastDialogueId, type TranscriptRow } from "./transcript.ts";
 
 const sessionBatch = 24;
 type OlderMessages =
@@ -46,7 +18,7 @@ interface SessionList {
     readonly sessions: readonly HistorySession[];
     readonly groups: ReturnType<typeof groupSessions>;
     readonly truncated: boolean;
-    readonly loadingMore: boolean;
+    readonly pendingTitles: ReadonlySet<string>;
 }
 
 type HistoryPhase =
@@ -81,9 +53,10 @@ interface State {
 export type AgentHistoryStore = ReturnType<typeof createAgentHistoryStore>;
 
 export function createAgentHistoryStore(files: FileClient, agentId: HistoryAgentId, copyText: State["copyText"]) {
-    const agent = agents[agentId];
+    const agent: HistoryAgent = historyAgents[agentId];
     let pending: AbortController | null = null;
     let watching: AbortController | null = null;
+    let titles: AbortController | null = null;
     let listing: SessionList | null = null;
     return createStore<State>()((set, get) => {
         const stopFollowing = () => {
@@ -94,39 +67,78 @@ export function createAgentHistoryStore(files: FileClient, agentId: HistoryAgent
             pending?.abort();
             pending = null;
         };
-        const close = () => {
+        const stopConversation = () => {
             stopRequest();
             stopFollowing();
+        };
+        const stopTitles = () => {
+            titles?.abort();
+            titles = null;
+        };
+        const close = () => {
+            stopConversation();
+            stopTitles();
         };
         const begin = () => {
             stopRequest();
             pending = new AbortController();
             return pending.signal;
         };
-        const readSessionBatch = async (list: SessionList, signal: AbortSignal) => {
-            const entries = list.entries.slice(list.sessions.length, list.sessions.length + sessionBatch);
-            const sessions = [...list.sessions];
+        const publishTitle = (session: HistorySession) => {
+            if (listing === null || !listing.pendingTitles.has(session.path)) {
+                return;
+            }
+            const sessions = listing.sessions.map((item) => (item.path === session.path ? session : item));
+            const pendingTitles = new Set(listing.pendingTitles);
+            pendingTitles.delete(session.path);
+            listing = { ...listing, sessions, groups: groupSessions(sessions), pendingTitles };
+            const phase = get().phase;
+            if (phase.kind === "sessions") {
+                set({ phase: listing });
+            } else if (phase.kind === "conversation" && phase.session.path === session.path) {
+                set({ phase: { ...phase, session } });
+            }
+        };
+        const readSessionTitles = async (list: SessionList, signal: AbortSignal) => {
+            if ("database" in agent) {
+                return;
+            }
+            const { metadata } = agent;
+            const entries = list.sessions.filter((session) => list.pendingTitles.has(session.path));
             for (let index = 0; index < entries.length && !signal.aborted; index += 3) {
-                const batch = entries.slice(index, index + 3);
-                sessions.push(
-                    ...(await Promise.all(
-                        batch.map(async (entry) => {
-                            const head = await files.readRange(entry.path, 0, signal).then(
+                await Promise.all(
+                    entries.slice(index, index + 3).map(async (entry) => {
+                        const head = await files
+                            .readRange(entry.path, 0, AbortSignal.any([signal, AbortSignal.timeout(5000)]))
+                            .then(
                                 ({ bytes }) => new TextDecoder().decode(bytes),
                                 () => "",
                             );
-                            return sessionDetails(agentId, entry, head);
-                        }),
-                    )),
+                        if (!signal.aborted) {
+                            publishTitle(sessionDetails(metadata, entry, head));
+                        }
+                    }),
                 );
             }
-            if (!signal.aborted) {
-                listing = { ...list, sessions, groups: groupSessions(sessions), loadingMore: false };
-                set({ phase: listing });
+        };
+        const showSessionBatch = (list: SessionList) => {
+            if ("database" in agent) {
+                return;
+            }
+            const { metadata } = agent;
+            stopTitles();
+            const entries = list.entries.slice(list.sessions.length, list.sessions.length + sessionBatch);
+            const sessions = [...list.sessions, ...entries.map((entry) => sessionDetails(metadata, entry, ""))];
+            const pendingTitles = new Set([...list.pendingTitles, ...entries.map(({ path }) => path)]);
+            listing = { ...list, sessions, groups: groupSessions(sessions), pendingTitles };
+            set({ phase: listing });
+            if (pendingTitles.size > 0) {
+                titles = new AbortController();
+                void readSessionTitles(listing, titles.signal);
             }
         };
         const open = () => {
-            stopFollowing();
+            close();
             const home = files.home();
             if (home === null) {
                 set({ phase: { kind: "unsupported" } });
@@ -135,26 +147,54 @@ export function createAgentHistoryStore(files: FileClient, agentId: HistoryAgent
             listing = null;
             const signal = begin();
             set({ phase: { kind: "loading" } });
-            const requests = agent.locations.map(({ path, depth, prefix }) =>
-                files.search({ path: [home, path].join("/"), depth, prefix, suffix: ".jsonl" }, signal),
-            );
+            if ("database" in agent) {
+                if (!files.canReadSqlite()) {
+                    set({ phase: { kind: "unsupported" } });
+                    return;
+                }
+                void agent.database.list(files, home, signal).then(
+                    ({ sessions, truncated }) => {
+                        if (!signal.aborted) {
+                            listing = {
+                                kind: "sessions",
+                                entries: sessions,
+                                sessions,
+                                groups: groupSessions(sessions),
+                                truncated,
+                                pendingTitles: new Set(),
+                            };
+                            set({ phase: listing });
+                        }
+                    },
+                    () => {
+                        if (!signal.aborted) {
+                            set({ phase: { kind: "failed", message: "Could not list saved sessions." } });
+                        }
+                    },
+                );
+                return;
+            }
+            const requests = agent.locations.map(async ({ path, depth, prefix, includes }) => {
+                const result = await files.search(
+                    { path: [home, path].join("/"), depth, prefix: prefix ?? "", suffix: ".jsonl" },
+                    signal,
+                );
+                return includes === undefined ? result : { ...result, entries: result.entries.filter(includes) };
+            });
             void Promise.all(requests).then(
                 (results) => {
                     if (!signal.aborted) {
                         const entries = results
                             .flatMap(({ entries }) => entries)
                             .sort((a, b) => b.modified - a.modified);
-                        void readSessionBatch(
-                            {
-                                kind: "sessions",
-                                entries,
-                                sessions: [],
-                                groups: [],
-                                truncated: results.some((result) => result.truncated),
-                                loadingMore: false,
-                            },
-                            signal,
-                        );
+                        showSessionBatch({
+                            kind: "sessions",
+                            entries,
+                            sessions: [],
+                            groups: [],
+                            truncated: results.some((result) => result.truncated),
+                            pendingTitles: new Set(),
+                        });
                     }
                 },
                 () => {
@@ -166,17 +206,45 @@ export function createAgentHistoryStore(files: FileClient, agentId: HistoryAgent
         };
         const loadMoreSessions = () => {
             const phase = get().phase;
-            if (phase.kind === "sessions" && !phase.loadingMore && phase.sessions.length < phase.entries.length) {
-                const signal = begin();
-                set({ phase: { ...phase, loadingMore: true } });
-                void readSessionBatch(phase, signal);
+            if (phase.kind === "sessions" && phase.sessions.length < phase.entries.length) {
+                showSessionBatch(phase);
             }
         };
         const openSession = async (session: HistorySession) => {
-            close();
+            stopConversation();
             const controller = new AbortController();
             watching = controller;
             const { signal } = controller;
+            if ("database" in agent) {
+                set({ phase: { kind: "loading" } });
+                try {
+                    const { rows, offset } = await agent.database.readPage(
+                        files,
+                        session,
+                        Number.MAX_SAFE_INTEGER,
+                        signal,
+                    );
+                    if (!signal.aborted) {
+                        set({
+                            phase: {
+                                kind: "conversation",
+                                session,
+                                rows,
+                                offset,
+                                older: { kind: "idle" },
+                                following: false,
+                                problem: null,
+                            },
+                        });
+                    }
+                } catch {
+                    if (!signal.aborted) {
+                        set({ phase: { kind: "failed", message: "Could not read the saved conversation." } });
+                    }
+                }
+                return;
+            }
+            const { decode } = agent;
             let cursor: { readonly offset: number; readonly identity: string; readonly modified: number } | null = null;
             let dirty = false;
             let draining = false;
@@ -185,15 +253,15 @@ export function createAgentHistoryStore(files: FileClient, agentId: HistoryAgent
             const consume = (page: FilePage, completeOnly: boolean) => {
                 const count = completeOnly ? page.bytes.lastIndexOf(10) + 1 : page.bytes.length;
                 cursor = { offset: page.offset + count, identity: page.identity, modified: page.modified };
-                return agent.decode(text(page.bytes.subarray(0, count)), page.offset);
+                return decode(text(page.bytes.subarray(0, count)), page.offset);
             };
             const snapshot = async () => {
                 const page = await files.readTail(session.path, undefined, true, signal);
                 const count = following ? page.bytes.lastIndexOf(10) + 1 : page.bytes.length;
-                let rows = agent.decode(text(page.bytes.subarray(0, count)), page.offset);
+                let rows = decode(text(page.bytes.subarray(0, count)), page.offset);
                 let offset = previousHistoryOffset(page);
                 if (lastDialogueId(rows) === undefined && offset > 0) {
-                    const earlier = await readHistoryWindow(files, agent.decode, session.path, offset, signal, true);
+                    const earlier = await readHistoryWindow(files, decode, session.path, offset, signal, true);
                     offset = earlier.offset;
                     rows = [...earlier.rows, ...rows];
                 }
@@ -203,7 +271,7 @@ export function createAgentHistoryStore(files: FileClient, agentId: HistoryAgent
                     set({
                         phase: {
                             kind: "conversation",
-                            session,
+                            session: listing?.sessions.find(({ path }) => path === session.path) ?? session,
                             rows,
                             offset,
                             older: { kind: "idle" },
@@ -307,13 +375,11 @@ export function createAgentHistoryStore(files: FileClient, agentId: HistoryAgent
             let before = phase.offset;
             try {
                 while (before > 0 && !signal.aborted) {
-                    const { rows, offset, messageId } = await readHistoryWindow(
-                        files,
-                        agent.decode,
-                        phase.session.path,
-                        before,
-                        signal,
-                    );
+                    const { rows, offset } =
+                        "database" in agent
+                            ? await agent.database.readPage(files, phase.session, before, signal)
+                            : await readHistoryWindow(files, agent.decode, phase.session.path, before, signal);
+                    const messageId = lastDialogueId(rows);
                     const current = get().phase;
                     if (signal.aborted || current.kind !== "conversation") {
                         return;
@@ -333,7 +399,7 @@ export function createAgentHistoryStore(files: FileClient, agentId: HistoryAgent
                             ? { kind: "found", entryId: messageId }
                             : offset === 0
                               ? { kind: "idle" }
-                              : { kind: "loading", scanned: phase.offset - offset };
+                              : { kind: "loading", scanned: "database" in agent ? 0 : phase.offset - offset };
                     set({ phase: { ...current, rows: [...rows, ...current.rows], offset, older } });
                     if (older.kind !== "loading") {
                         return;
@@ -366,7 +432,7 @@ export function createAgentHistoryStore(files: FileClient, agentId: HistoryAgent
             agentLabel: agent.label,
             phase: { kind: "loading" },
             back: () => {
-                close();
+                stopConversation();
                 if (listing === null) {
                     open();
                 } else {

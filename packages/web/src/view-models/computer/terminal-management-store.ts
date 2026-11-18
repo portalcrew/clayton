@@ -15,12 +15,8 @@ import { type ComputerNavigationStore, createComputerNavigationStore } from "../
 import { createFileExplorerStore, type FileExplorerStore } from "../terminal/file-explorer-store.ts";
 import { createTerminalStore, type TerminalStore } from "../terminal/terminal-store.ts";
 
-import {
-    type AgentHistoryStore,
-    createAgentHistoryStore,
-    type HistoryAgentId,
-    historyAgentOptions,
-} from "./agent-history-store.ts";
+import { type AgentHistoryStore, createAgentHistoryStore } from "./agent-history-store.ts";
+import { type HistoryAgentId, historyAgentOptions } from "./history-agents.ts";
 import { createSharingStore, type SharingStore } from "./sharing-store.ts";
 import { detectShellChoices, type ShellChoice } from "./shell-profiles.ts";
 

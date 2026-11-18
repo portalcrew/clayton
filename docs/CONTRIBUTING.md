@@ -50,8 +50,7 @@ Build the distributable CLI with `pnpm build:cli`; the bundle is `packages/cli/d
 
 Clayton bundles pinned Orca code for read-only history. The browser obtains files and SQLite rows through the shared
 computer's encrypted file connection. Reuse Orca's decoders and views where their dependencies can be provided
-through browser adapters. A Zstandard archive's compressed input, decompression window, and decoded contents each
-have a 32 MiB limit. Clayton keeps the uncompressed rollout when both forms exist at the same location.
+through browser adapters. Codex history reads regular rollout JSONL files under the host's Codex sessions directory.
 
 ZCode and Hermes use the CLI's generic SQLite snapshot capability. The CLI opens a regular database read-only and
 backs up a consistent view of the main database and its committed WAL changes. The browser receives the snapshot

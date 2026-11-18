@@ -104,6 +104,8 @@ export async function connectViewer(options: ViewerConnectionOptions): Promise<V
     let size = options.size;
     let typeAhead = "";
     let heartbeatDeadline: ReturnType<typeof setTimeout> | null = null;
+    let receiving = Promise.resolve();
+    let peerEnding = false;
     const clearHeartbeatDeadline = () => {
         if (heartbeatDeadline !== null) {
             clearTimeout(heartbeatDeadline);
@@ -131,6 +133,15 @@ export async function connectViewer(options: ViewerConnectionOptions): Promise<V
         socket.close(1000);
         events.onClosed(closure);
     };
+    const endAfterReceivedFrames = (closure: ViewerClosure) => {
+        if (peerEnding || state.kind === "ended") {
+            return;
+        }
+        peerEnding = true;
+        // The relay can report the host offline while its last authenticated frame is still decrypting.
+        const finish = () => end(closure);
+        void receiving.then(finish, finish);
+    };
     const abort = () => end({ kind: "closed" });
     signal.addEventListener("abort", abort, { once: true });
 
@@ -139,7 +150,7 @@ export async function connectViewer(options: ViewerConnectionOptions): Promise<V
     const send = (message: ViewerMessage) => {
         const sealed = cipher.seal(message).then(
             (frame) => {
-                if (state.kind !== "ended") {
+                if (state.kind !== "ended" && !peerEnding) {
                     socket.send(JSON.stringify({ type: "frame", ...frame }));
                 }
             },
@@ -156,9 +167,17 @@ export async function connectViewer(options: ViewerConnectionOptions): Promise<V
     });
 
     socket.addEventListener("close", (event) => {
-        end(closureFor(event.code));
+        const closure = closureFor(event.code);
+        if (closure.kind === "connection-lost") {
+            endAfterReceivedFrames(closure);
+        } else {
+            end(closure);
+        }
     });
     socket.addEventListener("message", (event) => {
+        if (peerEnding || state.kind === "ended") {
+            return;
+        }
         if (event.data === HEARTBEAT_RESPONSE) {
             clearHeartbeatDeadline();
             return;
@@ -184,18 +203,18 @@ export async function connectViewer(options: ViewerConnectionOptions): Promise<V
                     });
                 } else {
                     // A new host process has fresh channel state; this channel cannot continue with it.
-                    end({ kind: "host-restarted" });
+                    endAfterReceivedFrames({ kind: "host-restarted" });
                 }
                 return;
             case "host.offline":
                 if (state.kind !== "waiting-for-host") {
-                    end({ kind: "host-restarted" });
+                    endAfterReceivedFrames({ kind: "host-restarted" });
                     return;
                 }
                 events.onHostOffline();
                 return;
             case "frame":
-                cipher.open(frame).then(
+                receiving = cipher.open(frame).then(
                     (plaintext) => receive(plaintext),
                     (cause: unknown) =>
                         end({ kind: "rejected", code: cause instanceof E2EError ? cause.code : "e2e_failed" }),

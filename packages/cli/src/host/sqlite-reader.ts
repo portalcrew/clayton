@@ -1,13 +1,22 @@
 import { createRequire } from "node:module";
+import type { DatabaseSync } from "node:sqlite";
 import { parentPort, workerData } from "node:worker_threads";
-import { type FileRequest, fileRequestSchema, type SqliteRows } from "@clayton/client";
+import { type FileRequest, fileRequestSchema, type SqliteRows, type SqliteSelect } from "@clayton/client";
 import { safeParse } from "valibot";
 
 function select(request: Extract<FileRequest, { operation: "sqlite-select" }>): SqliteRows {
     const sqlite: typeof import("node:sqlite") = createRequire(import.meta.url)("node:sqlite");
-    using database = new sqlite.DatabaseSync(request.path, { readOnly: true, allowExtension: false });
-    database.exec("PRAGMA trusted_schema=OFF; PRAGMA query_only=ON");
-    const { table, columns, filters, order, offset, limit } = request.query;
+    const database = new sqlite.DatabaseSync(request.path, { readOnly: true, allowExtension: false });
+    try {
+        database.exec("PRAGMA trusted_schema=OFF; PRAGMA query_only=ON");
+        return readRows(database, request.query);
+    } finally {
+        database.close();
+    }
+}
+
+function readRows(database: DatabaseSync, query: SqliteSelect): SqliteRows {
+    const { table, columns, filters, order, offset, limit } = query;
     // The protocol validates each identifier; bind every value and select exclusively from ordinary tables.
     if (
         database.prepare("SELECT 1 FROM pragma_table_list(?) WHERE schema='main' AND type='table'").get(table) ===
@@ -29,7 +38,7 @@ function select(request: Extract<FileRequest, { operation: "sqlite-select" }>): 
         order === undefined ? "" : ` ORDER BY ${quote(order.column)}${order.direction === "asc" ? " ASC" : " DESC"}`;
     const projection = columns.map((name) => {
         const column = quote(name);
-        if (!request.query.omitLargeText?.includes(name)) {
+        if (!query.omitLargeText?.includes(name)) {
             return column;
         }
         // Omit before transfer so an oversized cell cannot prevent the page from advancing.

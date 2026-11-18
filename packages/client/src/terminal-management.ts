@@ -1,4 +1,5 @@
 import * as v from "valibot";
+import { executableQuerySchema } from "./files.ts";
 import { encryptionSecretSchema, identifierSchema, secretSchema } from "./identifiers.ts";
 
 export const TERMINAL_MANAGEMENT_FEATURE = "terminal-management";
@@ -8,12 +9,18 @@ const profileId = v.pipe(v.string(), v.minLength(1), v.maxLength(80));
 
 export const managementRequestSchema = v.variant("action", [
     v.object({ action: v.literal("create"), profileId }),
+    v.object({
+        action: v.literal("launch"),
+        executable: executableQuerySchema,
+        label: v.pipe(label, v.maxLength(120)),
+    }),
     v.object({ action: v.literal("open"), terminalId: identifierSchema }),
     v.object({ action: v.literal("close"), terminalId: identifierSchema }),
 ]);
 export type ManagementRequest = v.InferOutput<typeof managementRequestSchema>;
 
 const managementStateSchema = v.object({
+    executableProbe: v.optional(v.picklist(["windows", "unix"])),
     profiles: v.pipe(v.array(v.object({ id: profileId, label })), v.maxLength(32)),
     terminals: v.pipe(v.array(v.object({ id: identifierSchema, label })), v.maxLength(MAX_MANAGED_TERMINALS)),
 });

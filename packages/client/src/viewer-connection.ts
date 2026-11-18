@@ -228,6 +228,9 @@ export async function connectViewer(options: ViewerConnectionOptions): Promise<V
                     return;
                 }
                 state = { kind: "live" };
+                if (message.state.executableProbe !== undefined) {
+                    files.enableProbe();
+                }
                 options.onManagement(message);
                 return;
             case "management.opened":

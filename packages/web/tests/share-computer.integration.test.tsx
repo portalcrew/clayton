@@ -21,18 +21,13 @@ test("Given a computer workspace, When its owner shares it, Then the recipient c
         const recipient = renderApplication(link.href);
         await recipient.user.click(await screen.findByRole("button", { name: "New terminal" }));
         const profiles = screen.getByRole("dialog", { name: "New terminal" });
-        const shell = within(profiles)
-            .getAllByRole("button")
-            .find((button) => (button.textContent?.trim().length ?? 0) > 0);
-        if (shell === undefined || shell.textContent === null) {
-            throw new Error("Expected an installed shell profile");
-        }
-        const label = shell.textContent;
+        const label = process.platform === "win32" ? "Command Prompt" : "Bash";
+        const shell = await within(profiles).findByRole("button", { name: label });
         await recipient.user.click(shell);
         await screen.findByText("Live");
         await recipient.user.click(screen.getByRole("button", { name: "New terminal" }));
         await recipient.user.click(
-            within(screen.getByRole("dialog", { name: "New terminal" })).getByRole("button", { name: label }),
+            await within(screen.getByRole("dialog", { name: "New terminal" })).findByRole("button", { name: label }),
         );
         expect(await screen.findByRole("button", { name: `${label} (2)` })).toBeTruthy();
     } finally {

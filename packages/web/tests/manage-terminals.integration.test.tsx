@@ -20,9 +20,12 @@ test("Given a new Clayton host, When its owner opens two shells, Then both can b
         await screen.findByText("No terminals yet.");
         await user.click(screen.getByRole("button", { name: "New terminal" }));
         const profiles = screen.getByRole("dialog", { name: "New terminal" });
-        const shell = within(profiles)
-            .getAllByRole("button")
-            .find((button) => (button.textContent?.trim().length ?? 0) > 0);
+        const shell =
+            process.platform === "linux"
+                ? await within(profiles).findByRole("button", { name: "Dash" })
+                : await within(profiles).findByRole("button", {
+                      name: process.platform === "win32" ? "Command Prompt" : "Bash",
+                  });
         if (shell === undefined || shell.textContent === null) {
             throw new Error("Expected an installed shell profile");
         }
@@ -31,7 +34,7 @@ test("Given a new Clayton host, When its owner opens two shells, Then both can b
         await screen.findByText("Live");
         await user.click(screen.getByRole("button", { name: "New terminal" }));
         await user.click(
-            within(screen.getByRole("dialog", { name: "New terminal" })).getByRole("button", { name: label }),
+            await within(screen.getByRole("dialog", { name: "New terminal" })).findByRole("button", { name: label }),
         );
         const second = await screen.findByRole("button", { name: `${label} (2)` });
         await waitFor(() => expect(second.getAttribute("aria-pressed")).toBe("true"));

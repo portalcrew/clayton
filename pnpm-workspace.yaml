@@ -10,16 +10,16 @@ overrides:
   # KaTeX deprecated 0.18.11 after accidentally publishing breaking changes in it.
   "mermaid@12.3.0>katex": 0.18.10
 catalog:
-  "@biomejs/biome": 2.6.6
+  "@biomejs/biome": 2.6.8
   "@cloudflare/vite-plugin": 1.65.0
   "@cloudflare/workers-types": ^5.20261028.1
-  "@playwright/test": 1.65.0
+  "@playwright/test": 1.65.1
   "@scure/base": 2.4.0
   "@tailwindcss/vite": ^4.3.5
   "@tanstack/react-router": 1.170.46
   "@testing-library/dom": 10.4.2
   "@testing-library/react": 16.3.3
-  "@testing-library/user-event": 14.6.9
+  "@testing-library/user-event": 14.6.10
   "@types/node": ^24.19.2
   "@types/qrcode": ^1.5.6
   "@types/react": 19.3.0
@@ -38,9 +38,9 @@ catalog:
   drizzle-orm: ^0.45.2
   esbuild: 0.28.2
   happy-dom: 21.0.4
-  hono: ^4.13.16
+  hono: ^4.13.18
   knip: ^6.44.1
-  lucide-react: 1.72.0
+  lucide-react: 1.73.0
   mermaid: 12.3.0
   qrcode: ^1.5.4
   radix-ui: ^1.8.1
@@ -60,7 +60,7 @@ catalog:
   vite: 8.3.8
   vitest: ^4.1.12
   wrangler: 4.154.0
-  ws: ^8.22.1
+  ws: ^8.23.0
   zustand: 5.1.0
 packageExtensions:
   dependency-cruiser@18:

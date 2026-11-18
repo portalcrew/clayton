@@ -62,6 +62,7 @@ export function AgentHistoryPanel({ store }: { readonly store: AgentHistoryStore
             {phase.kind === "conversation" && (
                 <>
                     <h3 className="break-all font-semibold">{title(phase.session)}</h3>
+                    {phase.following && <p className="text-xs text-emerald-300">Following file changes</p>}
                     {phase.offset > 0 && (
                         <Button variant="secondary" disabled={phase.loadingOlder} onClick={loadOlder}>
                             {phase.loadingOlder ? "Loading…" : "Load older messages"}

@@ -1,6 +1,6 @@
-import { constants } from "node:fs";
+import { constants, watch } from "node:fs";
 import { lstat, open, opendir, realpath } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import {
     ClaytonError,
     encodeBase64Url,
@@ -78,9 +78,43 @@ export async function searchFiles(root: string, query: Search, signal: AbortSign
     return { kind: "search-results", entries: results, truncated: remaining === 0 || results.length < entries.length };
 }
 
-export async function readFileTail(
+export async function watchFile(
+    target: string,
+    signal: AbortSignal,
+    notify: (state: "changed" | "ended") => void,
+): Promise<() => void> {
+    const file = await realpath(target);
+    if (!(await lstat(file)).isFile()) {
+        throw new ClaytonError("not_a_file", "Choose a regular file.");
+    }
+    signal.throwIfAborted();
+    const filename = basename(file);
+    const matches = (name: string) =>
+        process.platform === "win32" ? name.toLowerCase() === filename.toLowerCase() : name === filename;
+    let debounce: ReturnType<typeof setTimeout> | undefined;
+    const watcher = watch(dirname(file), { persistent: false }, (_event, changed) => {
+        if ((changed !== null && !matches(changed)) || debounce !== undefined) {
+            return;
+        }
+        debounce = setTimeout(() => {
+            debounce = undefined;
+            notify("changed");
+        }, 80);
+    });
+    const close = () => {
+        clearTimeout(debounce);
+        watcher.close();
+    };
+    watcher.on("error", () => {
+        close();
+        notify("ended");
+    });
+    return close;
+}
+
+export async function readFilePage(
     path: string,
-    request: Extract<FileRequest, { operation: "read-tail" }>,
+    request: Extract<FileRequest, { operation: "read-tail" | "read-range" }>,
     signal: AbortSignal,
 ): Promise<FileResult> {
     const file = await realpath(path);
@@ -94,9 +128,16 @@ export async function readFileTail(
         if (!metadata.isFile()) {
             throw new ClaytonError("not_a_file", "Choose a regular file.");
         }
-        const end = Math.min(request.before ?? metadata.size, metadata.size);
-        const from = Math.max(0, end - FILE_CHUNK_BYTES);
-        const align = request.lineAligned === true && from > 0;
+        const size = metadata.size;
+        const modified = metadata.mtimeMs;
+        const identity = [metadata.dev, metadata.ino, metadata.birthtimeMs].join(":");
+        const end =
+            request.operation === "read-range"
+                ? Math.min(request.offset + FILE_CHUNK_BYTES, size)
+                : Math.min(request.before ?? size, size);
+        const from =
+            request.operation === "read-range" ? Math.min(request.offset, size) : Math.max(0, end - FILE_CHUNK_BYTES);
+        const align = request.operation === "read-tail" && request.lineAligned === true && from > 0;
         const start = align ? from - 1 : from;
         const bytes = Buffer.alloc(end - start);
         const { bytesRead } = await handle.read(bytes, 0, bytes.length, start);
@@ -104,12 +145,15 @@ export async function readFileTail(
         // Begin on a record boundary and let the preceding page end at that same byte.
         const firstNewline = align ? bytes.subarray(0, bytesRead).indexOf(10) : -1;
         if (align && firstNewline < 0) {
-            return { kind: "tail-page", offset: from, data: "" };
+            return { kind: "tail-page", offset: from, size, identity, modified, data: "" };
         }
         const first = firstNewline + 1;
         return {
             kind: "tail-page",
             offset: start + first,
+            size,
+            identity,
+            modified,
             data: encodeBase64Url(bytes.subarray(first, bytesRead)),
         };
     } finally {

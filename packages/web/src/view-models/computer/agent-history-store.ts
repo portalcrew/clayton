@@ -1,4 +1,4 @@
-import type { FileClient, FileSearchEntry } from "@clayton/client";
+import type { FileClient, FilePage, FileSearchEntry } from "@clayton/client";
 import { createStore } from "zustand/vanilla";
 import { decodeCodexTranscript } from "./codex-transcript.ts";
 import { decodeClaudeTranscript, type TranscriptRow } from "./transcript.ts";
@@ -38,6 +38,7 @@ type HistoryPhase =
           readonly rows: readonly TranscriptRow[];
           readonly offset: number;
           readonly loadingOlder: boolean;
+          readonly following: boolean;
           readonly problem: string | null;
       }
     | { readonly kind: "failed"; readonly agent: Agent; readonly message: string };
@@ -57,17 +58,27 @@ export type AgentHistoryStore = ReturnType<typeof createAgentHistoryStore>;
 
 export function createAgentHistoryStore(files: FileClient) {
     let pending: AbortController | null = null;
+    let watching: AbortController | null = null;
     return createStore<State>()((set, get) => {
-        const close = () => {
+        const stopFollowing = () => {
+            watching?.abort();
+            watching = null;
+        };
+        const stopRequest = () => {
             pending?.abort();
             pending = null;
         };
+        const close = () => {
+            stopRequest();
+            stopFollowing();
+        };
         const begin = () => {
-            close();
+            stopRequest();
             pending = new AbortController();
             return pending.signal;
         };
         const loadSessions = (agent: Agent) => {
+            stopFollowing();
             const home = files.home();
             if (home === null) {
                 return;
@@ -108,44 +119,141 @@ export function createAgentHistoryStore(files: FileClient) {
                 },
             );
         };
-        const read = (
-            agent: Agent,
-            session: FileSearchEntry,
-            previous?: Extract<HistoryPhase, { kind: "conversation" }>,
-        ) => {
-            const signal = begin();
-            set({
-                phase:
-                    previous === undefined
-                        ? { kind: "loading", agent }
-                        : { ...previous, loadingOlder: true, problem: null },
-            });
-            void files.readTail(session.path, previous?.offset, true, signal).then(
-                ({ offset, bytes }) => {
-                    if (!signal.aborted) {
-                        const rows = agent.decode(new TextDecoder().decode(bytes), offset);
-                        set({
-                            phase: {
-                                kind: "conversation",
-                                agent,
-                                session,
-                                rows: [...rows, ...(previous?.rows ?? [])],
-                                offset,
-                                loadingOlder: false,
-                                problem: null,
+        const openSession = async (agent: Agent, session: FileSearchEntry) => {
+            close();
+            const controller = new AbortController();
+            watching = controller;
+            const { signal } = controller;
+            let cursor: { readonly offset: number; readonly identity: string; readonly modified: number } | null = null;
+            let dirty = false;
+            let draining = false;
+            let following = false;
+            const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
+            const consume = (page: FilePage, completeOnly: boolean) => {
+                const count = completeOnly ? page.bytes.lastIndexOf(10) + 1 : page.bytes.length;
+                cursor = { offset: page.offset + count, identity: page.identity, modified: page.modified };
+                return agent.decode(text(page.bytes.subarray(0, count)), page.offset);
+            };
+            const snapshot = async () => {
+                const page = await files.readTail(session.path, undefined, true, signal);
+                if (!signal.aborted) {
+                    set({
+                        phase: {
+                            kind: "conversation",
+                            agent,
+                            session,
+                            rows: consume(page, following),
+                            offset: page.offset,
+                            loadingOlder: false,
+                            following,
+                            problem: null,
+                        },
+                    });
+                }
+            };
+            const drain = async () => {
+                if (draining || cursor === null || signal.aborted) {
+                    return;
+                }
+                draining = true;
+                try {
+                    while (dirty && cursor !== null && !signal.aborted) {
+                        dirty = false;
+                        const before = cursor;
+                        const page = await files.readRange(session.path, before.offset, signal);
+                        if (signal.aborted) {
+                            return;
+                        }
+                        if (
+                            page.identity === before.identity &&
+                            page.size === before.offset &&
+                            page.modified === before.modified
+                        ) {
+                            continue;
+                        }
+                        if (
+                            page.identity !== before.identity ||
+                            page.size <= before.offset ||
+                            (page.bytes.lastIndexOf(10) < 0 && page.size > page.offset + page.bytes.length)
+                        ) {
+                            await snapshot();
+                            continue;
+                        }
+                        const rows = consume(page, true);
+                        const phase = get().phase;
+                        if (phase.kind === "conversation") {
+                            set({ phase: { ...phase, rows: [...phase.rows, ...rows], problem: null } });
+                        }
+                        dirty ||= page.size > page.offset + page.bytes.length;
+                    }
+                } catch {
+                    const phase = get().phase;
+                    if (!signal.aborted && phase.kind === "conversation") {
+                        set({ phase: { ...phase, problem: "Waiting for the saved conversation file." } });
+                    }
+                } finally {
+                    draining = false;
+                }
+            };
+            set({ phase: { kind: "loading", agent } });
+            try {
+                if (files.canWatch()) {
+                    await files
+                        .watch(session.path, signal, (state) => {
+                            if (state === "ended") {
+                                following = false;
+                                const phase = get().phase;
+                                if (phase.kind === "conversation") {
+                                    set({
+                                        phase: {
+                                            ...phase,
+                                            following,
+                                            problem: "Live updates stopped. Reopen this session to retry.",
+                                        },
+                                    });
+                                }
+                                return;
+                            }
+                            dirty = true;
+                            void drain();
+                        })
+                        .then(
+                            () => {
+                                following = true;
                             },
-                        });
+                            () => undefined,
+                        );
+                }
+                if (!signal.aborted) {
+                    await snapshot();
+                    void drain();
+                }
+            } catch {
+                if (!signal.aborted) {
+                    stopFollowing();
+                    set({ phase: { kind: "failed", agent, message: "Could not read the saved conversation." } });
+                }
+            }
+        };
+        const loadOlder = () => {
+            const phase = get().phase;
+            if (phase.kind !== "conversation" || phase.loadingOlder || phase.offset === 0) {
+                return;
+            }
+            const signal = begin();
+            set({ phase: { ...phase, loadingOlder: true, problem: null } });
+            void files.readTail(phase.session.path, phase.offset, true, signal).then(
+                ({ offset, bytes }) => {
+                    const current = get().phase;
+                    if (!signal.aborted && current.kind === "conversation" && current.offset === phase.offset) {
+                        const rows = phase.agent.decode(new TextDecoder().decode(bytes), offset);
+                        set({ phase: { ...current, rows: [...rows, ...current.rows], offset, loadingOlder: false } });
                     }
                 },
                 () => {
-                    if (!signal.aborted) {
-                        const message = "Could not read the saved conversation.";
-                        set({
-                            phase:
-                                previous === undefined
-                                    ? { kind: "failed", agent, message }
-                                    : { ...previous, loadingOlder: false, problem: message },
-                        });
+                    const current = get().phase;
+                    if (!signal.aborted && current.kind === "conversation") {
+                        set({ phase: { ...current, loadingOlder: false, problem: "Could not read older messages." } });
                     }
                 },
             );
@@ -164,13 +272,10 @@ export function createAgentHistoryStore(files: FileClient) {
                 }
             },
             loadSessions,
-            openSession: read,
-            loadOlder: () => {
-                const phase = get().phase;
-                if (phase.kind === "conversation" && !phase.loadingOlder && phase.offset > 0) {
-                    read(phase.agent, phase.session, phase);
-                }
+            openSession: (agent, session) => {
+                void openSession(agent, session);
             },
+            loadOlder,
             close,
         };
     });

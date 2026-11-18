@@ -164,7 +164,10 @@ export function createViewerChannels(
                     files:
                         state.viewer.fileExplorerRoot === undefined
                             ? null
-                            : createFileSession(state.viewer.fileExplorerRoot),
+                            : createFileSession(
+                                  state.viewer.fileExplorerRoot,
+                                  endpoint.kind === "management" ? (event) => send(channel, event) : undefined,
+                              ),
                     lifetime: new AbortController(),
                 });
                 if (endpoint.kind === "management") {

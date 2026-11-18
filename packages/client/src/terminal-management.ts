@@ -21,6 +21,7 @@ export type ManagementRequest = v.InferOutput<typeof managementRequestSchema>;
 
 const managementStateSchema = v.object({
     fileExplorerRoot: v.optional(v.pipe(v.string(), v.maxLength(32768))),
+    fileWatching: v.optional(v.literal(true)),
     fileHome: v.optional(v.pipe(v.string(), v.maxLength(32768))),
     executableProbe: v.optional(v.picklist(["windows", "unix"])),
     profiles: v.pipe(v.array(v.object({ id: profileId, label })), v.maxLength(32)),

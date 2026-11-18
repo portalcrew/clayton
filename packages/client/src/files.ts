@@ -31,6 +31,10 @@ const filenameFilter = v.pipe(
 const searchEntry = v.object({ path, name: v.pipe(v.string(), v.maxLength(255)), modified: v.number() });
 export type FileSearchEntry = v.InferOutput<typeof searchEntry>;
 export const fileRequestSchema = v.variant("operation", [
+    v.object({ operation: v.literal("watch"), id: identifierSchema, path }),
+    v.object({ operation: v.literal("unwatch"), id: identifierSchema }),
+    v.object({ operation: v.literal("read-range"), path, offset: bytePosition }),
+
     v.object({
         operation: v.literal("search"),
         path,
@@ -81,7 +85,14 @@ const fileResultSchema = v.variant("kind", [
         entries: v.pipe(v.array(searchEntry), v.maxLength(200)),
         truncated: v.boolean(),
     }),
-    v.object({ kind: v.literal("tail-page"), offset: bytePosition, data }),
+    v.object({
+        kind: v.literal("tail-page"),
+        offset: bytePosition,
+        size: bytePosition,
+        identity: v.pipe(v.string(), v.maxLength(120)),
+        modified: v.number(),
+        data,
+    }),
 
     v.object({
         kind: v.literal("directory"),
@@ -114,3 +125,10 @@ export const fileReplyMessageSchema = v.object({
     result: fileResultSchema,
 });
 export type FileReply = v.InferOutput<typeof fileReplyMessageSchema>;
+
+export const fileChangedMessageSchema = v.object({
+    kind: v.literal("files.changed"),
+    id: identifierSchema,
+    state: v.picklist(["changed", "ended"]),
+});
+export type FileChange = v.InferOutput<typeof fileChangedMessageSchema>;

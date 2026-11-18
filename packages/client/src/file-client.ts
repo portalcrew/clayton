@@ -5,6 +5,7 @@ import {
     type DirectoryListing,
     type ExecutableQuery,
     FILE_CHUNK_BYTES,
+    type FileChange,
     type FileReply,
     type FileRequest,
     type FileResult,
@@ -14,7 +15,22 @@ import {
 } from "./files.ts";
 import { generateIdentifier } from "./identifiers.ts";
 
+export interface FilePage {
+    readonly offset: number;
+    readonly bytes: Uint8Array;
+    readonly size: number;
+    readonly modified: number;
+    readonly identity: string;
+}
+
 export interface FileClient {
+    readonly watch: (
+        path: string,
+        signal: AbortSignal,
+        onChange: (state: FileChange["state"]) => void,
+    ) => Promise<void>;
+    readonly canWatch: () => boolean;
+    readonly readRange: (path: string, offset: number, signal: AbortSignal) => Promise<FilePage>;
     readonly home: () => string | null;
     readonly search: (
         query: Omit<Extract<FileRequest, { operation: "search" }>, "operation">,
@@ -25,7 +41,7 @@ export interface FileClient {
         before: number | undefined,
         lineAligned: boolean,
         signal: AbortSignal,
-    ) => Promise<{ readonly offset: number; readonly bytes: Uint8Array }>;
+    ) => Promise<FilePage>;
     readonly probeExecutables: (
         queries: readonly ExecutableQuery[],
         signal: AbortSignal,
@@ -67,10 +83,15 @@ export function createFileClient(send: (requestId: string, request: FileRequest)
         | {
               readonly kind: "management";
               readonly executableProbe: boolean;
+              readonly watching: boolean;
               readonly home: string | null;
               readonly root: string | null;
           }
         | { readonly kind: "closed" } = { kind: "unavailable" };
+    const watchers = new Map<
+        string,
+        { readonly notify: (state: FileChange["state"]) => void; readonly close: () => void }
+    >();
     const pending = new Map<
         string,
         { readonly resolve: (value: FileResult) => void; readonly reject: (cause: unknown) => void }
@@ -86,9 +107,13 @@ export function createFileClient(send: (requestId: string, request: FileRequest)
         const supported =
             request.operation === "probe-executables"
                 ? capability.kind === "management" && capability.executableProbe
-                : request.operation === "search" || request.operation === "read-tail"
-                  ? capability.kind === "management" && capability.home !== null
-                  : capability.kind === "ready" || (capability.kind === "management" && capability.root !== null);
+                : request.operation === "watch" || request.operation === "unwatch"
+                  ? capability.kind === "management" && capability.watching
+                  : request.operation === "search" ||
+                      request.operation === "read-tail" ||
+                      request.operation === "read-range"
+                    ? capability.kind === "management" && capability.home !== null
+                    : capability.kind === "ready" || (capability.kind === "management" && capability.root !== null);
         if (!supported) {
             throw new ClaytonError("files_unsupported", "File explorer needs an updated Clayton CLI on this computer.");
         }
@@ -139,7 +164,59 @@ export function createFileClient(send: (requestId: string, request: FileRequest)
             send(generateIdentifier(), { operation: "cancel", id });
         }
     };
+    const page = (result: FileResult): FilePage => {
+        if (result.kind !== "tail-page") {
+            throw invalid();
+        }
+        const bytes = decodeBase64Url(result.data);
+        if (bytes === null) {
+            throw invalid();
+        }
+        return {
+            offset: result.offset,
+            bytes,
+            size: result.size,
+            modified: result.modified,
+            identity: result.identity,
+        };
+    };
     const client: FileClient = {
+        canWatch: () => capability.kind === "management" && capability.watching,
+        watch: async (path, signal, notify) => {
+            checkAbort(signal);
+            if (!client.canWatch()) {
+                throw new ClaytonError("files_unsupported", "File watching needs an updated Clayton CLI.");
+            }
+            if (watchers.size >= 4) {
+                throw new ClaytonError("files_busy", "Close a file subscription before opening another.");
+            }
+            const id = generateIdentifier();
+            const close = () => {
+                signal.removeEventListener("abort", abort);
+                watchers.delete(id);
+            };
+            const abort = () => {
+                close();
+                if (client.canWatch()) {
+                    send(generateIdentifier(), { operation: "unwatch", id });
+                }
+            };
+            watchers.set(id, { notify, close });
+            signal.addEventListener("abort", abort, { once: true });
+            try {
+                const result = await call({ operation: "watch", id, path }, signal);
+                if (result.kind !== "accepted") {
+                    throw invalid();
+                }
+            } catch (cause) {
+                if (!signal.aborted) {
+                    abort();
+                }
+                throw cause;
+            }
+        },
+        readRange: async (path, offset, signal) => page(await call({ operation: "read-range", path, offset }, signal)),
+
         home: () => (capability.kind === "management" ? capability.home : null),
         search: async (query, signal) => {
             const result = await call({ operation: "search", ...query }, signal);
@@ -158,14 +235,7 @@ export function createFileClient(send: (requestId: string, request: FileRequest)
                 },
                 signal,
             );
-            if (result.kind !== "tail-page") {
-                throw invalid();
-            }
-            const bytes = decodeBase64Url(result.data);
-            if (bytes === null) {
-                throw invalid();
-            }
-            return { offset: result.offset, bytes };
+            return page(result);
         },
         probeExecutables: async (queries, signal) => {
             const result = await call({ operation: "probe-executables", queries: [...queries] }, signal);
@@ -256,15 +326,25 @@ export function createFileClient(send: (requestId: string, request: FileRequest)
     };
     return {
         client,
-        enableManagement: (executableProbe: boolean, home: string | null, root: string | null) => {
-            capability = { kind: "management", executableProbe, home, root };
+        enableManagement: (executableProbe: boolean, home: string | null, root: string | null, watching: boolean) => {
+            capability = { kind: "management", executableProbe, home, root, watching };
         },
         enable: (path: string | null) => {
             capability = path === null ? { kind: "unavailable" } : { kind: "ready", root: path };
         },
+        changed: (event: FileChange) => {
+            const watcher = watchers.get(event.id);
+            if (event.state === "ended") {
+                watcher?.close();
+            }
+            watcher?.notify(event.state);
+        },
         receive: (reply: FileReply) => pending.get(reply.requestId)?.resolve(reply.result),
         close: () => {
             capability = { kind: "closed" };
+            for (const watcher of watchers.values()) {
+                watcher.close();
+            }
             for (const value of [...pending.values()]) {
                 value.reject(
                     new ClaytonError("file_connection_closed", "The file connection closed. Reconnect and try again."),

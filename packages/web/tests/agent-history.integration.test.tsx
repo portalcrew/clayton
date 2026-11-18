@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { runClayton, startLocalRelay, temporaryStateDirectory } from "@clayton/test-support";
 import { cleanup, screen, within } from "@testing-library/react";
@@ -68,6 +68,20 @@ test("Given Claude session files on the computer, When I choose an agent and ses
         await app.user.click(within(dialog).getByRole("button", { name: "Load older messages" }));
         expect(await within(dialog).findByText("An older question.")).toBeTruthy();
         expect(within(dialog).getAllByText("Explain this project.")).toHaveLength(1);
+        await appendFile(
+            join(project, "test-session.jsonl"),
+            JSON.stringify({ type: "assistant", message: { content: "This arrived after opening the page." } }),
+        );
+        await appendFile(join(project, "test-session.jsonl"), "\n");
+        expect(await within(dialog).findByText("This arrived after opening the page.")).toBeTruthy();
+        expect(within(dialog).getAllByText("Explain this project.")).toHaveLength(1);
+        expect(within(dialog).getByText("An older question.")).toBeTruthy();
+        await writeFile(
+            join(project, "test-session.jsonl"),
+            JSON.stringify({ type: "assistant", message: { content: "The file was rewritten." } }).concat("\n"),
+        );
+        expect(await within(dialog).findByText("The file was rewritten.")).toBeTruthy();
+        expect(within(dialog).queryByText("An older question.")).toBeNull();
     } finally {
         cleanup();
         window.localStorage.clear();
@@ -101,7 +115,13 @@ test("Given Codex rollout files in session and archive folders, When I open Code
                 content: [{ type: "output_text", text: "This is a Codex response." }],
             }),
         ];
-        await writeFile(join(project, "rollout-active.jsonl"), rows.map((row) => JSON.stringify(row)).join("\n"));
+        await writeFile(
+            join(project, "rollout-active.jsonl"),
+            rows
+                .map((row) => JSON.stringify(row))
+                .join("\n")
+                .concat("\n"),
+        );
         await writeFile(
             join(archived, "rollout-archived.jsonl"),
             JSON.stringify(
@@ -110,7 +130,7 @@ test("Given Codex rollout files in session and archive folders, When I open Code
                     role: "assistant",
                     content: [{ type: "output_text", text: "An archived response." }],
                 }),
-            ),
+            ).concat("\n"),
         );
         const started = await runClayton(["start", "--relay", relay.origin], state, undefined, {
             ...process.env,

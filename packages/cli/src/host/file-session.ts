@@ -7,12 +7,13 @@ import {
     decodeBase64Url,
     encodeBase64Url,
     FILE_CHUNK_BYTES,
+    type FileChange,
     type FileEntry,
     type FileRequest,
     type FileResult,
     MAX_FILE_BYTES,
 } from "@clayton/client";
-import { readFileTail, searchFiles } from "./file-queries.ts";
+import { readFilePage, searchFiles, watchFile } from "./file-queries.ts";
 
 type Transfer =
     | { readonly kind: "none" }
@@ -78,12 +79,18 @@ function safeName(name: string) {
 }
 
 /** One authorized viewer owns one transfer. Only complete, verified uploads acquire the requested name. */
-export function createFileSession(cwd: string) {
+export function createFileSession(cwd: string, onChange?: (event: FileChange) => void) {
     let transfer: Transfer = { kind: "none" };
     let expiry: ReturnType<typeof setTimeout> | null = null;
     const lifetime = new AbortController();
     let tail: Promise<unknown> = Promise.resolve();
     let queued = 0;
+    const watchers = new Map<string, () => void>();
+    const stopWatching = (id: string) => {
+        const watcher = watchers.get(id);
+        watchers.delete(id);
+        watcher?.();
+    };
     const clean = async () => {
         if (expiry !== null) {
             clearTimeout(expiry);
@@ -119,8 +126,28 @@ export function createFileSession(cwd: string) {
         if (request.operation === "search") {
             return await searchFiles(resolve(cwd, request.path), request, signal);
         }
-        if (request.operation === "read-tail") {
-            return await readFileTail(resolve(cwd, request.path), request, signal);
+        if (request.operation === "read-tail" || request.operation === "read-range") {
+            return await readFilePage(resolve(cwd, request.path), request, signal);
+        }
+        if (request.operation === "unwatch") {
+            stopWatching(request.id);
+            return { kind: "accepted" };
+        }
+        if (request.operation === "watch") {
+            if (onChange === undefined || watchers.has(request.id) || watchers.size >= 4) {
+                throw new ClaytonError("files_busy", "Close a file subscription before opening another.");
+            }
+            const close = await watchFile(resolve(cwd, request.path), signal, (state) => {
+                if (!watchers.has(request.id) || lifetime.signal.aborted) {
+                    return;
+                }
+                if (state === "ended") {
+                    stopWatching(request.id);
+                }
+                onChange({ kind: "files.changed", id: request.id, state });
+            });
+            watchers.set(request.id, close);
+            return { kind: "accepted" };
         }
         if (request.operation === "cancel") {
             if (transfer.kind !== "none" && transfer.id === request.id) {
@@ -365,6 +392,9 @@ export function createFileSession(cwd: string) {
         close: async () => {
             lifetime.abort();
             await tail;
+            for (const id of watchers.keys()) {
+                stopWatching(id);
+            }
             await clean();
         },
     };

@@ -1,10 +1,13 @@
 import { ArrowLeft, ChevronRight, Folder, MessageSquare } from "lucide-react";
+import { lazy, Suspense } from "react";
 import { useStore } from "zustand";
-import { SavedTranscript } from "../../components/history/saved-transcript.tsx";
 import { TranscriptAssets } from "../../components/history/transcript-assets.tsx";
-import { TranscriptScroll } from "../../components/utils/transcript-scroll.tsx";
 import type { AgentHistoryStore } from "../../view-models/computer/agent-history-store.ts";
 import { projectLabel } from "../../view-models/computer/history-session.ts";
+
+const SavedTranscript = lazy(() =>
+    import("../../components/history/saved-transcript.tsx").then((module) => ({ default: module.SavedTranscript })),
+);
 
 const control =
     "inline-flex min-h-9 items-center gap-1.5 rounded-md px-2.5 text-sm font-medium text-zinc-300 outline-none hover:bg-white/10 hover:text-white focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-400 disabled:opacity-50";
@@ -164,25 +167,33 @@ export function AgentHistoryPanel({
                             {phase.problem}
                         </p>
                     )}
-                    <TranscriptScroll
-                        key={phase.session.path}
-                        firstEntry={phase.rows[0]?.id}
-                        lastEntry={phase.rows.at(-1)?.id}
-                        olderEntry={phase.older.kind === "found" ? phase.older.entryId : undefined}
+                    <Suspense
+                        fallback={
+                            <p role="status" className="px-4 py-2 text-sm text-zinc-400">
+                                Loading conversation...
+                            </p>
+                        }
                     >
-                        {phase.rows.length === 0 && (
-                            <p className="text-sm text-zinc-400">
+                        {phase.rows.length === 0 ? (
+                            <p className="px-4 py-2 text-sm text-zinc-400">
                                 {phase.offset > 0
                                     ? "No messages on this page. Load older messages to continue."
                                     : "No messages saved in this session yet."}
                             </p>
+                        ) : (
+                            <TranscriptAssets.Provider
+                                value={{ project: phase.session.project, reveal: onRevealFile, readImage }}
+                            >
+                                <SavedTranscript
+                                    key={phase.session.path}
+                                    rows={phase.rows}
+                                    assistant={agentLabel}
+                                    copyText={copyText}
+                                    olderEntry={phase.older.kind === "found" ? phase.older.entryId : undefined}
+                                />
+                            </TranscriptAssets.Provider>
                         )}
-                        <TranscriptAssets.Provider
-                            value={{ project: phase.session.project, reveal: onRevealFile, readImage }}
-                        >
-                            <SavedTranscript rows={phase.rows} assistant={agentLabel} copyText={copyText} />
-                        </TranscriptAssets.Provider>
-                    </TranscriptScroll>
+                    </Suspense>
                 </>
             )}
         </section>

@@ -2,16 +2,43 @@
     "$schema": "https://unpkg.com/knip@6/schema.json",
     "workspaces": {
         ".": {
-            "entry": ["dependency-cruiser.config.cjs", "drizzle/*.config.ts", "scripts/*.ts"]
+            "entry": ["dependency-cruiser.config.cjs", "drizzle/*.config.ts", "scripts/*.ts"],
+            "project": ["**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts,css}", "!vendor/**"],
+            "ignoreDependencies": ["zod"]
         },
         "packages/web": {
-            "entry": ["tests/**/*.integration.test.tsx"]
+            "entry": [
+                "tests/**/*.integration.test.tsx",
+                "src/components/history/orca/markdown-mermaid.tsx",
+                "src/components/history/orca/history-renderer-runtime.tsx",
+                "src/components/history/transcript-tool.tsx"
+            ],
+            "ignoreDependencies": [
+                "hast-util-from-html-isomorphic",
+                "hast-util-to-text",
+                "katex",
+                "rehype-raw",
+                "rehype-sanitize",
+                "remark-breaks",
+                "remark-cjk-friendly",
+                "remark-gfm",
+                "remark-parse",
+                "remark-rehype",
+                "remend",
+                "unist-util-visit",
+                "unist-util-visit-parents"
+            ]
         },
         "packages/worker": {
             "entry": ["tests/**/*.integration.test.ts"]
         },
         "packages/cli": {
-            "entry": ["src/cli/entrypoint.ts", "src/host/sqlite-reader.ts", "tests/**/*.integration.test.ts"]
+            "entry": [
+                "src/cli/entrypoint.ts",
+                "src/host/sqlite-reader.ts",
+                "src/host/sqlite-history-reader.ts",
+                "tests/**/*.integration.test.ts"
+            ]
         },
         "packages/e2e": {
             "entry": ["*.e2e.test.ts"]

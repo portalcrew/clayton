@@ -1,9 +1,14 @@
-import type { TranscriptRow } from "../../../view-models/computer/transcript.ts";
-import { nativeChatRowTurnKeys } from "./native-chat-row-turn-keys.ts";
-import { normalizeToolInput } from "./tool-input.ts";
-import { diffFromToolCall, type NativeChatDiffLine } from "./transcript-diff.ts";
+import { nativeChatRowTurnKeys } from "virtual:clayton-orca-history";
+import { nativeChatTurnDiffs, normalizeToolInput, pairNativeChatToolResults } from "virtual:clayton-orca-markdown";
+import type {
+    NativeChatBlock,
+    NativeChatMessage,
+    NativeChatToolCallBlock,
+    NativeChatToolResultBlock,
+} from "../../../view-models/computer/orca/transcript-record.ts";
+import type { TranscriptBlock, TranscriptRow } from "../../../view-models/computer/transcript.ts";
 
-interface TranscriptTurn {
+export interface TranscriptTurn {
     readonly id: string;
     readonly hasPrompt: boolean;
     readonly rows: TranscriptRow[];
@@ -31,74 +36,84 @@ export function transcriptTurns(rows: readonly TranscriptRow[]): readonly Transc
     return turns;
 }
 
-function declaredPath(input: unknown): string | null {
-    if (typeof input !== "object" || input === null) {
-        return null;
-    }
-    const path: unknown =
-        Reflect.get(input, "file_path") ?? Reflect.get(input, "filePath") ?? Reflect.get(input, "path");
-    return typeof path === "string" && path.trim() !== "" ? path : null;
+type SavedCall = Extract<TranscriptBlock, { readonly kind: "tool" }>;
+type SavedResult = Extract<TranscriptBlock, { readonly kind: "result" }>;
+
+export interface SavedToolPairing {
+    readonly resultByCall: ReadonlyMap<SavedCall, NativeChatToolResultBlock>;
+    readonly pairedResults: ReadonlySet<SavedResult>;
 }
 
-function diffTarget(header: string, previous: string | null): string | null {
-    if (header.startsWith("diff --git ")) {
-        return null;
-    }
-    if (header.startsWith("--- ") || header.startsWith("+++ ")) {
-        const path = header.slice(4).split("\t")[0] ?? "";
-        return path === "/dev/null" ? previous : path.replace(/^[ab]\//u, "");
-    }
-    const patch = /^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+)$/u.exec(header);
-    return patch?.[1] ?? previous;
+function savedToolCall(block: SavedCall): NativeChatToolCallBlock {
+    return {
+        type: "tool-call",
+        callId: block.callId ?? undefined,
+        name: block.name,
+        input: normalizeToolInput(block.input),
+    };
 }
 
-interface ChangedFile {
-    readonly path: string;
-    readonly lines: readonly NativeChatDiffLine[];
-    readonly added: number;
-    readonly removed: number;
+export function savedToolResult(block: SavedResult): NativeChatToolResultBlock {
+    return { type: "tool-result", callId: block.callId ?? undefined, isError: block.failed, output: block.text };
 }
 
-// File ownership and counts follow Orca's turn-diff rollup, using only concrete changes from the saved file.
-export function turnFileChanges(
-    rows: readonly TranscriptRow[],
-    results: ReadonlyMap<string, readonly { readonly failed: boolean }[]>,
-): readonly ChangedFile[] {
-    const files = new Map<string, NativeChatDiffLine[]>();
-    for (const { blocks } of rows) {
-        for (const block of blocks) {
-            if (block.kind !== "tool" || block.callId === null) {
-                continue;
+type SavedToolEntry =
+    | { readonly kind: "call"; readonly source: SavedCall; readonly block: NativeChatToolCallBlock }
+    | { readonly kind: "result"; readonly source: SavedResult; readonly block: NativeChatToolResultBlock };
+
+export function pairSavedTurn(rows: readonly TranscriptRow[]): SavedToolPairing {
+    const tools = rows.flatMap(({ blocks }) =>
+        blocks.flatMap<SavedToolEntry>((source) => {
+            switch (source.kind) {
+                case "tool":
+                    return [{ kind: "call", source, block: savedToolCall(source) }];
+                case "result":
+                    return [{ kind: "result", source, block: savedToolResult(source) }];
+                default:
+                    return [];
             }
-            const replies = results.get(block.callId);
-            if (replies === undefined || replies.length === 0 || replies.some(({ failed }) => failed)) {
-                continue;
+        }),
+    );
+    const pairs = pairNativeChatToolResults(tools.map(({ block }) => block));
+    const resultByCall = new Map<SavedCall, NativeChatToolResultBlock>();
+    const pairedResults = new Set<SavedResult>();
+    for (const entry of tools) {
+        if (entry.kind === "call") {
+            const result = pairs.resultByCall.get(entry.block);
+            if (result !== undefined) {
+                resultByCall.set(entry.source, result);
             }
-            const input = normalizeToolInput(block.input);
-            const diff = diffFromToolCall(block.name, input);
-            if (diff === null) {
-                continue;
-            }
-            let path = declaredPath(input);
-            for (const line of diff) {
-                if (line.kind === "meta") {
-                    path = diffTarget(line.text, path);
-                }
-                if (path === null || path === "") {
-                    continue;
-                }
-                const lines = files.get(path);
-                if (lines === undefined) {
-                    files.set(path, [line]);
-                } else {
-                    lines.push(line);
+        } else if (pairs.pairedResults.has(entry.block)) {
+            pairedResults.add(entry.source);
+        }
+    }
+    return { resultByCall, pairedResults };
+}
+
+export function savedToolBlocks(block: SavedCall, tools: SavedToolPairing): readonly NativeChatBlock[] {
+    const call = savedToolCall(block);
+    const result = tools.resultByCall.get(block);
+    return result === undefined ? [call] : [call, result];
+}
+
+export function turnFileChanges(turn: TranscriptTurn, tools: SavedToolPairing) {
+    const messages: NativeChatMessage[] = [];
+    for (const row of turn.rows) {
+        const blocks: NativeChatBlock[] = [];
+        for (const block of row.blocks) {
+            if (block.kind === "tool") {
+                const pair = savedToolBlocks(block, tools);
+                if (pair.length > 1) {
+                    blocks.push(...pair);
                 }
             }
         }
+        if (blocks.length > 0) {
+            messages.push({ id: row.id, role: row.role, blocks, timestamp: null, source: "transcript" });
+        }
     }
-    return [...files].flatMap(([path, lines]) => {
-        const added = lines.filter(({ kind }) => kind === "add").length;
-        const removed = lines.filter(({ kind }) => kind === "del").length;
-        return added + removed === 0 ? [] : [{ path, lines, added, removed }];
-    });
+    return nativeChatTurnDiffs(
+        messages,
+        messages.map(() => turn.id),
+    ).get(turn.id);
 }

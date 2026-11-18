@@ -77,3 +77,5 @@ allowBuilds:
   workerd: true
   bufferutil: false
   utf-8-validate: false
+patchedDependencies:
+  fzstd@0.1.1: patches/fzstd@0.1.1.patch

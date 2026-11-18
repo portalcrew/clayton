@@ -12,6 +12,9 @@ import {
     type FileSearchEntry,
     fileRequestSchema,
     MAX_FILE_BYTES,
+    type SqliteHistoryProvider,
+    type SqliteHistoryRead,
+    type SqliteHistoryResult,
     type SqliteRows,
     type SqliteSelect,
 } from "./files.ts";
@@ -32,6 +35,12 @@ export interface FileClient {
         onChange: (state: FileChange["state"]) => void,
     ) => Promise<void>;
     readonly canWatch: () => boolean;
+    readonly canReadSqliteHistory: (provider: SqliteHistoryProvider) => boolean;
+    readonly readSqliteHistory: (
+        provider: SqliteHistoryProvider,
+        read: SqliteHistoryRead,
+        signal: AbortSignal,
+    ) => Promise<SqliteHistoryResult>;
     readonly canReadSqlite: () => boolean;
     readonly selectSqlite: (path: string, query: SqliteSelect, signal: AbortSignal) => Promise<SqliteRows>;
     readonly readRange: (path: string, offset: number, signal: AbortSignal) => Promise<FilePage>;
@@ -88,6 +97,7 @@ export function createFileClient(send: (requestId: string, request: FileRequest)
               readonly kind: "management";
               readonly executableProbe: boolean;
               readonly watching: boolean;
+              readonly sqliteHistoryProviders: readonly string[];
               readonly sqliteReading: boolean;
               readonly home: string | null;
               readonly root: string | null;
@@ -110,17 +120,19 @@ export function createFileClient(send: (requestId: string, request: FileRequest)
             throw new ClaytonError("file_connection_closed", "The file connection closed. Reconnect and try again.");
         }
         const supported =
-            request.operation === "sqlite-select"
-                ? capability.kind === "management" && capability.sqliteReading
-                : request.operation === "probe-executables"
-                  ? capability.kind === "management" && capability.executableProbe
-                  : request.operation === "watch" || request.operation === "unwatch"
-                    ? capability.kind === "management" && capability.watching
-                    : request.operation === "search" ||
-                        request.operation === "read-tail" ||
-                        request.operation === "read-range"
-                      ? capability.kind === "management" && capability.home !== null
-                      : capability.kind === "ready" || (capability.kind === "management" && capability.root !== null);
+            request.operation === "sqlite-history"
+                ? capability.kind === "management" && capability.sqliteHistoryProviders.includes(request.provider)
+                : request.operation === "sqlite-select"
+                  ? capability.kind === "management" && capability.sqliteReading
+                  : request.operation === "probe-executables"
+                    ? capability.kind === "management" && capability.executableProbe
+                    : request.operation === "watch" || request.operation === "unwatch"
+                      ? capability.kind === "management" && capability.watching
+                      : request.operation === "search" ||
+                          request.operation === "read-tail" ||
+                          request.operation === "read-range"
+                        ? capability.kind === "management" && capability.home !== null
+                        : capability.kind === "ready" || (capability.kind === "management" && capability.root !== null);
         if (!supported) {
             throw new ClaytonError("files_unsupported", "File explorer needs an updated Clayton CLI on this computer.");
         }
@@ -221,6 +233,15 @@ export function createFileClient(send: (requestId: string, request: FileRequest)
                 }
                 throw cause;
             }
+        },
+        canReadSqliteHistory: (provider) =>
+            capability.kind === "management" && capability.sqliteHistoryProviders.includes(provider),
+        readSqliteHistory: async (provider, read, signal) => {
+            const result = await call({ operation: "sqlite-history", provider, read }, signal);
+            if (result.kind === "sqlite-history-catalog" || result.kind === "sqlite-history-page") {
+                return result;
+            }
+            throw invalid();
         },
         canReadSqlite: () => capability.kind === "management" && capability.sqliteReading,
         selectSqlite: async (path, query, signal) => {
@@ -347,8 +368,17 @@ export function createFileClient(send: (requestId: string, request: FileRequest)
             root: string | null,
             watching: boolean,
             sqliteReading: boolean,
+            sqliteHistoryProviders: readonly string[] = [],
         ) => {
-            capability = { kind: "management", executableProbe, home, root, watching, sqliteReading };
+            capability = {
+                kind: "management",
+                executableProbe,
+                home,
+                root,
+                watching,
+                sqliteReading,
+                sqliteHistoryProviders,
+            };
         },
         enable: (path: string | null) => {
             capability = path === null ? { kind: "unavailable" } : { kind: "ready", root: path };

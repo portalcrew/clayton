@@ -21,6 +21,7 @@ export type ManagementRequest = v.InferOutput<typeof managementRequestSchema>;
 
 const managementStateSchema = v.object({
     fileExplorerRoot: v.optional(v.pipe(v.string(), v.maxLength(32768))),
+    sqliteHistoryProviders: v.optional(v.pipe(v.array(profileId), v.maxLength(16))),
     sqliteReading: v.optional(v.literal(true)),
     fileWatching: v.optional(v.literal(true)),
     fileHome: v.optional(v.pipe(v.string(), v.maxLength(32768))),

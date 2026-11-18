@@ -1,27 +1,31 @@
 // From stablyai/orca at 2f5abbcc3cce3f84348e419aafa3cbad032d7953 (MIT).
-// Types and constants from native-chat-types.ts; helpers from trimmed-string.ts and session-record-time.ts.
-export const CODEX_EVENT_TURN_ABORTED = "turn_aborted";
-export const NATIVE_CHAT_INTERRUPTED_STATUS_TEXT = "Conversation interrupted";
-
+// Types from native-chat-types.ts and helpers from trimmed-string.ts.
 // The subset of Orca's native chat contract that the read-only rollout decoder emits.
 export type NativeChatBlock =
-    | { readonly type: "text"; readonly text: string; readonly presentation?: string }
-    | { readonly type: "tool-call"; readonly name: string; readonly input: unknown; readonly callId?: string }
+    | { readonly type: "text"; readonly text: string; readonly presentation?: string | undefined }
+    | NativeChatToolCallBlock
     | NativeChatToolResultBlock
     | NativeChatImageRefBlock
     | { readonly type: "document-ref" };
 
+export type NativeChatToolCallBlock = {
+    readonly type: "tool-call";
+    readonly name: string;
+    readonly input: unknown;
+    readonly callId?: string | undefined;
+};
+
 export type NativeChatToolResultBlock = {
     readonly type: "tool-result";
     readonly output: string;
-    readonly isError?: boolean;
-    readonly callId?: string;
+    readonly isError?: boolean | undefined;
+    readonly callId?: string | undefined;
 };
-export type NativeChatImageRefBlock = {
+type NativeChatImageRefBlock = {
     readonly type: "image-ref";
-    readonly path?: string;
-    readonly url?: string;
-    readonly alt?: string;
+    readonly path?: string | undefined;
+    readonly url?: string | undefined;
+    readonly alt?: string | undefined;
 };
 
 export interface NativeChatMessage {
@@ -46,15 +50,4 @@ export function extractString(value: unknown): string | null {
     }
     const trimmed = value.trim();
     return trimmed.length > 0 ? trimmed : null;
-}
-
-export function timestampMs(value: unknown): number {
-    if (typeof value === "string") {
-        const parsed = Date.parse(value);
-        return Number.isFinite(parsed) ? parsed : Number.NaN;
-    }
-    if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
-        return Number.NaN;
-    }
-    return value > 1_000_000_000_000 ? value : value * 1000;
 }

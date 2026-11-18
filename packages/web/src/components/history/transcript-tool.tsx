@@ -1,66 +1,115 @@
-import { normalizeToolInput, toolInputDisplay } from "./orca/tool-input.ts";
-
-import { diffFromToolCall } from "./orca/transcript-diff.ts";
-import { TranscriptDiffView } from "./transcript-diff-view.tsx";
-
-export interface SavedToolResult {
-    readonly text: string;
-    readonly failed: boolean;
-}
-
-const detail =
-    "max-h-64 overflow-auto whitespace-pre-wrap rounded border border-white/8 bg-black/20 px-2 py-1.5 font-mono text-xs [overflow-wrap:anywhere]";
+import {
+    formatToolInput,
+    NativeChatToolLine,
+    NativeChatToolRun,
+    normalizeToolInput,
+} from "virtual:clayton-orca-markdown";
+import type { ComponentProps } from "react";
+import type { NativeChatBlock, NativeChatToolResultBlock } from "../../view-models/computer/orca/transcript-record.ts";
+import { OrcaTooltips } from "./orca/history-renderer-runtime.tsx";
+import { TranscriptDisclosure } from "./transcript-disclosure.tsx";
 
 export function TranscriptTool({
+    disclosureKey,
     name,
     input,
-    results,
+    result,
 }: {
+    readonly disclosureKey: string;
     readonly name: string;
     readonly input: unknown;
-    readonly results: readonly SavedToolResult[];
+    readonly result: NativeChatToolResultBlock | undefined;
 }) {
-    const { preview, detail: argumentsText } = toolInputDisplay(input);
-    const diff = diffFromToolCall(name, normalizeToolInput(input));
-    const failed = results.some((result) => result.failed);
-    const status = failed ? "Failed" : results.length > 0 ? "Completed" : "Result unavailable";
+    const normalized = normalizeToolInput(input);
+    const argumentsText = formatToolInput(normalized);
+    const toolInput = name === "apply_patch" && typeof normalized === "string" ? { patch: normalized } : normalized;
     return (
-        <details className="my-1 min-w-0 rounded-md bg-white/4 px-2.5 py-1.5">
-            <summary className="cursor-pointer break-words text-xs leading-5 text-zinc-300 focus-visible:outline-emerald-400">
-                <span className="inline-flex max-w-[calc(100%-1rem)] items-baseline gap-2 align-middle">
-                    <span className="shrink-0 font-medium">{name.replaceAll("_", " ")}</span>
-                    {preview !== "" && (
-                        <span title={preview} className="min-w-0 truncate font-mono text-zinc-400">
-                            {preview}
-                        </span>
-                    )}
-                    <span className={failed ? "shrink-0 text-rose-300" : "shrink-0 text-zinc-400"}>{status}</span>
-                </span>
-            </summary>
-            <div className="mt-2 space-y-2">
-                {diff !== null && <TranscriptDiffView lines={diff} wrapped />}
-                {argumentsText !== "" && diff === null && (
-                    <div>
-                        <p className="mb-1 text-xs text-zinc-400">Input</p>
-                        <pre className={detail}>{argumentsText}</pre>
-                    </div>
-                )}
-                {argumentsText !== "" && diff !== null && (
-                    <details>
+        <div className="flex min-w-0 items-start gap-2">
+            <div className="min-w-0 flex-1">
+                <NativeChatToolLine
+                    block={{ type: "tool-call", name, input: toolInput }}
+                    result={result}
+                    disclosureKey={disclosureKey}
+                />
+                {argumentsText !== "" && (
+                    <TranscriptDisclosure disclosureKey={["raw", disclosureKey].join(":")} className="ml-6">
                         <summary className="cursor-pointer text-xs text-zinc-400">Raw input</summary>
-                        <pre className={detail}>{argumentsText}</pre>
-                    </details>
+                        <pre className="my-1 max-h-64 overflow-auto whitespace-pre-wrap font-mono text-xs">
+                            {argumentsText}
+                        </pre>
+                    </TranscriptDisclosure>
                 )}
-                {results.map(({ text, failed: error }, index) => (
-                    // biome-ignore lint/suspicious/noArrayIndexKey: results are appended in transcript order.
-                    <div key={index}>
-                        <p className={error ? "mb-1 text-xs text-rose-300" : "mb-1 text-xs text-zinc-400"}>
-                            {error ? "Error output" : "Output"}
-                        </p>
-                        <pre className={detail}>{text || "No output saved."}</pre>
-                    </div>
-                ))}
             </div>
-        </details>
+            {result?.isError === true ? <span className="text-xs text-rose-300">Failed</span> : null}
+            {result === undefined ? <span className="text-xs text-zinc-400">Result unavailable</span> : null}
+        </div>
     );
+}
+
+export function TranscriptToolResult({
+    result,
+    disclosureKey,
+}: {
+    readonly result: NativeChatToolResultBlock;
+    readonly disclosureKey: string;
+}) {
+    return <NativeChatToolLine block={result} disclosureKey={disclosureKey} />;
+}
+
+type SavedToolRunProps = Omit<ComponentProps<typeof NativeChatToolRun>, "asides" | "disclosureId"> & {
+    readonly asides?: ComponentProps<typeof NativeChatToolRun>["asides"] | undefined;
+    readonly disclosureId: string;
+};
+
+export function SavedToolRun({ asides, ...props }: SavedToolRunProps) {
+    const rawData = (
+        <TranscriptDisclosure
+            key="raw-tool-data"
+            disclosureKey={["raw-activity", props.disclosureId].join(":")}
+            className="ml-6 py-1 text-xs text-zinc-400"
+            expandedContent={<RawToolData blocks={props.blocks} />}
+        >
+            <summary className="cursor-pointer">Raw tool data</summary>
+        </TranscriptDisclosure>
+    );
+    return (
+        <section aria-label="Tool activity" className="rounded-md border border-white/8 bg-white/3 px-2.5 py-1.5">
+            <OrcaTooltips>
+                <NativeChatToolRun
+                    {...props}
+                    asides={{ before: asides?.before ?? new Map(), after: [...(asides?.after ?? []), rawData] }}
+                />
+            </OrcaTooltips>
+        </section>
+    );
+}
+
+function RawToolData({ blocks }: { readonly blocks: readonly NativeChatBlock[] }) {
+    return (
+        <ol className="space-y-2 py-1">
+            {blocks.map((block, index) => {
+                const raw = rawToolData(block);
+                return raw === null ? null : (
+                    // biome-ignore lint/suspicious/noArrayIndexKey: block positions follow the saved order.
+                    <li key={index}>
+                        <p>{raw.label}</p>
+                        <pre className="max-h-64 overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere]">
+                            {raw.text}
+                        </pre>
+                    </li>
+                );
+            })}
+        </ol>
+    );
+}
+
+function rawToolData(block: NativeChatBlock): { readonly label: string; readonly text: string } | null {
+    switch (block.type) {
+        case "tool-call":
+            return { label: block.name, text: formatToolInput(block.input) };
+        case "tool-result":
+            return { label: block.isError === true ? "Failed result" : "Result", text: block.output };
+        default:
+            return null;
+    }
 }

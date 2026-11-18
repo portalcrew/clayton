@@ -60,6 +60,43 @@ export const sqliteRowsSchema = v.object({
 });
 export type SqliteRows = v.InferOutput<typeof sqliteRowsSchema>;
 
+const sqliteHistoryProvider = v.picklist(["zcode", "hermes"]);
+export type SqliteHistoryProvider = v.InferOutput<typeof sqliteHistoryProvider>;
+const sqliteHistoryStore = v.pipe(v.string(), v.regex(/^[a-z0-9][a-z0-9_-]{0,63}$/u));
+const sqliteHistoryCatalog = v.object({
+    kind: v.literal("sqlite-history-catalog"),
+    sessions: v.pipe(
+        v.array(
+            v.object({
+                id: v.pipe(v.string(), v.maxLength(512)),
+                modified: v.number(),
+                store: v.optional(sqliteHistoryStore),
+                title: v.optional(v.pipe(v.string(), v.maxLength(160))),
+                project: v.optional(v.pipe(v.string(), v.maxLength(4096))),
+            }),
+        ),
+        v.maxLength(200),
+    ),
+    truncated: v.boolean(),
+});
+const sqliteHistoryPage = v.object({
+    kind: v.literal("sqlite-history-page"),
+    messages: v.pipe(v.array(v.unknown()), v.maxLength(200)),
+    before: v.nullable(bytePosition),
+});
+export const sqliteHistoryResultSchema = v.variant("kind", [sqliteHistoryCatalog, sqliteHistoryPage]);
+export type SqliteHistoryResult = v.InferOutput<typeof sqliteHistoryResultSchema>;
+const sqliteHistoryRead = v.variant("kind", [
+    v.object({ kind: v.literal("list") }),
+    v.object({
+        kind: v.literal("page"),
+        session: v.pipe(v.string(), v.minLength(1), v.maxLength(512)),
+        store: v.optional(sqliteHistoryStore),
+        before: v.optional(bytePosition),
+    }),
+]);
+export type SqliteHistoryRead = v.InferOutput<typeof sqliteHistoryRead>;
+
 export const fileRequestSchema = v.variant("operation", [
     v.object({ operation: v.literal("watch"), id: identifierSchema, path }),
     v.object({ operation: v.literal("unwatch"), id: identifierSchema }),
@@ -99,6 +136,7 @@ export const fileRequestSchema = v.variant("operation", [
     v.object({ operation: v.literal("commit"), id: identifierSchema }),
     v.object({ operation: v.literal("download"), id: identifierSchema, path }),
     v.object({ operation: v.literal("sqlite-select"), path, query: sqliteSelectSchema }),
+    v.object({ operation: v.literal("sqlite-history"), provider: sqliteHistoryProvider, read: sqliteHistoryRead }),
     v.object({ operation: v.literal("read"), id: identifierSchema, offset: integer }),
     v.object({ operation: v.literal("cancel"), id: identifierSchema }),
 ]);
@@ -112,6 +150,8 @@ const fileEntrySchema = v.object({
 export type FileEntry = v.InferOutput<typeof fileEntrySchema>;
 const fileResultSchema = v.variant("kind", [
     sqliteRowsSchema,
+    sqliteHistoryCatalog,
+    sqliteHistoryPage,
     v.object({
         kind: v.literal("search-results"),
         entries: v.pipe(v.array(searchEntry), v.maxLength(200)),

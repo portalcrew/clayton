@@ -1,5 +1,4 @@
-import { NativeChatDiffView } from "./orca/NativeChatDiffView.tsx";
-import type { NativeChatDiffLine } from "./orca/transcript-diff.ts";
+import { type NativeChatDiffLine, NativeChatDiffView } from "virtual:clayton-orca-markdown";
 
 export function TranscriptDiffView({
     lines,

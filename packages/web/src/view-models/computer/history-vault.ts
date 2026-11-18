@@ -1,6 +1,6 @@
+import { type DecodedSessionBlock, decodeSessionMessage } from "virtual:clayton-orca-history";
 import { historyRecords } from "./history-records.ts";
 import type { ReadHistoryMetadata } from "./history-session.ts";
-import { type DecodedSessionBlock, decodeSessionMessage } from "./orca/session-decoded-message.ts";
 import type { VaultRecordReader } from "./orca/vault-records.ts";
 import type { TranscriptBlock, TranscriptRow } from "./transcript.ts";
 

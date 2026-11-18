@@ -239,6 +239,7 @@ export async function connectViewer(options: ViewerConnectionOptions): Promise<V
                         options.fileExplorer === true ? (message.state.fileExplorerRoot ?? null) : null,
                         options.fileExplorer === true && message.state.fileWatching === true,
                         options.fileExplorer === true && message.state.sqliteReading === true,
+                        options.fileExplorer === true ? (message.state.sqliteHistoryProviders ?? []) : [],
                     );
                 }
                 options.onManagement(message);

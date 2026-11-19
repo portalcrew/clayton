@@ -34,8 +34,15 @@ export function createScreenVideoSession(source: ScreenVideoSource) {
             const encoder = spawn(source.executable, args, {
                 env: source.environment,
                 windowsHide: true,
-                stdio: [capture?.stdout ?? "ignore", "pipe", "ignore"],
+                stdio: ["pipe", "pipe", "ignore"],
             });
+            encoder.stdin.once("error", () => stopped.abort());
+            if (capture === null) {
+                encoder.stdin.end();
+            } else {
+                capture.stdout.once("error", () => stopped.abort());
+                capture.stdout.pipe(encoder.stdin);
+            }
             for (const child of capture === null ? [encoder] : [capture, encoder]) {
                 child.once("error", () => stopped.abort());
                 child.once("exit", () => stopped.abort());
@@ -51,6 +58,7 @@ export function createScreenVideoSession(source: ScreenVideoSource) {
                 }
                 const { capture, encoder } = running;
                 encoder.kill("SIGKILL");
+                encoder.stdin.destroy();
                 encoder.stdout.destroy();
                 if (capture !== null) {
                     if (capture.exitCode === null && capture.signalCode === null) {

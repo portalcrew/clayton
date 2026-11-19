@@ -146,7 +146,7 @@ jobs:
         run: |
           export CLAYTON_TEST_CLI_ENTRY="$PWD/packages/cli/dist/cli.js"
           timeout 150 dbus-run-session -- gjs -m packages/e2e/fixtures/wayland-portal.mjs bash -e -c '
-            gjs -m packages/cli/dist/wayland-screen.mjs /usr/bin/ffmpeg -hide_banner -loglevel error -nostdin -f yuv4mpegpipe -i pipe:0 -frames:v 2 -c:v libx264 -f null -
+            gjs -m packages/cli/dist/wayland-screen.mjs | /usr/bin/ffmpeg -hide_banner -loglevel error -nostdin -f yuv4mpegpipe -i pipe:0 -frames:v 2 -c:v libx264 -f null -
             pnpm test:e2e --project desktop -g "live video"
           '
       - name: Keep traces of failed previews

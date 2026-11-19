@@ -24,39 +24,48 @@ export function createScreenVideoSession(source: ScreenVideoSource) {
         const stopped = new AbortController();
         const start = () => {
             const args = screenVideoArguments(source, display);
-            const [executable, argv] =
+            const capture =
                 source.capture === "wayland"
-                    ? ([source.portal.gjs, ["-m", source.portal.script, source.executable, ...args]] as const)
-                    : ([source.executable, args] as const);
-            const child = spawn(executable, argv, {
+                    ? spawn(source.portal.gjs, ["-m", source.portal.script], {
+                          env: source.environment,
+                          stdio: ["ignore", "pipe", "ignore"],
+                      })
+                    : null;
+            const encoder = spawn(source.executable, args, {
                 env: source.environment,
                 windowsHide: true,
-                stdio: ["ignore", "pipe", "ignore"],
+                stdio: [capture?.stdout ?? "ignore", "pipe", "ignore"],
             });
-            child.once("error", () => stopped.abort());
-            child.once("close", () => stopped.abort());
-            return child;
+            for (const child of capture === null ? [encoder] : [capture, encoder]) {
+                child.once("error", () => stopped.abort());
+                child.once("exit", () => stopped.abort());
+            }
+            return { encoder, capture };
         };
-        let child: ReturnType<typeof start> | null = null;
+        let running: ReturnType<typeof start> | null = null;
         return {
             stop: () => {
                 stopped.abort();
-                if (child !== null && child.exitCode === null && child.signalCode === null) {
-                    if (source.capture === "wayland") {
-                        const timeout = setTimeout(() => child?.kill("SIGKILL"), 2_000);
-                        timeout.unref();
-                        child.once("exit", () => clearTimeout(timeout));
-                        child.kill("SIGTERM");
-                    } else {
-                        child.kill("SIGKILL");
-                    }
+                if (running === null) {
+                    return;
                 }
-                child?.stdout.destroy();
+                const { capture, encoder } = running;
+                encoder.kill("SIGKILL");
+                encoder.stdout.destroy();
+                if (capture !== null) {
+                    if (capture.exitCode === null && capture.signalCode === null) {
+                        const timeout = setTimeout(() => capture.kill("SIGKILL"), 2_000);
+                        timeout.unref();
+                        capture.once("exit", () => clearTimeout(timeout));
+                        capture.kill("SIGTERM");
+                    }
+                    capture.stdout.destroy();
+                }
             },
             read: async (lifetime: AbortSignal): Promise<Buffer> => {
-                const timeout = source.capture === "wayland" ? (child === null ? 62_000 : 25_000) : 8_000;
+                const timeout = source.capture === "wayland" ? (running === null ? 62_000 : 25_000) : 8_000;
                 const signal = AbortSignal.any([stopped.signal, lifetime, AbortSignal.timeout(timeout)]);
-                if (child === null) {
+                if (running === null) {
                     if (source.capture === "avfoundation") {
                         // Recheck before recording because capture devices can change while sharing is active.
                         const displays = await macDisplayIds(
@@ -68,9 +77,9 @@ export function createScreenVideoSession(source: ScreenVideoSource) {
                         }
                     }
                     signal.throwIfAborted();
-                    child = start();
+                    running = start();
                 }
-                const { stdout } = child;
+                const { stdout } = running.encoder;
                 while (!signal.aborted && !stdout.readableEnded) {
                     if (stdout.readableLength > 0) {
                         const data: unknown = stdout.read(Math.min(FILE_CHUNK_BYTES, stdout.readableLength));

@@ -71,20 +71,17 @@ function portalRequest(bus, method, signature, args, options, seconds = 5) {
     }
 }
 
-function runPipeline(fd, node, ffmpeg) {
+function runPipeline(fd, node) {
     const pipeline = Gst.parse_launch(
         "pipewiresrc name=screen keepalive-time=1000 ! queue max-size-buffers=2 leaky=downstream ! " +
             "videoconvert ! videorate drop-only=true ! " +
-            "video/x-raw,format=I420,framerate=1/1 ! y4menc ! fdsink name=encoder sync=false",
+            "video/x-raw,format=I420,framerate=1/1 ! y4menc ! fdsink fd=1 sync=false",
     );
     const screen = pipeline.get_by_name("screen");
     screen.set_property("fd", fd);
     screen.set_property("path", String(node));
-    const encoder = Gio.Subprocess.new(ffmpeg, Gio.SubprocessFlags.STDIN_PIPE);
-    const stdin = encoder.get_stdin_pipe();
     const loop = new GLib.MainLoop(null, false);
     const bus = pipeline.get_bus();
-    const watch = new Gio.Cancellable();
     let failure = null;
     bus.add_signal_watch();
     bus.connect("message", (_bus, message) => {
@@ -95,19 +92,7 @@ function runPipeline(fd, node, ffmpeg) {
             loop.quit();
         }
     });
-    encoder.wait_async(watch, (child, result) => {
-        try {
-            child.wait_finish(result);
-            if (!child.get_successful()) {
-                failure ??= new Error("FFmpeg could not encode the PipeWire stream");
-            }
-        } catch (_error) {
-            // The pipeline owner cancels this watch during shutdown.
-        }
-        loop.quit();
-    });
     try {
-        pipeline.get_by_name("encoder").set_property("fd", stdin.get_fd());
         if (pipeline.set_state(Gst.State.PLAYING) === Gst.StateChangeReturn.FAILURE) {
             throw new Error("Could not start the PipeWire capture");
         }
@@ -116,16 +101,12 @@ function runPipeline(fd, node, ffmpeg) {
             throw failure;
         }
     } finally {
-        watch.cancel();
-        encoder.force_exit();
         pipeline.set_state(Gst.State.NULL);
         bus.remove_signal_watch();
-        stdin.close(null);
-        encoder.wait(null);
     }
 }
 
-function cast(bus, ffmpeg) {
+function cast(bus) {
     const created = portalRequest(bus, "CreateSession", "(a{sv})", [], {
         session_handle_token: variant("s", token()),
     });
@@ -157,7 +138,7 @@ function cast(bus, ffmpeg) {
         );
         const fd = descriptors.get(reply.deepUnpack()[0]);
         try {
-            runPipeline(fd, streams[0][0], ffmpeg);
+            runPipeline(fd, streams[0][0]);
         } finally {
             GLib.close(fd);
         }
@@ -208,7 +189,7 @@ function main() {
         return GLib.SOURCE_CONTINUE;
     });
     try {
-        cast(bus, ARGV);
+        cast(bus);
         return 0;
     } finally {
         GLib.Source.remove(stop);

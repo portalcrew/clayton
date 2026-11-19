@@ -21,30 +21,166 @@
 @source "../../../vendor/orca/src/renderer/src/components/native-chat/messages/rows/NativeChatMessageTimestamp.tsx";
 @source "../../../vendor/orca/src/renderer/src/components/native-chat/messages/actions/NativeChatAgentControls.tsx";
 
+/* Clayton has only a light theme. The terminal keeps its own dark surface, drawn by xterm.js. */
 @custom-variant dark (&:where(.dark, .dark *));
 
-@theme {
-    --color-chat-code-border: #ffffff1a;
-    --color-chat-user-border: #ffffff1a;
-    --color-chat-user-surface: #222b33;
-    --color-chat-code-surface: #080b0e;
-    --color-chat-foreground-strong: #f4f4f5;
-    --color-destructive: #fda4af;
-    --color-chat-foreground: #d4d4d8;
-    --color-chat-foreground-faint: #a1a1aa;
-    --color-chat-diff-added: #a7f3d0;
-    --color-chat-diff-removed: #fecdd3;
-    --color-border: #ffffff26;
-    --color-popover: #22272e;
-    --color-popover-foreground: #f4f4f5;
-    --color-accent: #354541;
-    --color-accent-foreground: #ecfdf5;
-    --color-status-success: #a7f3d0;
-    --color-ring: #6ee7b7;
-    --shadow-floating: 0 3px 12px #0006;
+:root {
+    --background: #fafafb;
+    --foreground: #0e0f11;
+    --card: #fafafb;
+    --popover: #ffffff;
+    --primary: #4f7cff;
+    --primary-subtle: #e8f2ff;
+    --secondary-foreground: #1c1e22;
+    --muted: rgba(11, 26, 57, 0.05);
+    --muted-foreground: #454b55;
+    --accent: rgba(11, 26, 57, 0.05);
+    --accent-active: rgba(11, 26, 57, 0.08);
+    --destructive: oklch(0.58 0.22 27);
+    --success: #2fb872;
+    --warning-ink: oklch(0.52 0.13 70);
+    --border: #c8cdd1;
+    --ring: #4f7cff;
+    --focus-ring-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 20%, transparent);
+    --text-2: #454959;
+    --text-3: #666d7c;
+    --text-4: #bfc3c9;
+    --fill-2: rgba(11, 26, 57, 0.05);
+    --fill-3: rgba(11, 26, 57, 0.08);
+    --fill-4: rgba(11, 26, 57, 0.12);
+    --surface-subtle: #f7f8f9;
+    --sidebar: #f4f5f7;
+    --user-message-surface: #e6e8eb;
+    --terminal: #0b0d10;
+}
+
+@theme inline {
+    --default-border-width: 0.5px;
+    --default-divide-width: 0.5px;
+
+    --color-background: var(--background);
+    --color-foreground: var(--foreground);
+    --color-card: var(--card);
+    --color-card-foreground: var(--foreground);
+    --color-popover: var(--popover);
+    --color-popover-foreground: var(--foreground);
+    --color-primary: var(--primary);
+    --color-primary-subtle: var(--primary-subtle);
+    --color-secondary-foreground: var(--secondary-foreground);
+    --color-muted: var(--muted);
+    --color-muted-foreground: var(--muted-foreground);
+    --color-accent: var(--accent);
+    --color-accent-active: var(--accent-active);
+    --color-accent-foreground: var(--foreground);
+    --color-destructive: var(--destructive);
+    --color-success: var(--success);
+    --color-status-success: var(--success);
+    --color-warning-ink: var(--warning-ink);
+    --color-border: var(--border);
+    --color-ring: var(--ring);
+    --color-text-2: var(--text-2);
+    --color-text-3: var(--text-3);
+    --color-text-4: var(--text-4);
+    --color-fill-2: var(--fill-2);
+    --color-fill-3: var(--fill-3);
+    --color-fill-4: var(--fill-4);
+    --color-surface-subtle: var(--surface-subtle);
+    --color-sidebar: var(--sidebar);
+    --color-user-message-surface: var(--user-message-surface);
+    --color-terminal: var(--terminal);
+
+    /* Saved agent history renders through vendored components that read these names. */
+    --color-chat-foreground-strong: var(--foreground);
+    --color-chat-foreground: var(--secondary-foreground);
+    --color-chat-foreground-faint: var(--text-3);
+    --color-chat-user-surface: var(--user-message-surface);
+    --color-chat-user-border: transparent;
+    --color-chat-code-surface: var(--surface-subtle);
+    --color-chat-code-border: var(--fill-3);
+    --color-chat-diff-added: #1a7f4b;
+    --color-chat-diff-removed: #c2334d;
     --text-chat-code: 0.75rem;
-    --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+
+    --radius: 1.25rem;
+    --radius-sm: calc(var(--radius) * 0.6);
+    --radius-md: calc(var(--radius) * 0.8);
+    --radius-lg: var(--radius);
+    --radius-xl: calc(var(--radius) * 1.2);
+    --radius-2xl: calc(var(--radius) * 1.6);
+    --radius-overlay: 1.5rem;
+
+    --shadow-module: 0 6px 56px rgba(0, 0, 0, 0.06);
+    --shadow-floating: 0 16px 42px rgba(0, 0, 0, 0.14);
+
+    --font-sans:
+        Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, "PingFang SC", "Microsoft Yahei",
+        "Hiragino Sans GB", "Noto Sans", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+
+    --text-11: calc(11 / 16 * 1rem);
+    --text-11--line-height: calc(18 / 11);
+    --text-12: calc(12 / 16 * 1rem);
+    --text-12--line-height: calc(20 / 12);
+    --text-13: calc(13 / 16 * 1rem);
+    --text-13--line-height: calc(22 / 13);
+    --text-14: calc(14 / 16 * 1rem);
+    --text-14--line-height: calc(22 / 14);
+    --text-15: calc(15 / 16 * 1rem);
+    --text-15--line-height: calc(22 / 15);
+    --text-16: 1rem;
+    --text-16--line-height: calc(24 / 16);
+    --text-24: calc(24 / 16 * 1rem);
+    --text-24--line-height: calc(32 / 24);
+
+    --animate-fade-in: fade-in 160ms ease-out;
+    @keyframes fade-in {
+        from {
+            opacity: 0;
+        }
+        to {
+            opacity: 1;
+        }
+    }
+    --animate-sheet-enter: sheet-enter 240ms cubic-bezier(0.2, 0, 0, 1);
+    @keyframes sheet-enter {
+        from {
+            transform: translateY(100%);
+        }
+        to {
+            transform: translateY(0);
+        }
+    }
+    --animate-panel-enter: panel-enter 240ms cubic-bezier(0.2, 0, 0, 1);
+    @keyframes panel-enter {
+        from {
+            transform: translateX(100%);
+        }
+        to {
+            transform: translateX(0);
+        }
+    }
+    /* Stays hidden through short waits so quick operations do not flash a pending state. */
+    --animate-delayed-reveal: fade-in 160ms ease-out 400ms both;
+    --animate-loading-wave: loading-wave 950ms ease-in-out infinite;
+    @keyframes loading-wave {
+        0%,
+        64%,
+        100% {
+            transform: translateY(0);
+        }
+        32% {
+            transform: translateY(-5px);
+        }
+    }
+    --animate-text-shimmer: text-shimmer 2.2s linear infinite;
+    @keyframes text-shimmer {
+        from {
+            background-position: 200% 0;
+        }
+        to {
+            background-position: -200% 0;
+        }
+    }
 }
 
 html,
@@ -52,12 +188,90 @@ body {
     --chat-content-max-width: 48rem;
     --git-decoration-added: var(--color-chat-diff-added);
     --git-decoration-deleted: var(--color-chat-diff-removed);
-    --diff-added-background: #34d3991a;
-    --diff-added-gutter: #34d39924;
-    --diff-removed-background: #fb71851a;
-    --diff-removed-gutter: #fb718524;
-    background: #0b0d10;
-    color-scheme: dark;
+    --diff-added-background: #2fb8721a;
+    --diff-added-gutter: #2fb87229;
+    --diff-removed-background: #e5486a14;
+    --diff-removed-gutter: #e5486a24;
+    /* The canvas paints the iOS safe-area strips, so it matches the app surface. */
+    background: var(--background);
+    color: var(--foreground);
+    color-scheme: light;
     font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
     -webkit-tap-highlight-color: transparent;
+}
+
+@property --scroll-fade-start {
+    syntax: "<length>";
+    inherits: false;
+    initial-value: 0px;
+}
+
+@property --scroll-fade-end {
+    syntax: "<length>";
+    inherits: false;
+    initial-value: 0px;
+}
+
+@keyframes scroll-fade {
+    from {
+        --scroll-fade-start: 0px;
+        --scroll-fade-end: 2rem;
+    }
+    10% {
+        --scroll-fade-start: 2rem;
+    }
+    90% {
+        --scroll-fade-end: 2rem;
+    }
+    to {
+        --scroll-fade-start: 2rem;
+        --scroll-fade-end: 0px;
+    }
+}
+
+/* Touch browsers hide scrollbars until a swipe, so a fade on each edge that still has content beyond it is the only
+   sign that a row scrolls. Without overflow the timeline is inactive and both edges stay sharp. */
+@utility scroll-fade-x {
+    @supports (animation-timeline: scroll()) {
+        mask-image: linear-gradient(
+            to right,
+            transparent,
+            #000 var(--scroll-fade-start),
+            #000 calc(100% - var(--scroll-fade-end)),
+            transparent
+        );
+        animation: scroll-fade linear both;
+        animation-timeline: scroll(self inline);
+    }
+}
+
+@utility select-chevron {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23666d7c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-position: right 0.75rem center;
+    background-repeat: no-repeat;
+    background-size: 0.875rem;
+}
+
+input::placeholder,
+textarea::placeholder {
+    color: var(--text-3);
+    opacity: 1;
+}
+
+/* Unlayered so focus stays visible over `outline-none` and shadow utilities. A field whose surrounding surface
+   draws the ring instead opts out with `data-focus-surface`. */
+:where(
+    a,
+    button,
+    input,
+    select,
+    textarea,
+    summary,
+    [role="menuitem"],
+    [tabindex]:not([role="menu"])
+):focus-visible:where(:not([data-focus-surface])) {
+    outline: 0.5px solid var(--ring);
+    outline-offset: 0;
+    box-shadow: var(--focus-ring-shadow);
 }

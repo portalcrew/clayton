@@ -22,7 +22,7 @@ function extractCodeText(node: ReactNode): string {
 }
 
 const action =
-    "grid min-h-8 min-w-8 place-items-center rounded text-zinc-400 outline-none hover:bg-white/10 hover:text-zinc-100 focus-visible:ring-2 focus-visible:ring-emerald-400 aria-pressed:bg-white/10 aria-pressed:text-zinc-100";
+    "grid min-h-8 min-w-8 place-items-center rounded text-text-3 outline-none hover:bg-fill-2 hover:text-foreground aria-pressed:bg-fill-3 aria-pressed:text-foreground";
 
 export function TranscriptCodeBlock({
     children,
@@ -43,10 +43,10 @@ export function TranscriptCodeBlock({
     return (
         <fieldset
             aria-label={label === undefined ? "Code block" : `${label} code`}
-            className="min-w-0 max-w-full overflow-hidden rounded-lg border border-white/10 bg-black/25"
+            className="min-w-0 max-w-full overflow-hidden rounded-lg border border-black/[0.06] bg-surface-subtle"
         >
-            <div className="flex items-center justify-between gap-2 border-b border-white/8 px-2.5 py-1">
-                <span className="min-w-0 truncate text-xs text-zinc-400">{label ?? "Code"}</span>
+            <div className="flex items-center justify-between gap-2 border-b border-black/[0.06] px-2.5 py-1">
+                <span className="min-w-0 truncate text-xs text-text-3">{label ?? "Code"}</span>
                 <div className="flex shrink-0 items-center gap-1">
                     <button
                         type="button"
@@ -98,7 +98,7 @@ export function TranscriptCodeBlock({
                     )}
                 </pre>
             )}
-            <span role="status" className={copy === "failed" ? "block px-3 pb-2 text-xs text-amber-200" : "sr-only"}>
+            <span role="status" className={copy === "failed" ? "block px-3 pb-2 text-xs text-warning-ink" : "sr-only"}>
                 {copy === "failed" ? "Could not copy code." : copy === "copied" ? "Code copied." : ""}
             </span>
         </fieldset>

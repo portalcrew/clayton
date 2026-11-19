@@ -2,6 +2,7 @@ import type { DirectoryListing } from "@clayton/client";
 import { ArrowUp, Clipboard, Download, File as FileIcon, Folder, RefreshCw, Upload, X } from "lucide-react";
 import { Dialog } from "radix-ui";
 import { type ReactNode, useRef, useState } from "react";
+import { buttonClassName } from "../ui/button.tsx";
 
 export function FileExplorerPanel({
     children,
@@ -21,7 +22,7 @@ export function FileExplorerPanel({
             }}
         >
             <Dialog.Portal>
-                <Dialog.Overlay className="fixed inset-0 z-40 bg-black/40" />
+                <Dialog.Overlay className="fixed inset-0 z-40 bg-black/30 motion-safe:animate-fade-in" />
                 <Dialog.Content
                     onOpenAutoFocus={() => {
                         if (opener.current === null && document.activeElement instanceof HTMLElement) {
@@ -34,20 +35,20 @@ export function FileExplorerPanel({
                             opener.current.focus();
                         }
                     }}
-                    className="fixed inset-0 z-50 flex min-w-0 flex-col border-l border-white/10 bg-zinc-950 text-zinc-200 shadow-2xl sm:left-auto sm:w-[min(42rem,85vw)]"
+                    className="fixed inset-0 z-50 flex min-w-0 flex-col bg-background text-foreground shadow-floating motion-safe:animate-sheet-enter sm:inset-y-2 sm:right-2 sm:left-auto sm:w-[min(42rem,85vw)] sm:rounded-overlay sm:border-[1px] sm:border-white sm:motion-safe:animate-panel-enter"
                 >
-                    <header className="flex items-start gap-4 border-b border-white/10 p-4">
+                    <header className="flex items-start gap-4 px-5 pt-4 pb-3">
                         <div className="min-w-0 flex-1">
-                            <Dialog.Title className="text-lg font-semibold">Files</Dialog.Title>
-                            <Dialog.Description className="mt-1 text-sm text-zinc-400">
+                            <Dialog.Title className="pt-1.5 text-16 font-semibold">Files</Dialog.Title>
+                            <Dialog.Description className="mt-1 text-13 text-text-3">
                                 Files on this computer. Transfers are end-to-end encrypted. Up to 32 MiB per file.
                             </Dialog.Description>
                         </div>
                         <Dialog.Close
                             aria-label="Close files"
-                            className="min-h-11 min-w-11 rounded-lg hover:bg-white/10"
+                            className="-mr-2 inline-flex size-9 shrink-0 items-center justify-center rounded-full text-text-2 outline-none transition-colors duration-150 hover:bg-accent hover:text-foreground active:bg-fill-4 pointer-coarse:size-11"
                         >
-                            <X className="mx-auto size-5" />
+                            <X aria-hidden="true" className="size-4" />
                         </Dialog.Close>
                     </header>
                     {children}
@@ -68,7 +69,7 @@ export function FolderPath({
     const [draft, setDraft] = useState(path);
     return (
         <form
-            className="flex gap-2 border-b border-white/10 p-3"
+            className="flex gap-2 px-4 pb-3"
             onSubmit={(event) => {
                 event.preventDefault();
                 onGo(draft);
@@ -81,20 +82,16 @@ export function FolderPath({
                 onChange={(event) => setDraft(event.currentTarget.value)}
                 disabled={disabled}
                 spellCheck={false}
-                className="min-h-11 min-w-0 flex-1 rounded-lg border border-white/15 bg-zinc-900 px-3 font-mono text-sm"
+                className="min-h-9 min-w-0 flex-1 rounded-full border border-border bg-white px-4 font-mono text-13 text-foreground outline-none transition-colors duration-150 hover:border-text-4 disabled:bg-surface-subtle disabled:text-text-3 pointer-coarse:min-h-11"
             />
-            <button
-                disabled={disabled}
-                type="submit"
-                className="min-h-11 rounded-lg bg-emerald-400 px-4 text-sm font-medium text-zinc-950 disabled:opacity-50"
-            >
+            <button disabled={disabled} type="submit" className={buttonClassName("secondary")}>
                 Go
             </button>
         </form>
     );
 }
 const action =
-    "inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-lg px-3 text-sm hover:bg-white/10 disabled:opacity-40";
+    "inline-flex min-h-9 min-w-9 items-center justify-center gap-1.5 rounded-full px-3 text-13 font-medium text-text-2 outline-none transition-colors duration-150 hover:bg-accent hover:text-foreground active:bg-fill-4 disabled:pointer-events-none disabled:opacity-40 pointer-coarse:min-h-11 pointer-coarse:min-w-11 [&_svg]:size-4 [&_svg]:shrink-0";
 function size(bytes: number) {
     return bytes < 1024
         ? `${bytes} B`
@@ -127,7 +124,7 @@ export function FolderContents({
         <>
             <nav
                 aria-label="File actions"
-                className="flex flex-wrap items-center gap-1 border-b border-white/10 px-2 py-1"
+                className="flex flex-wrap items-center gap-1 border-b border-black/[0.06] px-3 pb-2"
             >
                 <button
                     type="button"
@@ -143,7 +140,7 @@ export function FolderContents({
                     Refresh
                 </button>
                 <label
-                    className={`${action} relative ml-auto cursor-pointer overflow-hidden bg-emerald-400/10 text-emerald-300 focus-within:ring-2 focus-within:ring-emerald-400`}
+                    className={`${buttonClassName("primary")} relative ml-auto cursor-pointer overflow-hidden focus-within:shadow-[var(--focus-ring-shadow)]`}
                 >
                     <Upload className="size-4" />
                     Upload
@@ -163,16 +160,16 @@ export function FolderContents({
             </nav>
             <section className="min-h-0 flex-1 overflow-auto" aria-label="Folder contents">
                 {listing.entries.length === 0 ? (
-                    <p className="px-4 py-12 text-center text-sm text-zinc-500">
+                    <p className="px-4 py-12 text-center text-13 text-text-3">
                         This folder is empty. Upload files to use them on this computer.
                     </p>
                 ) : (
-                    <ul className="divide-y divide-white/5">
+                    <ul className="px-2 py-1">
                         {listing.entries.map((entry) => (
                             <li
                                 key={entry.path}
                                 aria-current={entry.name === revealedName ? "true" : undefined}
-                                className="flex min-w-0 items-center gap-1 px-2 py-1 aria-[current=true]:bg-emerald-400/15"
+                                className="flex min-w-0 items-center gap-1 rounded-[16px] px-1 transition-colors duration-150 hover:bg-fill-2 aria-[current=true]:bg-primary-subtle"
                                 ref={
                                     entry.name === revealedName
                                         ? (node) => node?.scrollIntoView?.({ block: "nearest" })
@@ -180,9 +177,12 @@ export function FolderContents({
                                 }
                             >
                                 {entry.kind === "directory" ? (
-                                    <Folder aria-hidden="true" className="mx-2 size-5 shrink-0 text-emerald-300" />
+                                    <Folder
+                                        aria-hidden="true"
+                                        className="mx-2 size-[18px] shrink-0 fill-primary/15 text-primary"
+                                    />
                                 ) : (
-                                    <FileIcon aria-hidden="true" className="mx-2 size-5 shrink-0 text-zinc-500" />
+                                    <FileIcon aria-hidden="true" className="mx-2 size-[18px] shrink-0 text-text-3" />
                                 )}
                                 <div className="min-w-0 flex-1">
                                     {entry.kind === "directory" ? (
@@ -191,17 +191,17 @@ export function FolderContents({
                                             disabled={busy}
                                             aria-label={`Open ${entry.name}`}
                                             onClick={() => onOpen(entry.path)}
-                                            className="min-h-11 w-full truncate text-left text-sm hover:text-emerald-300"
+                                            className="min-h-10 w-full truncate text-left text-14 text-foreground outline-none pointer-coarse:min-h-11"
                                         >
                                             {entry.name}
                                         </button>
                                     ) : (
-                                        <p className="truncate text-sm" title={entry.name}>
+                                        <p className="truncate pt-1.5 text-14 text-foreground" title={entry.name}>
                                             {entry.name}
                                         </p>
                                     )}
                                     {entry.kind === "file" ? (
-                                        <p className="text-xs text-zinc-500">{size(entry.size)}</p>
+                                        <p className="pb-1.5 text-12 text-text-3">{size(entry.size)}</p>
                                     ) : null}
                                 </div>
                                 <button
@@ -230,7 +230,7 @@ export function FolderContents({
                         ))}
                     </ul>
                 )}
-                <div className="flex items-center justify-between gap-3 p-4 text-sm text-zinc-400">
+                <div className="flex items-center justify-between gap-3 px-5 py-4 text-12 text-text-3">
                     <span>{listing.entries.length} items</span>
                     {listing.next !== null ? (
                         <button type="button" className={action} onClick={onMore} disabled={busy}>

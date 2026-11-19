@@ -18,7 +18,7 @@ export function TranscriptLink({
 }) {
     const assets = useContext(TranscriptAssets);
     const route = transcriptHref(href, assets?.project ?? null);
-    const className = "inline text-emerald-200 underline underline-offset-2";
+    const className = "inline text-primary underline underline-offset-2";
     if (route.kind === "web") {
         return (
             <a href={route.url} target="_blank" rel="noopener noreferrer" className={className}>
@@ -60,7 +60,7 @@ function LocalImage({
         <span className="my-2 inline-block">
             <button
                 type="button"
-                className="inline-flex items-center gap-1.5 rounded-md border border-white/15 px-2.5 py-1.5 text-sm hover:bg-white/8 disabled:opacity-60"
+                className="inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1.5 text-sm hover:bg-fill-2 disabled:opacity-60"
                 disabled={preview.kind !== "idle"}
                 onClick={() => open((signal) => read(path, signal))}
             >
@@ -68,12 +68,12 @@ function LocalImage({
                 {`Preview ${title}`}
             </button>
             {preview.kind === "loading" && (
-                <span role="status" className="ml-2 text-xs text-zinc-400">
+                <span role="status" className="ml-2 text-xs text-text-3">
                     Loading image...
                 </span>
             )}
             {preview.kind === "failed" && (
-                <span role="status" className="ml-2 text-xs text-zinc-400">
+                <span role="status" className="ml-2 text-xs text-text-3">
                     Image preview unavailable.
                 </span>
             )}
@@ -88,6 +88,6 @@ export function TranscriptImage({ src, alt }: { readonly src: string | undefined
     return route.kind === "file" && assets !== null && /\.(?:png|jpe?g|gif|webp)$/iu.test(route.path) ? (
         <LocalImage key={route.path} path={route.path} title={title} read={assets.readImage} />
     ) : (
-        <span className="text-zinc-400">{title}</span>
+        <span className="text-text-3">{title}</span>
     );
 }

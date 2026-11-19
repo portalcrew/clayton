@@ -1,8 +1,14 @@
 import { X } from "lucide-react";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import type { ReactNode } from "react";
+import { iconButtonClassName } from "./button.tsx";
 
-/** A modal dialog with an accessible title and description, closed by Escape, the close button or the backdrop. */
+const overlaySurfaceClassName = "border-[1px] border-white bg-background shadow-floating";
+
+/**
+ * A modal dialog with an accessible title and description, closed by Escape, the close button or the backdrop.
+ * Phones get a sheet rising from the bottom edge; wider screens get a centered panel.
+ */
 export function Dialog({
     title,
     description,
@@ -24,22 +30,21 @@ export function Dialog({
             }}
         >
             <DialogPrimitive.Portal>
-                <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-black/60" />
-                <DialogPrimitive.Content className="fixed inset-x-0 bottom-0 z-50 max-h-[90dvh] overflow-y-auto rounded-t-2xl border border-white/10 bg-zinc-900 p-5 text-zinc-200 shadow-xl sm:inset-auto sm:top-1/2 sm:left-1/2 sm:w-full sm:max-w-md sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl">
-                    <div className="mb-4 flex items-start justify-between gap-4">
-                        <div className="space-y-1">
-                            <DialogPrimitive.Title className="text-base font-semibold text-zinc-50">
+                <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-black/30 motion-safe:animate-fade-in" />
+                <DialogPrimitive.Content
+                    className={`${overlaySurfaceClassName} fixed inset-x-0 bottom-0 z-50 max-h-[90dvh] overflow-y-auto rounded-t-overlay border-b-0 px-5 pt-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-14 text-foreground max-sm:motion-safe:animate-sheet-enter sm:inset-auto sm:top-1/2 sm:left-1/2 sm:w-full sm:max-w-md sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-overlay sm:border-b-[1px] sm:px-6 sm:pt-5 sm:pb-6 sm:motion-safe:animate-fade-in`}
+                >
+                    <div className="mb-5 flex items-start justify-between gap-4">
+                        <div className="min-w-0 space-y-1 pt-1.5">
+                            <DialogPrimitive.Title className="text-16 font-semibold text-foreground">
                                 {title}
                             </DialogPrimitive.Title>
-                            <DialogPrimitive.Description className="text-sm text-zinc-400">
+                            <DialogPrimitive.Description className="text-13 text-text-3">
                                 {description}
                             </DialogPrimitive.Description>
                         </div>
-                        <DialogPrimitive.Close
-                            aria-label="Close"
-                            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-zinc-400 outline-none hover:bg-white/10 hover:text-zinc-100 focus-visible:ring-2 focus-visible:ring-emerald-400"
-                        >
-                            <X aria-hidden="true" className="size-4" />
+                        <DialogPrimitive.Close aria-label="Close" className={`${iconButtonClassName} -mr-2`}>
+                            <X aria-hidden="true" />
                         </DialogPrimitive.Close>
                     </div>
                     {children}

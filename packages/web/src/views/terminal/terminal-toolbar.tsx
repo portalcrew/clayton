@@ -32,7 +32,7 @@ export function TerminalToolbar({
     readonly onFiles: () => void;
 }) {
     return (
-        <header className="flex min-w-0 items-center gap-2 border-b border-white/10 px-2 py-1 text-sm sm:px-3">
+        <header className="flex min-w-0 items-center gap-2 px-2 py-1.5 sm:px-3">
             <div className="min-w-0 flex-1">
                 <SharedTerminalMenu
                     presentation={presentation}
@@ -45,7 +45,7 @@ export function TerminalToolbar({
                     type="button"
                     onClick={onFiles}
                     title="Files"
-                    className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-lg px-3 text-zinc-300 outline-none hover:bg-white/10 hover:text-zinc-50 focus-visible:ring-2 focus-visible:ring-emerald-400"
+                    className="inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center gap-1.5 rounded-full border-[1px] border-white bg-surface-subtle px-3.5 text-13 font-medium text-text-2 shadow-[0_2px_6px_rgba(23,30,36,0.08),0_10px_28px_rgba(23,30,36,0.14)] outline-none transition-colors duration-150 hover:text-foreground active:bg-fill-3 pointer-coarse:min-h-11 pointer-coarse:min-w-11 max-sm:px-0"
                 >
                     <FolderOpen aria-hidden="true" className="size-4" />
                     <span className="max-sm:sr-only">Files</span>
@@ -77,13 +77,13 @@ function SharedTerminalMenu({
                 onRename={computer.startRename}
                 onDevices={onDevices}
             />
-            <div className="flex flex-wrap items-center gap-x-3 px-2 text-xs text-zinc-400">
+            <div className="flex flex-wrap items-center gap-x-3 pl-[50px] text-12 text-text-3">
                 <span>Shared terminal</span>
                 {managementId === null ? null : (
                     <Link
                         to="/computer/$computerId"
                         params={{ computerId: managementId }}
-                        className="flex min-h-8 items-center rounded-sm text-emerald-300 underline outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                        className="flex min-h-8 items-center rounded-sm font-medium text-primary outline-none hover:underline"
                     >
                         Your terminals
                     </Link>

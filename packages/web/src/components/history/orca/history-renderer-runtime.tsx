@@ -40,12 +40,10 @@ export function OrcaSavedNotice({
         return (
             <TranscriptDisclosure
                 disclosureKey={["summary", messageId].join(":")}
-                className="my-1 min-w-0 rounded-md bg-white/4 px-2.5 py-1.5"
+                className="my-1 min-w-0 rounded-md bg-fill-2 px-2.5 py-1.5"
             >
-                <summary className="cursor-pointer break-words text-xs text-zinc-400 focus-visible:outline-emerald-400">
-                    Context summary
-                </summary>
-                <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap text-xs text-zinc-300 [overflow-wrap:anywhere]">
+                <summary className="cursor-pointer break-words text-xs text-text-3">Context summary</summary>
+                <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap text-xs text-text-2 [overflow-wrap:anywhere]">
                     {block.text}
                 </pre>
             </TranscriptDisclosure>
@@ -109,7 +107,7 @@ export function OrcaButton({
         <button
             {...props}
             className={cn(
-                "inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-zinc-300 hover:bg-white/10 focus-visible:outline-emerald-400",
+                "inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-text-2 hover:bg-fill-2",
                 className,
             )}
         />

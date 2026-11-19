@@ -2,7 +2,8 @@ import type { ManagementState } from "@clayton/client";
 import { type LucideIcon, Pencil, Plus, Share2, SquareTerminal, X } from "lucide-react";
 import { useStore } from "zustand";
 import { NameForm } from "../../components/terminal/name-form.tsx";
-import { Button } from "../../components/ui/button.tsx";
+import { Alert } from "../../components/ui/alert.tsx";
+import { Button, iconButtonClassName } from "../../components/ui/button.tsx";
 import { Dialog } from "../../components/ui/dialog.tsx";
 import { Notice } from "../../components/ui/notice.tsx";
 import { SplitPanes } from "../../components/ui/split-panes.tsx";
@@ -46,7 +47,7 @@ export function ComputerPage({ store }: { readonly store: TerminalManagementStor
         run,
     } = store.getState();
     if (phase.kind === "connecting") {
-        return <Notice title="Connecting to the computer…" />;
+        return <Notice title="Connecting to the computer…" pending />;
     }
     if (phase.kind === "failed") {
         return <Notice title={phase.message} action={<Button onClick={open}>Try again</Button>} />;
@@ -97,11 +98,15 @@ export function ComputerPage({ store }: { readonly store: TerminalManagementStor
         const selected = pane.kind === "terminals" ? phase.selected[id] : null;
         const label = id === "first" ? "First pane" : "Second pane";
         return (
-            <section id={`workspace-${id}`} aria-label={label} className="flex min-h-0 min-w-0 flex-col bg-[#0b0d10]">
-                <div className="flex shrink-0 items-center gap-2 border-b border-white/10 px-3 py-1.5">
+            <section
+                id={`workspace-${id}`}
+                aria-label={label}
+                className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-md bg-background shadow-module"
+            >
+                <div className="flex shrink-0 items-center gap-1 px-2 pt-2">
                     <select
                         aria-label={label}
-                        className="min-h-9 min-w-0 rounded border border-white/15 bg-zinc-950 px-2 text-sm text-zinc-200 focus-visible:outline-emerald-400"
+                        className="select-chevron min-h-9 min-w-0 cursor-pointer appearance-none rounded-full border-0 bg-fill-2 py-0 pr-8 pl-3.5 text-13 font-medium text-foreground transition-colors duration-150 hover:bg-fill-3 pointer-coarse:min-h-11"
                         value={selected === null ? pane.kind : `terminal:${selected.id}`}
                         onChange={(event) => {
                             const value = event.currentTarget.value;
@@ -155,8 +160,8 @@ export function ComputerPage({ store }: { readonly store: TerminalManagementStor
         );
     };
     return (
-        <div className="flex h-dvh flex-col bg-[#0b0d10] text-zinc-200">
-            <header className="flex shrink-0 items-center gap-2 border-b border-white/10 bg-[#101317] px-3 py-1.5">
+        <div className="flex h-dvh flex-col bg-sidebar text-foreground">
+            <header className="flex shrink-0 items-center gap-2 px-2 py-1.5 sm:px-3">
                 <h1 className="sr-only">Computer workspace</h1>
                 <div className="min-w-0 flex-1">
                     <ComputerMenu
@@ -177,16 +182,18 @@ export function ComputerPage({ store }: { readonly store: TerminalManagementStor
                 </Button>
             </header>
             {reconnecting && (
-                <p role="status" className="shrink-0 border-b border-white/10 px-3 py-2 text-sm text-amber-200">
+                <Alert tone="warning" role="status" className="mx-2 mb-2 shrink-0 sm:mx-3">
                     Reconnecting to the computer…
-                </p>
+                </Alert>
             )}
             {phase.problem === null ? null : (
-                <p role="alert" className="px-3 py-2 text-sm text-amber-200">
+                <Alert tone="warning" role="alert" className="mx-2 mb-2 shrink-0 sm:mx-3">
                     {phase.problem}
-                </p>
+                </Alert>
             )}
-            <SplitPanes first={workspacePane("first")} second={workspacePane("second")} />
+            <div className="flex min-h-0 flex-1 px-2 pb-2 sm:px-3 sm:pb-3">
+                <SplitPanes first={workspacePane("first")} second={workspacePane("second")} />
+            </div>
             {renaming === null || renameTarget === undefined ? null : (
                 <Dialog
                     title="Rename terminal"
@@ -223,14 +230,20 @@ export function ComputerPage({ store }: { readonly store: TerminalManagementStor
                     onClose={dismissDialog}
                 >
                     {phase.dialog.kind === "detecting-shells" ? (
-                        <p role="status">Checking installed shells…</p>
+                        <p role="status" className="text-13 text-text-3">
+                            Checking installed shells…
+                        </p>
                     ) : phase.dialog.kind === "shell-probe-unsupported" ? (
-                        <p>
-                            Update Clayton on this computer with <code>npx @portalcrew/clayton@latest restart</code>.
+                        <p className="text-13 text-text-2">
+                            Update Clayton on this computer with{" "}
+                            <code className="font-mono text-12 text-foreground">
+                                npx @portalcrew/clayton@latest restart
+                            </code>
+                            .
                         </p>
                     ) : phase.dialog.kind === "shell-probe-failed" ? (
-                        <div>
-                            <p>Could not check installed shells.</p>
+                        <div className="space-y-3">
+                            <p className="text-13 text-destructive">Could not check installed shells.</p>
                             <Button
                                 variant="secondary"
                                 onClick={() =>
@@ -243,13 +256,19 @@ export function ComputerPage({ store }: { readonly store: TerminalManagementStor
                             </Button>
                         </div>
                     ) : phase.dialog.choices.length === 0 ? (
-                        <p>No supported shells were detected.</p>
+                        <p className="text-13 text-text-3">No supported shells were detected.</p>
                     ) : (
-                        <div className="grid gap-2">
+                        <div className="grid gap-0.5">
                             {phase.dialog.choices.map(({ id, label, request }) => (
-                                <Button key={id} variant="secondary" onClick={() => run(request)}>
+                                <button
+                                    key={id}
+                                    type="button"
+                                    className="flex min-h-10 items-center gap-2.5 rounded-[16px] px-3 text-left text-14 font-medium text-text-2 outline-none transition-colors duration-150 hover:bg-fill-2 hover:text-foreground active:bg-fill-3 pointer-coarse:min-h-11"
+                                    onClick={() => run(request)}
+                                >
+                                    <SquareTerminal aria-hidden="true" className="size-4 shrink-0 text-text-3" />
                                     {label}
-                                </Button>
+                                </button>
                             ))}
                         </div>
                     )}
@@ -289,19 +308,22 @@ function TerminalList({
     readonly onClose: (id: string) => void;
 }) {
     return (
-        <div className="h-full overflow-auto p-3">
-            {terminals.length === 0 ? <p className="py-4 text-sm text-zinc-400">No terminals yet.</p> : null}
-            <nav aria-label="Terminals" className="divide-y divide-white/10">
+        <div className="h-full overflow-auto px-2 py-2">
+            {terminals.length === 0 ? <p className="px-3 py-4 text-13 text-text-3">No terminals yet.</p> : null}
+            <nav aria-label="Terminals" className="space-y-0.5">
                 {terminals.map(({ id, label }) => (
-                    <div key={id} className="flex min-w-0 items-center gap-1 py-1">
+                    <div
+                        key={id}
+                        className="group/row flex min-w-0 items-center gap-0.5 rounded-[16px] pr-1 transition-colors duration-150 hover:bg-fill-2"
+                    >
                         <button
                             type="button"
-                            className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 text-left text-sm outline-none hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-400"
+                            className="flex min-h-10 min-w-0 flex-1 items-center gap-2.5 rounded-[16px] px-3 text-left text-14 font-medium text-text-2 outline-none group-hover/row:text-foreground disabled:opacity-50 pointer-coarse:min-h-11"
                             disabled={pending}
                             title={label}
                             onClick={() => onSelect(id)}
                         >
-                            <SquareTerminal aria-hidden="true" className="size-4 shrink-0" />
+                            <SquareTerminal aria-hidden="true" className="size-4 shrink-0 text-text-3" />
                             <span className="truncate">{label}</span>
                         </button>
                         <TerminalAction label={`Rename ${label}`} icon={Pencil} onClick={() => onRename(id)} />
@@ -334,11 +356,11 @@ function TerminalAction({
             type="button"
             aria-label={label}
             title={label}
-            className="grid min-h-11 min-w-11 shrink-0 place-items-center rounded-lg text-zinc-400 outline-none hover:bg-white/10 hover:text-zinc-50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-400"
+            className={iconButtonClassName}
             disabled={disabled}
             onClick={onClick}
         >
-            <Icon aria-hidden="true" className="size-4" />
+            <Icon aria-hidden="true" />
         </button>
     );
 }

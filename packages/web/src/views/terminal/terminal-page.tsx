@@ -2,8 +2,10 @@ import { useStore } from "zustand";
 import { ComposeBar } from "../../components/terminal/compose-bar.tsx";
 import { KeyBar } from "../../components/terminal/key-bar.tsx";
 import { TerminalSurface, type TerminalSurfaceProps } from "../../components/terminal/terminal-surface.tsx";
+import { Alert, alertSurfaceClassName } from "../../components/ui/alert.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import { Notice } from "../../components/ui/notice.tsx";
+import { cn } from "../../components/utils/class-names.ts";
 import { formatMoment } from "../../components/utils/time.ts";
 import type {
     DeviceAccessView,
@@ -47,8 +49,8 @@ export function TerminalPage({
         <div
             className={
                 presentation.kind === "standalone"
-                    ? "flex h-dvh flex-col bg-[#0b0d10] text-zinc-200"
-                    : "flex h-full flex-col"
+                    ? "flex h-dvh flex-col bg-background text-foreground"
+                    : "flex h-full flex-col bg-background"
             }
         >
             {presentation.kind === "standalone" ? (
@@ -63,7 +65,7 @@ export function TerminalPage({
                     <AccessReminder access={access} />
                 </>
             ) : null}
-            <main className="min-h-0 flex-1">
+            <main className={presentation.kind === "standalone" ? "min-h-0 flex-1 px-2 sm:px-3" : "min-h-0 flex-1 p-2"}>
                 <PhaseContent
                     phase={phase}
                     onRetry={retry}
@@ -81,7 +83,7 @@ export function TerminalPage({
             ) : null}
             {showInput ? (
                 <div className="shrink-0" inert={!typing}>
-                    {composer.open ? <ComposeBar onSend={sendComposed} className="border-t border-white/10" /> : null}
+                    {composer.open ? <ComposeBar onSend={sendComposed} /> : null}
                     <KeyBar onKey={input} composerOpen={composer.open} onToggleComposer={toggleComposer} />
                 </div>
             ) : null}
@@ -102,7 +104,7 @@ function LinesConfirmation({
     return (
         <section
             aria-label="Confirm sending lines"
-            className="space-y-2 border-t border-amber-400/20 bg-amber-400/10 px-3 py-2 text-sm text-amber-100"
+            className={cn(alertSurfaceClassName("warning"), "mx-2 mt-2 space-y-3 px-4 py-3")}
         >
             <p>
                 This program does not accept pasted text, so each of these {lines.length} lines runs on its own, as if
@@ -123,9 +125,9 @@ function AccessReminder({ access }: { readonly access: DeviceAccessView }) {
         return null;
     }
     return (
-        <p role="status" className="border-b border-amber-400/20 bg-amber-400/10 px-3 py-2 text-sm text-amber-200">
+        <Alert tone="warning" role="status" className="mx-2 mb-2 sm:mx-3">
             Access on this device ends {formatMoment(access.until)}. To keep using this terminal, ask for a new link.
-        </p>
+        </Alert>
     );
 }
 
@@ -159,12 +161,12 @@ function PhaseContent({
     switch (phase.kind) {
         case "opening":
         case "connecting":
-            return <Notice title="Connecting to the terminal…" />;
+            return <Notice title="Connecting to the terminal…" pending />;
         case "host-offline":
             return (
                 <Notice title="The terminal is not shared right now">
-                    Run <code className="font-mono text-zinc-200">npx @portalcrew/clayton@latest share</code> on the
-                    computer again. This page connects as soon as it is back.
+                    Run <code className="font-mono text-13 text-foreground">npx @portalcrew/clayton@latest share</code>{" "}
+                    on the computer again. This page connects as soon as it is back.
                 </Notice>
             );
         case "live":
@@ -175,12 +177,12 @@ function PhaseContent({
                     {phase.kind === "reconnecting" ? (
                         <p
                             role="status"
-                            className="pointer-events-none absolute right-3 top-3 rounded bg-zinc-900 px-3 py-2 text-sm"
+                            className="pointer-events-none absolute top-3 right-3 rounded-full border-[1px] border-white bg-white/90 px-3 py-1.5 text-13 font-medium text-text-2 shadow-floating backdrop-blur-[80px] motion-safe:animate-delayed-reveal"
                         >
                             Reconnecting…
                         </p>
                     ) : phase.exitCode === null ? null : (
-                        <div className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-4 bg-zinc-900/95 px-4 py-3 text-sm">
+                        <div className="absolute inset-x-3 bottom-3 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 rounded-md border-[1px] border-white bg-white/95 px-4 py-3 text-13 text-foreground shadow-floating backdrop-blur-[80px]">
                             <span>The program exited with code {phase.exitCode}.</span>
                             <Button onClick={onRetry}>Reconnect</Button>
                         </div>

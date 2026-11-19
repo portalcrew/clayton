@@ -53,7 +53,7 @@ export const SavedTranscript = memo(function SavedTranscript({
                             return (
                                 <section
                                     aria-label={turn.hasPrompt ? "Conversation turn" : "Earlier activity"}
-                                    className="border-t border-white/10 pt-3"
+                                    className="border-t border-black/[0.06] pt-3"
                                 >
                                     <TurnRows
                                         turn={turn}
@@ -169,7 +169,7 @@ function SavedMessage({
     return (
         <div className="min-w-0">
             {row.role === "assistant" && prose.length > 0 && (
-                <p className="mb-0.5 text-xs font-medium text-zinc-400">{context.agentName}</p>
+                <p className="mb-0.5 text-xs font-medium text-text-3">{context.agentName}</p>
             )}
             {body}
             {extras}
@@ -226,7 +226,7 @@ function ExtraBlock({
             });
         case "attachment":
         case "unknown":
-            return <p className="break-words text-xs text-zinc-400">{block.label}</p>;
+            return <p className="break-words text-xs text-text-3">{block.label}</p>;
         case "text":
             return null;
     }

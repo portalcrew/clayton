@@ -18,7 +18,7 @@ const grammars = {
 };
 
 const core = createHighlighterCore({
-    themes: [import("shiki/themes/github-dark.mjs")],
+    themes: [import("shiki/themes/github-light.mjs")],
     langs: [],
     engine: createJavaScriptRegexEngine(),
 });
@@ -35,5 +35,5 @@ export async function highlightTranscript(code: string, language: HighlightLangu
     await registration;
     signal.throwIfAborted();
     const lang = language === "bash" ? "shellscript" : language;
-    return highlighter.codeToTokens(code, { lang, theme: "github-dark" }).tokens;
+    return highlighter.codeToTokens(code, { lang, theme: "github-light" }).tokens;
 }

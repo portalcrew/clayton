@@ -1,6 +1,6 @@
 import { cn } from "../utils/class-names.ts";
 
-/** A labelled set of mutually exclusive options, shown as segmented buttons over native radio inputs. */
+/** A labelled set of mutually exclusive options, shown as a segmented control over native radio inputs. */
 export function ChoiceGroup<const T extends string>({
     legend,
     name,
@@ -16,16 +16,16 @@ export function ChoiceGroup<const T extends string>({
 }) {
     return (
         <fieldset>
-            <legend className="mb-2 text-sm font-medium text-zinc-100">{legend}</legend>
-            <div className="grid auto-cols-fr grid-flow-col gap-1.5">
+            <legend className="mb-2 text-13 font-medium text-foreground">{legend}</legend>
+            <div className="grid auto-cols-fr grid-flow-col gap-0.5 rounded-full bg-fill-2 p-0.5">
                 {options.map((option) => (
                     <label
                         key={option.value}
                         className={cn(
-                            "cursor-pointer rounded-lg border px-2 py-1.5 text-center text-sm has-focus-visible:ring-2 has-focus-visible:ring-emerald-400",
+                            "flex min-h-8 cursor-pointer items-center justify-center rounded-full px-2 text-center text-13 font-medium transition-colors duration-150 pointer-coarse:min-h-10 has-focus-visible:shadow-[var(--focus-ring-shadow)]",
                             option.value === value
-                                ? "border-emerald-400 bg-emerald-400/10 text-emerald-200"
-                                : "border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10",
+                                ? "bg-white text-foreground shadow-[0_1px_3px_rgba(0,0,0,0.08)]"
+                                : "text-text-3 hover:text-foreground",
                         )}
                     >
                         <input

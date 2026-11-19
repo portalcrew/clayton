@@ -1,6 +1,7 @@
 import { ArrowUp, TextCursorInput } from "lucide-react";
 import { type KeyboardEvent, useRef, useState } from "react";
 import { cn } from "../utils/class-names.ts";
+import { usePress } from "../utils/use-press.ts";
 
 const MAX_HISTORY = 50;
 
@@ -51,6 +52,9 @@ export function ComposeBar({
         }
     };
 
+    const sendWithoutEnter = usePress(() => send(false));
+    const sendWithEnter = usePress(() => send(true));
+
     return (
         <div className={cn("px-2 pt-1.5", className)}>
             <div className="flex items-end gap-1 rounded-[24px] border-[1px] border-white bg-white p-1.5 shadow-module transition-shadow duration-150 has-[textarea:focus-visible]:shadow-[var(--focus-ring-shadow),0_6px_56px_rgba(0,0,0,0.06)]">
@@ -71,8 +75,7 @@ export function ComposeBar({
                     type="button"
                     aria-label="Send without Enter"
                     title="Send without Enter"
-                    onPointerDown={(event) => event.preventDefault()}
-                    onClick={() => send(false)}
+                    {...sendWithoutEnter}
                     className="inline-flex size-9 shrink-0 items-center justify-center rounded-full text-text-2 transition-colors duration-150 hover:bg-accent hover:text-foreground active:bg-fill-4 pointer-coarse:size-11"
                 >
                     <TextCursorInput aria-hidden="true" className="size-4" />
@@ -81,8 +84,7 @@ export function ComposeBar({
                     type="button"
                     aria-label="Send"
                     title="Send and press Enter"
-                    onPointerDown={(event) => event.preventDefault()}
-                    onClick={() => send(true)}
+                    {...sendWithEnter}
                     disabled={text.length === 0}
                     className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-foreground text-background transition-colors duration-150 hover:bg-foreground/85 active:bg-foreground/75 disabled:bg-fill-3 disabled:text-text-4 pointer-coarse:size-11"
                 >

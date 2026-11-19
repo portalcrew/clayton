@@ -1,4 +1,4 @@
-import { startLocalRelay, startSharedTerminal } from "@clayton/test-support";
+import { startLocalRelay, startSharedTerminal, testShell } from "@clayton/test-support";
 import { expect, type Page, test } from "@playwright/test";
 
 async function swipeTerminal(page: Page, beforeRelease?: () => Promise<void>): Promise<void> {
@@ -30,7 +30,7 @@ async function swipeTerminal(page: Page, beforeRelease?: () => Promise<void>): P
     }
 }
 
-test("Given a shell with history on a phone, When I drag the terminal, Then I can read earlier rows without focusing input", async ({
+test("Given a shell with history on a phone, When I drag or tap the terminal, Then I read earlier rows without the keyboard until I choose to type", async ({
     page,
     hasTouch,
 }) => {
@@ -47,6 +47,7 @@ test("Given a shell with history on a phone, When I drag the terminal, Then I ca
         const latest = page.getByRole("button", { name: "Back to latest output" });
         await expect(surface).toContainText("touch-row-599");
         await expect(surface.locator("textarea")).not.toBeFocused();
+        await expect(surface.locator("textarea")).toHaveAttribute("inputmode", "none");
         const firstRow = async () => {
             const text = await surface.locator(".xterm-rows").textContent();
             return Number(/touch-row-(\d+)/u.exec(text ?? "")?.[1]);
@@ -67,8 +68,16 @@ test("Given a shell with history on a phone, When I drag the terminal, Then I ca
         await expect(surface).toContainText("live-output");
         await expect(surface).toContainText("touch-row-599");
         await expect(surface.locator("textarea")).not.toBeFocused();
+        const input = surface.locator("textarea");
         await surface.locator(".xterm-screen").tap();
-        await expect(surface.locator("textarea")).toBeFocused();
+        await expect(input).toHaveAttribute("inputmode", "none");
+        await expect(input).toHaveJSProperty("readOnly", true);
+        const typeInTerminal = page.getByRole("button", { name: "Type in terminal" });
+        await typeInTerminal.tap();
+        await expect(input).toBeFocused();
+        await expect(input).toHaveAttribute("inputmode", "text");
+        await expect(input).toHaveJSProperty("readOnly", false);
+        await expect(typeInTerminal).toHaveAttribute("aria-pressed", "true");
     } finally {
         await relay.close();
     }
@@ -110,6 +119,40 @@ test("Given a full-screen TUI on a phone, When I drag, Then xterm sends its curs
         await expect(surface).toContainText("SGR mouse wheel up");
         await expect(page.getByRole("button", { name: "Back to latest output" })).toHaveCount(0);
         await expect(surface.locator("textarea")).not.toBeFocused();
+    } finally {
+        await relay.close();
+    }
+});
+
+test("Given the compose box open on a phone, When the keyboard closes as I tap Send, Then the terminal still runs my text", async ({
+    page,
+    hasTouch,
+}) => {
+    test.skip(!hasTouch, "This journey requires a touch device");
+    const relay = await startLocalRelay({ built: true });
+    try {
+        await using shared = await startSharedTerminal(relay.origin, testShell.command);
+        await page.goto(shared.link.href);
+        const composer = page.getByRole("textbox", { name: "Message to the terminal" });
+        await composer.tap();
+        await composer.fill(testShell.printSum("tapped", 2, 3));
+        const send = await page.getByRole("button", { name: "Send", exact: true }).boundingBox();
+        const viewport = page.viewportSize();
+        if (send === null || viewport === null) {
+            throw new Error("Expected a visible send button");
+        }
+        const client = await page.context().newCDPSession(page);
+        const point = { x: send.x + send.width / 2, y: send.y + send.height / 2 };
+        try {
+            await client.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+            // A phone keyboard closing under the finger grows the page and moves the button away from the touch.
+            await page.setViewportSize({ width: viewport.width, height: viewport.height + 280 });
+            await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        } finally {
+            await client.detach();
+        }
+        await expect(page.getByTestId("terminal-surface")).toContainText("tapped-5");
+        await expect(composer).toHaveValue("");
     } finally {
         await relay.close();
     }

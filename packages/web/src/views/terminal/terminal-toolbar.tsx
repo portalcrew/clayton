@@ -11,7 +11,12 @@ import { RenameComputerDialog } from "./rename-computer-dialog.tsx";
 import { StatusBadge } from "./terminal-status.tsx";
 
 export type TerminalPresentation =
-    | { readonly kind: "embedded"; readonly onReconnect: () => void }
+    | {
+          readonly kind: "embedded";
+          readonly onReconnect: () => void;
+          /** A phone's workspace types through one input sheet at the bottom of the screen. */
+          readonly inputInSheet: boolean;
+      }
     | {
           readonly kind: "standalone";
           readonly navigation: ComputerNavigationStore;

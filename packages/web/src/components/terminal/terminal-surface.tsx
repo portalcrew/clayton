@@ -3,7 +3,7 @@ import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { attachTerminalScrollIntentTracking } from "virtual:clayton-orca-terminal";
 import { TERMINAL_SCROLLBACK_ROWS, type TerminalSize } from "@clayton/client";
-import { Keyboard } from "lucide-react";
+import { Type } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { dataTestId } from "../../data-testid.ts";
 import type { TerminalSink } from "../../view-models/terminal/terminal-store.ts";
@@ -155,7 +155,7 @@ export function TerminalSurface({ bindSink, onInput, onViewportSize }: TerminalS
                     }}
                     className="absolute top-3 right-3 inline-flex size-11 items-center justify-center rounded-full border-[1px] border-white/10 bg-white/10 text-white/70 backdrop-blur-[20px] transition-colors duration-150 active:bg-white/20 aria-pressed:border-white aria-pressed:bg-white aria-pressed:text-foreground"
                 >
-                    <Keyboard aria-hidden="true" className="size-[18px]" />
+                    <Type aria-hidden="true" className="size-[18px]" />
                 </button>
             )}
             {readingHistory ? (

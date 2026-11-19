@@ -47,7 +47,13 @@ export function ComputerMenu({
                         : "flex min-h-11 min-w-0 max-w-full items-center gap-2.5 rounded-[16px] py-1 pr-2.5 pl-2 text-left outline-none transition-colors duration-150 hover:bg-fill-2 data-[state=open]:bg-fill-2"
                 }
             >
-                <span className="flex size-8 shrink-0 items-center justify-center rounded-full border-[1px] border-white bg-white text-text-2 shadow-[0_1px_3px_rgba(23,30,36,0.08)] [&_svg]:size-4">
+                <span
+                    className={
+                        compact
+                            ? "flex size-8 shrink-0 items-center justify-center text-text-2 [&_svg]:size-4"
+                            : "flex size-8 shrink-0 items-center justify-center rounded-full border-[1px] border-white bg-white text-text-2 shadow-[0_1px_3px_rgba(23,30,36,0.08)] [&_svg]:size-4"
+                    }
+                >
                     <Monitor aria-hidden="true" />
                 </span>
                 {compact ? null : (

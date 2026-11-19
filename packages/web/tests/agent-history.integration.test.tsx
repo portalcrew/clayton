@@ -115,7 +115,7 @@ test.each([
             expect(read.getAttribute("aria-expanded")).toBe("true");
             expect(within(dialog).getByText("File is absent.")).toBeTruthy();
             expect(savedConversation.queryByText("An older question.")).toBeNull();
-            await app.user.click(within(dialog).getByRole("button", { name: "Load older messages" }));
+            await app.user.click(within(dialog).getByRole("button", { name: "Load earlier messages" }));
             expect(await savedConversation.findByText("An older question.")).toBeTruthy();
             expect(within(dialog).getAllByText("Explain this project.")).toHaveLength(1);
             await appendFile(
@@ -131,7 +131,8 @@ test.each([
                 JSON.stringify({ type: "assistant", message: { content: "The file was rewritten." } }).concat("\n"),
             );
             expect(await within(dialog).findByText("The file was rewritten.")).toBeTruthy();
-            expect(savedConversation.queryByText("An older question.")).toBeNull();
+            const rewrittenConversation = within(within(dialog).getByRole("list", { name: "Saved conversation" }));
+            expect(rewrittenConversation.queryByText("An older question.")).toBeNull();
         } finally {
             cleanup();
             window.localStorage.clear();
@@ -256,10 +257,10 @@ test("Given active and archived Codex rollouts, When I open Codex history, Then 
         expect(messages.getByText("This is a Codex response.")).toBeTruthy();
         expect(messages.getByText("Reply from a completed Codex turn.")).toBeTruthy();
         expect(messages.queryByText("This is the earlier Codex reply.")).toBeNull();
-        await app.user.click(dialog.getByRole("button", { name: "Load older messages" }));
+        await app.user.click(dialog.getByRole("button", { name: "Load earlier messages" }));
         expect(await messages.findByText("This is the earlier Codex reply.", {}, { timeout: 5_000 })).toBeTruthy();
         expect(messages.getAllByText("Explain the rollout.")).toHaveLength(1);
-        expect(dialog.queryByRole("button", { name: "Load older messages" })).toBeNull();
+        expect(dialog.queryByRole("button", { name: "Load earlier messages" })).toBeNull();
         expect(dialog.queryByRole("button", { name: "Reasoning" })).toBeNull();
         const activity = dialog.getByText("Used 1 tool");
         expect(activity.closest("button")?.getAttribute("aria-expanded")).toBe("false");
@@ -613,7 +614,7 @@ test("Given Orca AI Vault JSONL formats, When I switch Agent panes, Then each sh
             expect((await conversation.findByText("saved reply")).tagName).toBe("STRONG");
             if (fixture.id === "copilot") {
                 expect(conversation.queryByText("What did we save?")).toBeNull();
-                await app.user.click(history.getByRole("button", { name: "Load older messages" }));
+                await app.user.click(history.getByRole("button", { name: "Load earlier messages" }));
                 expect(await conversation.findByText("What did we save?")).toBeTruthy();
                 await appendFile(
                     join(directory.path, fixture.path),
@@ -669,10 +670,10 @@ test("Given an OpenCode WAL transcript, When I load older messages, Then the row
         expect(newest).toBeTruthy();
         expect(history.getByText("This part of the chat was too large to show.")).toBeTruthy();
         expect(history.queryByText("Saved message 0")).toBeNull();
-        await app.user.click(history.getByRole("button", { name: "Load older messages" }));
+        await app.user.click(history.getByRole("button", { name: "Load earlier messages" }));
         expect(await history.findByText("Saved message 0", {}, { timeout: 5000 })).toBeTruthy();
         expect(history.getAllByText("Saved message 21")).toHaveLength(1);
-        expect(history.queryByRole("button", { name: "Load older messages" })).toBeNull();
+        expect(history.queryByRole("button", { name: "Load earlier messages" })).toBeNull();
     } finally {
         cleanup();
         window.localStorage.clear();
@@ -731,7 +732,7 @@ test("Given an OpenCode 2 WAL transcript, When I load older messages, Then the s
         await app.user.click(reasoning);
         expect(history.getByText("Saved reasoning from OpenCode 2.")).toBeTruthy();
         expect(history.queryByText("OpenCode 2 message 1")).toBeNull();
-        await app.user.click(history.getByRole("button", { name: "Load older messages" }));
+        await app.user.click(history.getByRole("button", { name: "Load earlier messages" }));
         expect(await history.findByText("OpenCode 2 message 1", {}, { timeout: 5000 })).toBeTruthy();
         expect(history.getAllByText("OpenCode 2 message 22")).toHaveLength(1);
     } finally {

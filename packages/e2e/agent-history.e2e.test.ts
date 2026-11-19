@@ -284,6 +284,109 @@ test("Given a long saved conversation, When I scroll across it, Then only nearby
     }
 });
 
+test("Given Codex history across compacted windows, When I scroll up, Then older messages arrive without moving my reading position", async ({
+    page,
+    hasTouch,
+}) => {
+    const relay = await startLocalRelay({ built: true });
+    await using home = await temporaryStateDirectory();
+    const state = join(home.path, "state");
+    const folder = join(home.path, ".codex", "sessions");
+    const path = join(folder, "rollout-scroll.jsonl");
+    const question = (text: string) => [
+        { type: "event_msg", payload: { type: "user_message", message: text } },
+        { type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text }] } },
+    ];
+    const reply = (text: string) => ({
+        type: "response_item",
+        payload: { type: "message", role: "assistant", content: [{ type: "output_text", text }] },
+    });
+    const lines = (rows: readonly unknown[]) =>
+        rows
+            .map((row) => JSON.stringify(row))
+            .join("\n")
+            .concat("\n");
+    try {
+        await mkdir(folder, { recursive: true });
+        await writeFile(
+            path,
+            lines([
+                { type: "session_meta", payload: { id: "scroll", cwd: "/dev/scroll-test" } },
+                ...Array.from({ length: 16 }, (_, n) => [
+                    ...question(`Earlier question ${n}`),
+                    reply(`Earlier reply ${n}`),
+                ]).flat(),
+                { type: "compacted", payload: { message: "", replacement_history: ["x".repeat(2_300_000)] } },
+                ...Array.from({ length: 35 }, (_, n) => [
+                    ...question(`Recent question ${n}`),
+                    reply(`Recent reply ${n}`),
+                ]).flat(),
+            ]),
+        );
+        const started = await runClayton(["start", "--relay", relay.origin], state, undefined, {
+            ...process.env,
+            HOME: home.path,
+            USERPROFILE: home.path,
+        });
+        expect(started.code).toBe(0);
+        await page.goto(started.stdout.match(/https?:\/\/\S+\/computer\/\S+#\S+/u)?.[0] ?? "");
+        await openAgent(page, "Codex");
+        const history = page.getByRole("region", { name: "Codex history" });
+        await history.getByRole("button", { name: /Earlier question 0/u }).click();
+        const transcript = history.getByRole("region", { name: "Conversation history" });
+        const newest = transcript.getByText("Recent reply 34", { exact: true });
+        await expect(newest).toBeInViewport();
+        await expect(transcript.getByText("Earlier question 0", { exact: true })).toHaveCount(0);
+        await expect(history.getByRole("button", { name: /Load (older|earlier) messages/u })).toHaveCount(0);
+        await transcript.press("Home");
+        const anchor = transcript.getByText("Recent question 0", { exact: true });
+        await expect(anchor).toBeInViewport();
+        // A positive offset after Home proves that the virtualizer compensated for the rows inserted above.
+        await expect.poll(() => transcript.evaluate((element) => element.scrollTop)).toBeGreaterThan(600);
+        await expect(anchor).toBeInViewport();
+        await appendFile(path, lines([reply("Live reply while reading.")]));
+        await expect(anchor).toBeInViewport();
+        await expect(transcript.getByText("Live reply while reading.")).not.toBeInViewport();
+        await transcript.press("Home");
+        await expect(transcript.getByText("Earlier question 0", { exact: true })).toBeInViewport();
+        await history.getByRole("button", { name: "Jump to latest" }).click();
+        await expect(transcript.getByText("Live reply while reading.")).toBeInViewport();
+        await appendFile(path, lines([reply("Live reply while following.")]));
+        await expect(transcript.getByText("Live reply while following.")).toBeInViewport();
+        if (hasTouch) {
+            const box = await transcript.boundingBox();
+            if (box === null) {
+                throw new Error("Expected a visible conversation");
+            }
+            const touch = await page.context().newCDPSession(page);
+            const x = box.x + box.width / 2;
+            try {
+                await touch.send("Input.dispatchTouchEvent", {
+                    type: "touchStart",
+                    touchPoints: [{ x, y: box.y + box.height * 0.2 }],
+                });
+                for (const fraction of [0.35, 0.55, 0.75, 0.9]) {
+                    await touch.send("Input.dispatchTouchEvent", {
+                        type: "touchMove",
+                        touchPoints: [{ x, y: box.y + box.height * fraction }],
+                    });
+                }
+                await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+            } finally {
+                await touch.detach();
+            }
+        } else {
+            await transcript.hover();
+            await page.mouse.wheel(0, -250);
+        }
+        await expect(history.getByRole("button", { name: "Jump to latest" })).toBeVisible();
+        await expect(transcript.getByText("Live reply while following.")).not.toBeInViewport();
+    } finally {
+        await runClayton(["stop"], state);
+        await relay.close();
+    }
+});
+
 test("Given a Gemini document larger than a file chunk, When I open it, Then the browser renders the saved conversation", async ({
     page,
 }) => {
@@ -559,7 +662,7 @@ test("Given an Antigravity CLI transcript and workspace cache, When I open histo
     }
 });
 
-test("Given a ZCode WAL transcript, When I browse older history, Then Orca preserves sequence order and excludes hidden rows", async ({
+test("Given a ZCode WAL transcript, When I scroll to the top, Then Orca preserves sequence order and excludes hidden rows", async ({
     page,
 }) => {
     const relay = await startLocalRelay({ built: true });
@@ -629,7 +732,11 @@ test("Given a ZCode WAL transcript, When I browse older history, Then Orca prese
         await expect(history.getByText("Saved ZCode reply 23", { exact: true })).toBeVisible();
         await expect(history.getByText("Saved ZCode reply 1", { exact: true })).toHaveCount(0);
         await expect(history.getByText("Hidden ZCode reply.")).toHaveCount(0);
-        await history.getByRole("button", { name: "Load older messages" }).click();
+        const transcript = history.getByRole("region", { name: "Conversation history" });
+        await expect(history.getByRole("button", { name: /Load (older|earlier) messages/u })).toHaveCount(0);
+        await transcript.press("Home");
+        await expect(history.getByText("Saved ZCode reply 4", { exact: true })).toBeAttached();
+        await transcript.press("Home");
         await expect(history.getByText("Saved ZCode reply 1", { exact: true })).toBeVisible();
         await expect(history.getByText("Saved ZCode reply 23", { exact: true })).toHaveCount(1);
         await expect(history.getByText("Hidden ZCode reply.")).toHaveCount(0);
@@ -733,7 +840,7 @@ test("Given Hermes profiles on disk and a different daemon environment, When I o
         await expect(history.getByText("Saved Hermes tool output.", { exact: true })).toBeVisible();
         await expect(history.getByText("Original Hermes question.", { exact: true })).toHaveCount(0);
         await expect(history.getByText("Model-only Hermes message.", { exact: true })).toHaveCount(0);
-        await history.getByRole("button", { name: "Load older messages" }).click();
+        await history.getByRole("region", { name: "Conversation history" }).press("Home");
         await expect(history.getByText("Original Hermes question.", { exact: true })).toBeVisible();
         await expect(history.getByText("Reply before compression.", { exact: true })).toBeVisible();
         await expect(history.getByText("Continuation reply 21", { exact: true })).toHaveCount(1);

@@ -21,8 +21,7 @@ export function AgentHistoryPanel({
     readonly onRevealFile: (path: string) => void;
 }) {
     const phase = useStore(store, (state) => state.phase);
-    const { agentLabel, back, loadMoreSessions, openSession, loadOlder, stopOlder, copyText, readImage } =
-        store.getState();
+    const { agentLabel, back, loadMoreSessions, openSession, loadOlder, copyText, readImage } = store.getState();
     return (
         <section aria-label={`${agentLabel} history`} className="flex h-full min-h-0 flex-col bg-[#101317]">
             {phase.kind === "unsupported" && (
@@ -130,37 +129,10 @@ export function AgentHistoryPanel({
                             </div>
                         </div>
                     </div>
-                    {phase.older.kind === "loading" ? (
-                        <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-2 px-3 pt-1">
-                            <span role="status" className="px-1 text-xs text-zinc-400">
-                                {phase.older.scanned === 0
-                                    ? "Searching earlier in this session..."
-                                    : `Searching earlier in this session... ${(phase.older.scanned / (1024 * 1024)).toFixed(1)} MiB scanned`}
-                            </span>
-                            <button type="button" className={control} onClick={stopOlder}>
-                                Stop search
-                            </button>
-                        </div>
-                    ) : (
-                        <>
-                            {phase.offset > 0 && (
-                                <div className="shrink-0 px-3 pt-1">
-                                    <button type="button" className={control} onClick={loadOlder}>
-                                        Load older messages
-                                    </button>
-                                </div>
-                            )}
-                            <p
-                                role="status"
-                                className={phase.offset === 0 ? "shrink-0 px-4 py-1 text-xs text-zinc-400" : "sr-only"}
-                            >
-                                {phase.offset === 0
-                                    ? "Beginning of saved history"
-                                    : phase.older.kind === "found"
-                                      ? "Older messages loaded"
-                                      : ""}
-                            </p>
-                        </>
+                    {phase.older.kind === "failed" && (
+                        <p role="alert" className="px-4 py-2 text-sm text-amber-200">
+                            {phase.older.message}
+                        </p>
                     )}
                     {phase.problem && (
                         <p role="alert" className="px-4 py-2 text-sm text-amber-200">
@@ -174,25 +146,19 @@ export function AgentHistoryPanel({
                             </p>
                         }
                     >
-                        {phase.rows.length === 0 ? (
-                            <p className="px-4 py-2 text-sm text-zinc-400">
-                                {phase.offset > 0
-                                    ? "No messages on this page. Load older messages to continue."
-                                    : "No messages saved in this session yet."}
-                            </p>
-                        ) : (
-                            <TranscriptAssets.Provider
-                                value={{ project: phase.session.project, reveal: onRevealFile, readImage }}
-                            >
-                                <SavedTranscript
-                                    key={phase.session.path}
-                                    rows={phase.rows}
-                                    assistant={agentLabel}
-                                    copyText={copyText}
-                                    olderEntry={phase.older.kind === "found" ? phase.older.entryId : undefined}
-                                />
-                            </TranscriptAssets.Provider>
-                        )}
+                        <TranscriptAssets.Provider
+                            value={{ project: phase.session.project, reveal: onRevealFile, readImage }}
+                        >
+                            <SavedTranscript
+                                key={phase.generation}
+                                rows={phase.rows}
+                                assistant={agentLabel}
+                                copyText={copyText}
+                                hasOlder={phase.offset > 0}
+                                loadingOlder={phase.older.kind === "loading"}
+                                loadOlder={loadOlder}
+                            />
+                        </TranscriptAssets.Provider>
                     </Suspense>
                 </>
             )}

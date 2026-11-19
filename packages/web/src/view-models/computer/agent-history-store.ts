@@ -1,3 +1,4 @@
+import type { NativeChatOlderPageResult } from "virtual:clayton-orca-markdown";
 import type { FileClient, FileSearchEntry } from "@clayton/client";
 import { createStore } from "zustand/vanilla";
 import { type AgentCatalog, readAgentCatalog } from "./agent-catalog-store.ts";
@@ -8,10 +9,11 @@ import { groupSessions, type HistorySession, sessionDetails } from "./history-se
 import { lastDialogueId, type TranscriptRow } from "./transcript.ts";
 
 const sessionBatch = 24;
-type OlderMessages =
+
+type OlderHistory =
     | { readonly kind: "idle" }
-    | { readonly kind: "loading"; readonly scanned: number }
-    | { readonly kind: "found"; readonly entryId: string };
+    | { readonly kind: "loading" }
+    | { readonly kind: "failed"; readonly message: string };
 
 interface HistoryCursor {
     readonly offset: number;
@@ -37,7 +39,8 @@ type HistoryPhase =
           readonly session: HistorySession;
           readonly rows: readonly TranscriptRow[];
           readonly offset: number;
-          readonly older: OlderMessages;
+          readonly older: OlderHistory;
+          readonly generation: number;
           readonly following: boolean;
           readonly problem: string | null;
       }
@@ -52,8 +55,7 @@ interface State {
     readonly open: () => void;
     readonly openSession: (session: HistorySession) => void;
     readonly loadMoreSessions: () => void;
-    readonly loadOlder: () => void;
-    readonly stopOlder: () => void;
+    readonly loadOlder: () => Promise<NativeChatOlderPageResult>;
     readonly close: () => void;
 }
 
@@ -69,6 +71,7 @@ export function createAgentHistoryStore(
     let pending: AbortController | null = null;
     let watching: AbortController | null = null;
     let titles: AbortController | null = null;
+    let generation = 0;
     let listing: SessionList | null = null;
     let initialCatalog = initial;
     return createStore<State>()((set, get) => {
@@ -231,6 +234,7 @@ export function createAgentHistoryStore(
                                 rows,
                                 offset,
                                 older: { kind: "idle" },
+                                generation: ++generation,
                                 following: false,
                                 problem: null,
                             },
@@ -269,6 +273,7 @@ export function createAgentHistoryStore(
                             rows,
                             offset,
                             older: { kind: "idle" },
+                            generation: ++generation,
                             following,
                             problem: null,
                         },
@@ -364,46 +369,50 @@ export function createAgentHistoryStore(
                 }
             }
         };
-        const loadOlder = async () => {
+        const loadOlder = async (): Promise<NativeChatOlderPageResult> => {
             const phase = get().phase;
-            if (phase.kind !== "conversation" || phase.older.kind === "loading" || phase.offset === 0) {
-                return;
+            if (phase.kind !== "conversation" || phase.older.kind === "loading") {
+                return "superseded";
+            }
+            if (phase.offset === 0) {
+                return "exhausted";
             }
             const signal = begin();
-            set({ phase: { ...phase, older: { kind: "loading", scanned: 0 }, problem: null } });
+            set({ phase: { ...phase, older: { kind: "loading" } } });
             const reader = selectHistoryReader(agent);
             let before = phase.offset;
             const seen = new Set([before]);
             try {
-                while (before > 0 && !signal.aborted) {
+                while (!signal.aborted) {
                     const { rows, offset } =
                         reader.kind === "page"
                             ? await reader.readPage(files, phase.session, before, signal)
                             : await readHistoryWindow(files, reader.decode, phase.session.path, before, signal);
-                    const messageId = lastDialogueId(rows);
                     const current = get().phase;
                     if (signal.aborted || current.kind !== "conversation") {
-                        return;
+                        return "superseded";
                     }
                     if (seen.has(offset) || (reader.kind === "window" && offset > before)) {
                         set({
                             phase: {
                                 ...current,
-                                older: { kind: "idle" },
-                                problem: "The search timed out. Load older messages to continue.",
+                                older: { kind: "failed", message: "Could not find more messages. Try again." },
                             },
                         });
-                        return;
+                        return "unchanged";
                     }
-                    const older: OlderMessages =
-                        messageId !== undefined
-                            ? { kind: "found", entryId: messageId }
-                            : offset === 0
-                              ? { kind: "idle" }
-                              : { kind: "loading", scanned: reader.kind === "window" ? phase.offset - offset : 0 };
-                    set({ phase: { ...current, rows: [...rows, ...current.rows], offset, older } });
-                    if (older.kind !== "loading") {
-                        return;
+                    const foundDialogue = lastDialogueId(rows) !== undefined;
+                    const finished = foundDialogue || offset === 0;
+                    set({
+                        phase: {
+                            ...current,
+                            rows: rows.length === 0 ? current.rows : [...rows, ...current.rows],
+                            offset,
+                            older: { kind: finished ? "idle" : "loading" },
+                        },
+                    });
+                    if (finished) {
+                        return offset === 0 ? "exhausted" : "applied";
                     }
                     seen.add(offset);
                     before = offset;
@@ -414,19 +423,17 @@ export function createAgentHistoryStore(
                     set({
                         phase: {
                             ...current,
-                            older: { kind: "idle" },
-                            problem: "Could not read older messages. Try again.",
+                            older: { kind: "failed", message: "Could not read older messages. Try again." },
                         },
                     });
+                    return "failed";
+                }
+            } finally {
+                if (pending?.signal === signal) {
+                    pending = null;
                 }
             }
-        };
-        const stopOlder = () => {
-            const phase = get().phase;
-            if (phase.kind === "conversation" && phase.older.kind === "loading") {
-                stopRequest();
-                set({ phase: { ...phase, older: { kind: "idle" } } });
-            }
+            return "superseded";
         };
         return {
             copyText,
@@ -444,8 +451,7 @@ export function createAgentHistoryStore(
             open,
             loadMoreSessions,
             openSession: (session) => void openSession(session),
-            loadOlder: () => void loadOlder(),
-            stopOlder,
+            loadOlder,
             close,
         };
     });

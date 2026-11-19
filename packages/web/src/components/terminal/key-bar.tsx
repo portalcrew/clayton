@@ -1,5 +1,6 @@
 import { TERMINAL_KEYS, type TerminalKeyName } from "@clayton/client";
 import { MessageSquareText } from "lucide-react";
+import { usePress } from "../utils/use-press.ts";
 
 /** Keys a phone keyboard lacks but terminal programs such as Claude Code rely on. */
 const KEYS: readonly { readonly label: string; readonly key: TerminalKeyName }[] = [
@@ -37,18 +38,23 @@ export function KeyBar({
             </button>
             <div className="scroll-fade-x flex min-w-0 gap-1 overflow-x-auto py-0.5 [scrollbar-width:none]">
                 {KEYS.map((key) => (
-                    <button
-                        key={key.label}
-                        type="button"
-                        // Keep focus, and with it the phone keyboard, on the terminal.
-                        onPointerDown={(event) => event.preventDefault()}
-                        onClick={() => onKey(TERMINAL_KEYS[key.key])}
-                        className="min-h-9 min-w-10 shrink-0 rounded-full bg-fill-2 px-3 font-mono text-12 text-text-2 outline-none transition-colors duration-150 hover:bg-fill-3 hover:text-foreground active:bg-fill-4 pointer-coarse:min-h-11 pointer-coarse:min-w-11 max-sm:min-h-11 max-sm:min-w-11"
-                    >
-                        {key.label}
-                    </button>
+                    <Key key={key.label} label={key.label} onPress={() => onKey(TERMINAL_KEYS[key.key])} />
                 ))}
             </div>
         </div>
+    );
+}
+
+function Key({ label, onPress }: { readonly label: string; readonly onPress: () => void }) {
+    // Keeps focus, and with it any open keyboard, where it is, and survives the layout moving under the finger.
+    const press = usePress(onPress);
+    return (
+        <button
+            type="button"
+            {...press}
+            className="min-h-9 min-w-10 shrink-0 rounded-full bg-fill-2 px-3 font-mono text-12 text-text-2 outline-none transition-colors duration-150 hover:bg-fill-3 hover:text-foreground active:bg-fill-4 pointer-coarse:min-h-11 pointer-coarse:min-w-11 max-sm:min-h-11 max-sm:min-w-11"
+        >
+            {label}
+        </button>
     );
 }

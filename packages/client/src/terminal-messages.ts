@@ -7,6 +7,7 @@ import { managementReplySchema, managementRequestSchema } from "./terminal-manag
 
 const MAX_INPUT_LENGTH = 64 * 1024;
 export const MAX_OUTPUT_CHUNK_LENGTH = 64 * 1024;
+export const TERMINAL_SCROLLBACK_ROWS = 5_000;
 /** A snapshot longer than one chunk continues in `output` messages. */
 export const MAX_SNAPSHOT_CHUNK_LENGTH = 64 * 1024;
 export const MAX_PROGRAM_LENGTH = 1024;

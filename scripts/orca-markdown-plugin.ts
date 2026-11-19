@@ -193,6 +193,8 @@ export function orcaMarkdown(): Plugin {
                               'export { remarkNativeChatFileDestinations } from "./renderer/src/components/native-chat/markdown/native-chat-markdown-file-destinations.ts";',
                               'export { buildNativeChatTranscriptSlots } from "./renderer/src/components/native-chat/conversation/slots/native-chat-transcript-slots.ts";',
                               'export { NativeChatToolRun } from "./renderer/src/components/native-chat/tools/runs/NativeChatToolRun.tsx";',
+                              'export { NativeChatOlderHistoryRow } from "./renderer/src/components/native-chat/viewport/history/NativeChatOlderHistoryRow.tsx";',
+                              'export { useNativeChatOlderHistoryAutoload } from "./renderer/src/components/native-chat/viewport/history/use-native-chat-older-history-autoload.ts";',
                               'export { NativeChatJumpToLatest } from "./renderer/src/components/native-chat/viewport/scroll/NativeChatJumpToLatest.tsx";',
                               'export { useNativeChatTranscriptScroll } from "./renderer/src/components/native-chat/viewport/scroll/use-native-chat-transcript-scroll.ts";',
                               'export { useNativeChatReaderScrollInput } from "./renderer/src/components/native-chat/viewport/scroll/native-chat-reader-scroll-input.ts";',

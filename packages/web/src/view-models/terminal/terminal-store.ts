@@ -93,7 +93,7 @@ export type TerminalStore = StoreApi<TerminalState>;
 const RECONNECT_DELAYS_MILLISECONDS = [0, 1_000, 2_000, 5_000, 10_000] as const;
 const MAX_RECONNECT_ATTEMPTS = 8;
 const DEFAULT_SIZE: TerminalSize = { cols: 80, rows: 24 };
-/** Past this much replay text, a fresh snapshot from the host is cheaper than keeping the stream. */
+/** Limit the cached replay for a replacement surface, independently of the attached terminal. */
 const MAX_REPLAY_LENGTH = 2 * 1024 * 1024;
 const ACCESS_REMINDER_LEAD_MILLISECONDS = 60 * 60 * 1000;
 
@@ -103,7 +103,7 @@ export function createTerminalStore(application: ClaytonApplication, computerId:
     let connection: ViewerConnection | null = null;
     let sink: TerminalSink | null = null;
     // What the sink must show if it binds later: the latest snapshot plus everything written since.
-    let screen: { size: TerminalSize; data: string } = { size: DEFAULT_SIZE, data: "" };
+    let screen: { size: TerminalSize; data: string | null } = { size: DEFAULT_SIZE, data: "" };
     let viewport: TerminalSize | null = null;
     let access: DeviceAccess | null = null;
     let key: TerminalKey | null = null;
@@ -170,7 +170,14 @@ export function createTerminalStore(application: ClaytonApplication, computerId:
                     fileExplorer: true,
                     signal,
                     events: {
-                        onHostOffline: () => setPhase({ kind: "host-offline" }),
+                        onHostOffline: () => {
+                            const phase = get().phase;
+                            setPhase(
+                                phase.kind === "live" || phase.kind === "reconnecting"
+                                    ? { kind: "reconnecting", attempt }
+                                    : { kind: "host-offline" },
+                            );
+                        },
                         onSnapshot: (snapshot) => {
                             screen = { size: snapshot.size, data: snapshot.data };
                             sink?.reset(snapshot.size, snapshot.data);
@@ -182,11 +189,10 @@ export function createTerminalStore(application: ClaytonApplication, computerId:
                             });
                         },
                         onOutput: (data) => {
-                            screen.data += data;
                             sink?.write(data);
-                            if (screen.data.length > MAX_REPLAY_LENGTH) {
-                                connection?.close();
-                                scheduleReconnect(signal, 0);
+                            if (screen.data !== null) {
+                                screen.data =
+                                    screen.data.length + data.length <= MAX_REPLAY_LENGTH ? screen.data + data : null;
                             }
                         },
                         onResized: (size) => {
@@ -213,9 +219,6 @@ export function createTerminalStore(application: ClaytonApplication, computerId:
                     return;
                 }
                 connection = opened;
-                if (get().phase.kind !== "live" && get().phase.kind !== "host-offline") {
-                    setPhase({ kind: "connecting" });
-                }
             } catch (error) {
                 if (signal.aborted || error instanceof ClaytonCancellationError) {
                     return;
@@ -265,7 +268,7 @@ export function createTerminalStore(application: ClaytonApplication, computerId:
                 setPhase({ kind: "failed", message: "Clayton could not reach this terminal." });
                 return;
             }
-            if (attempt > 0) {
+            if (attempt > 0 || get().phase.kind === "live") {
                 setPhase({ kind: "reconnecting", attempt });
             }
             const delay =
@@ -422,7 +425,17 @@ export function createTerminalStore(application: ClaytonApplication, computerId:
             },
             bindSink: (bound) => {
                 sink = bound;
-                bound.reset(screen.size, screen.data);
+                if (screen.data !== null) {
+                    bound.reset(screen.size, screen.data);
+                } else if (connection !== null && reconnectTimer === null) {
+                    const signal = lifetime?.signal;
+                    if (signal !== undefined && !signal.aborted) {
+                        const previous = connection;
+                        connection = null;
+                        previous.close();
+                        scheduleReconnect(signal, 0);
+                    }
+                }
                 return () => {
                     if (sink === bound) {
                         sink = null;

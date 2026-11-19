@@ -42,6 +42,7 @@ export function TerminalPage({
         cancelComposed,
     } = store.getState();
     const typing = phase.kind === "live" && phase.exitCode === null;
+    const showInput = typing || phase.kind === "reconnecting";
     return (
         <div
             className={
@@ -78,8 +79,12 @@ export function TerminalPage({
                     onCancel={cancelComposed}
                 />
             ) : null}
-            {typing && composer.open ? <ComposeBar onSend={sendComposed} className="border-t border-white/10" /> : null}
-            {typing ? <KeyBar onKey={input} composerOpen={composer.open} onToggleComposer={toggleComposer} /> : null}
+            {showInput ? (
+                <div className="shrink-0" inert={!typing}>
+                    {composer.open ? <ComposeBar onSend={sendComposed} className="border-t border-white/10" /> : null}
+                    <KeyBar onKey={input} composerOpen={composer.open} onToggleComposer={toggleComposer} />
+                </div>
+            ) : null}
             <PanelDialog panel={panel} onClose={closePanel} />
         </div>
     );
@@ -155,10 +160,6 @@ function PhaseContent({
         case "opening":
         case "connecting":
             return <Notice title="Connecting to the terminal…" />;
-        case "reconnecting":
-            return (
-                <Notice title="Reconnecting…">The connection to the terminal dropped. Clayton is trying again.</Notice>
-            );
         case "host-offline":
             return (
                 <Notice title="The terminal is not shared right now">
@@ -167,10 +168,18 @@ function PhaseContent({
                 </Notice>
             );
         case "live":
+        case "reconnecting":
             return (
                 <div className="relative h-full">
                     <TerminalSurface {...surface} />
-                    {phase.exitCode === null ? null : (
+                    {phase.kind === "reconnecting" ? (
+                        <p
+                            role="status"
+                            className="pointer-events-none absolute right-3 top-3 rounded bg-zinc-900 px-3 py-2 text-sm"
+                        >
+                            Reconnecting…
+                        </p>
+                    ) : phase.exitCode === null ? null : (
                         <div className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-4 bg-zinc-900/95 px-4 py-3 text-sm">
                             <span>The program exited with code {phase.exitCode}.</span>
                             <Button onClick={onRetry}>Reconnect</Button>

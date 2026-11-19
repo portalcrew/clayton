@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { MouseEvent, ReactNode } from "react";
 import { cn } from "../utils/class-names.ts";
 
 const VARIANTS = {
@@ -15,7 +15,7 @@ export function Button({
     className,
 }: {
     readonly children: ReactNode;
-    readonly onClick: () => void;
+    readonly onClick: (event: MouseEvent<HTMLButtonElement>) => void;
     readonly variant?: keyof typeof VARIANTS;
     readonly disabled?: boolean;
     readonly className?: string;

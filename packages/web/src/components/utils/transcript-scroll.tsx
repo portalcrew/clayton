@@ -1,31 +1,38 @@
 import {
     NativeChatJumpToLatest,
+    NativeChatOlderHistoryRow,
+    type NativeChatOlderPageResult,
+    useNativeChatOlderHistoryAutoload,
     useNativeChatReaderScrollInput,
     useNativeChatTranscriptScroll,
     useNativeChatTranscriptWindow,
 } from "virtual:clayton-orca-markdown";
-import { Fragment, type ReactNode, useLayoutEffect, useMemo, useRef } from "react";
+import { Fragment, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
     NATIVE_CHAT_TRANSCRIPT_COLUMN_CLASS,
     nativeChatTranscriptOuterClass,
 } from "../history/orca/native-chat-transcript-layout.ts";
 import type { TranscriptTurn } from "../history/orca/transcript-turns.ts";
+import { TranscriptPrependAnchor } from "./transcript-prepend-anchor.tsx";
 
 // Paint a bounded tail before the browser has measured the viewport.
 const INITIAL_TURNS = 24;
 
 export function TranscriptScroll({
     turns,
-    olderEntry,
+    hasOlder,
+    loadingOlder,
+    loadOlder,
     renderTurn,
 }: {
     readonly turns: readonly TranscriptTurn[];
-    readonly olderEntry: string | undefined;
+    readonly hasOlder: boolean;
+    readonly loadingOlder: boolean;
+    readonly loadOlder: () => Promise<NativeChatOlderPageResult>;
     readonly renderTurn: (turn: TranscriptTurn, scrollToTop: (row: HTMLElement) => void) => ReactNode;
 }) {
     const scrollRef = useRef<HTMLElement>(null);
     const contentRef = useRef<HTMLDivElement>(null);
-    const lastReveal = useRef<string | undefined>(undefined);
     const slots = useMemo(
         () =>
             turns.map(({ id, rows }) => ({
@@ -35,9 +42,7 @@ export function TranscriptScroll({
             })),
         [turns],
     );
-    const revealIndex =
-        olderEntry === undefined ? -1 : turns.findIndex(({ rows }) => rows.some(({ id }) => id === olderEntry));
-    const viewport = useNativeChatTranscriptWindow({ scrollRef, slots, isVisible: true, revealIndex });
+    const viewport = useNativeChatTranscriptWindow({ scrollRef, slots, isVisible: true, revealIndex: -1 });
     const {
         showJump,
         onScroll,
@@ -63,18 +68,29 @@ export function TranscriptScroll({
         onScrollGesture: forwardedGesture,
     });
 
+    const [hasViewport, setHasViewport] = useState(false);
     useLayoutEffect(() => {
-        if (olderEntry === undefined) {
-            lastReveal.current = undefined;
-        } else if (lastReveal.current !== olderEntry) {
-            const target = contentRef.current?.querySelector<HTMLElement>(
-                `[data-transcript-entry="${CSS.escape(olderEntry)}"]`,
-            );
-            if (target !== null && target !== undefined) {
-                lastReveal.current = olderEntry;
-                scrollMessageToTop(target);
-            }
+        const scroller = scrollRef.current;
+        if (scroller === null) {
+            return;
         }
+        const measure = () => setHasViewport(scroller.clientHeight > 0);
+        measure();
+        const observer = new ResizeObserver(measure);
+        observer.observe(scroller);
+        return () => observer.disconnect();
+    }, []);
+
+    const olderHistory = useNativeChatOlderHistoryAutoload({
+        scrollRef,
+        // The panel remounts this scroller when the saved file is replaced or a different session opens.
+        historyKey: "saved-transcript",
+        autoLoad: hasViewport,
+        isVisible: true,
+        hasMore: hasOlder,
+        loadingEarlier: loadingOlder,
+        loadEarlier: loadOlder,
+        onManualLoad: readerLeavesEnd,
     });
 
     return (
@@ -104,6 +120,10 @@ export function TranscriptScroll({
                     }
                 }}
             >
+                {hasOlder && <NativeChatOlderHistoryRow olderHistory={olderHistory} loadingEarlier={loadingOlder} />}
+                {turns.length === 0 && !hasOlder && (
+                    <p className="px-4 py-2 text-sm text-zinc-400">No messages saved in this session yet.</p>
+                )}
                 <div className={nativeChatTranscriptOuterClass(false)}>
                     <div
                         ref={contentRef}
@@ -111,7 +131,11 @@ export function TranscriptScroll({
                         className={NATIVE_CHAT_TRANSCRIPT_COLUMN_CLASS}
                     >
                         <div ref={viewport.sizerRef} className="relative w-full">
-                            <ol aria-label="Saved conversation">
+                            <TranscriptPrependAnchor
+                                firstEntry={turns[0]?.rows[0]?.id}
+                                scroller={scrollRef}
+                                restoreOffset={viewport.restoreScrollOffset}
+                            >
                                 {viewport.virtualItems.length === 0
                                     ? turns
                                           .slice(-INITIAL_TURNS)
@@ -152,7 +176,7 @@ export function TranscriptScroll({
                                         ),
                                     }}
                                 />
-                            </ol>
+                            </TranscriptPrependAnchor>
                         </div>
                     </div>
                 </div>

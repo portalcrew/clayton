@@ -6,6 +6,7 @@ import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 import { orcaHistory } from "./scripts/orca-history-plugin.ts";
 import { orcaMarkdown } from "./scripts/orca-markdown-plugin.ts";
+import { orcaTerminal } from "./scripts/orca-terminal-plugin.ts";
 import { orcaVaultBrowser } from "./scripts/orca-vault-browser-plugin.ts";
 import { completeBundleLicenses } from "./scripts/third-party-notices.ts";
 
@@ -25,7 +26,7 @@ const bundleLicenses: Plugin = {
             const notices = bundle["THIRD-PARTY-NOTICES.md"];
             if (notices?.type === "asset" && typeof notices.source === "string") {
                 const orca = readFileSync(new URL("./vendor/orca/LICENSE", import.meta.url), "utf8");
-                notices.source = `${completeBundleLicenses(notices.source)}\n\n## Orca (transcript and Markdown helpers)\n\n${orca}`;
+                notices.source = `${completeBundleLicenses(notices.source)}\n\n## Orca (transcript, terminal, and Markdown helpers)\n\n${orca}`;
             }
         },
     },
@@ -37,6 +38,7 @@ export default defineConfig({
         orcaHistory(),
         orcaMarkdown(),
         orcaVaultBrowser(),
+        orcaTerminal(),
         tailwindcss(),
         cloudflare(workerConfig === undefined ? {} : { configPath: workerConfig }),
         bundleLicenses,

@@ -309,6 +309,30 @@ declare module "virtual:clayton-orca-markdown" {
         readonly sizerRef: (node: HTMLDivElement | null) => void;
         readonly measureRow: (node: HTMLElement | null) => void;
     };
+    export type NativeChatOlderPageResult = "applied" | "exhausted" | "unchanged" | "failed" | "superseded";
+
+    interface NativeChatOlderHistoryAutoload {
+        readonly sentinelRef: (node: HTMLElement | null) => void;
+        readonly isAutoLoadEnabled: boolean;
+        readonly loadEarlierManually: () => void;
+    }
+
+    export function useNativeChatOlderHistoryAutoload(options: {
+        readonly scrollRef: ViewportRef;
+        readonly historyKey: string;
+        readonly autoLoad?: boolean;
+        readonly isVisible: boolean;
+        readonly hasMore: boolean;
+        readonly loadingEarlier: boolean;
+        readonly loadEarlier: () => Promise<NativeChatOlderPageResult>;
+        readonly onManualLoad?: () => void;
+    }): NativeChatOlderHistoryAutoload;
+
+    export function NativeChatOlderHistoryRow(props: {
+        readonly olderHistory: NativeChatOlderHistoryAutoload;
+        readonly loadingEarlier: boolean;
+    }): JSX.Element;
+
     export function NativeChatJumpToLatest(props: {
         readonly visible: boolean;
         readonly onJump: () => void;

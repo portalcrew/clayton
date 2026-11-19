@@ -53,6 +53,20 @@ test.each(testShells)(
     },
 );
 
+test("Given a terminal with thousands of output rows, When a viewer joins, Then it receives earlier output and the current screen", async () => {
+    await using shared = await startSharedTerminal(relay.origin, [
+        process.execPath,
+        "-e",
+        'for (let i = 0; i < 3000; i++) console.log("history-row-" + i); process.stdin.resume()',
+    ]);
+    const first = await joinAsViewer(shared.link);
+    await first.waitForScreen(/history-row-2999/u);
+
+    const late = await joinAsViewer(await secondLink(relay.origin, shared.stateDirectory));
+    await late.waitForScreen(/history-row-2999/u);
+    expect(late.screen()).toMatch(/history-row-100\r?\n/u);
+});
+
 test("Given a person viewing a shared terminal, When an observer such as an AI agent joins and types, Then the terminal keeps the person's size", async () => {
     await using shared = await startSharedTerminal(relay.origin, testShell.command);
     const person = await joinAsViewer(shared.link, { cols: 80, rows: 24 });

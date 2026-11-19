@@ -1,5 +1,6 @@
 import {
     NativeChatDisclosureContext,
+    type NativeChatOlderPageResult,
     type NativeChatSavedRowContext,
     NativeChatTranscriptRow,
     useNativeChatDisclosures,
@@ -25,10 +26,14 @@ export const SavedTranscript = memo(function SavedTranscript({
     rows,
     assistant,
     copyText,
-    olderEntry,
+    hasOlder,
+    loadingOlder,
+    loadOlder,
 }: {
     readonly rows: readonly TranscriptRow[];
-    readonly olderEntry: string | undefined;
+    readonly hasOlder: boolean;
+    readonly loadingOlder: boolean;
+    readonly loadOlder: () => Promise<NativeChatOlderPageResult>;
     readonly assistant: string;
     readonly copyText: (text: string) => Promise<void>;
 }) {
@@ -40,7 +45,9 @@ export const SavedTranscript = memo(function SavedTranscript({
                 <TranscriptClipboard.Provider value={copyText}>
                     <TranscriptScroll
                         turns={turns}
-                        olderEntry={olderEntry}
+                        hasOlder={hasOlder}
+                        loadingOlder={loadingOlder}
+                        loadOlder={loadOlder}
                         renderTurn={(turn, scrollToTop) => {
                             const tools = pairSavedTurn(turn.rows);
                             return (

@@ -6,6 +6,7 @@ import {
     MAX_TERMINAL_COLUMNS,
     MAX_TERMINAL_ROWS,
     type ProgramStatus,
+    TERMINAL_SCROLLBACK_ROWS,
     type TerminalSize,
 } from "@clayton/client";
 import * as pty from "@lydell/node-pty";
@@ -18,7 +19,19 @@ import { chunkText } from "./text-chunks.ts";
 const { Terminal } = xtermHeadless;
 const { SerializeAddon } = xtermSerialize;
 
-const SCROLLBACK_LINES = 1000;
+const SNAPSHOT_BYTE_TARGET = 1024 * 1024;
+
+function snapshotData(serializer: InstanceType<typeof SerializeAddon>): string {
+    let scrollback = TERMINAL_SCROLLBACK_ROWS;
+    while (true) {
+        const data = serializer.serialize({ scrollback });
+        // Keep a complete screen even when the screen alone exceeds the history budget.
+        if (scrollback === 0 || Buffer.byteLength(data) <= SNAPSHOT_BYTE_TARGET) {
+            return data;
+        }
+        scrollback = Math.floor(scrollback / 2);
+    }
+}
 
 export interface TerminalSessionOptions {
     readonly command: string;
@@ -88,7 +101,7 @@ export function startTerminalSession(options: TerminalSessionOptions): TerminalS
     const screen = new Terminal({
         cols: size.cols,
         rows: size.rows,
-        scrollback: SCROLLBACK_LINES,
+        scrollback: TERMINAL_SCROLLBACK_ROWS,
         allowProposedApi: true,
     });
     const serializer = new SerializeAddon();
@@ -187,7 +200,7 @@ export function startTerminalSession(options: TerminalSessionOptions): TerminalS
                 if (state?.kind !== "catching-up" || state.attachment !== attachment) {
                     return;
                 }
-                const [first = "", ...rest] = chunkText(serializer.serialize(), MAX_SNAPSHOT_CHUNK_LENGTH);
+                const [first = "", ...rest] = chunkText(snapshotData(serializer), MAX_SNAPSHOT_CHUNK_LENGTH);
                 send(channel, {
                     kind: "snapshot",
                     ...(viewer.fileExplorerRoot === undefined ? {} : { fileExplorerRoot: viewer.fileExplorerRoot }),

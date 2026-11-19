@@ -14,7 +14,7 @@ import {
 } from "@clayton/client";
 import { describeRelayRetry } from "../host/relay-connection.ts";
 import { resolveExecutable } from "../host/resolve-executable.ts";
-import { findScreenVideoSource, type ScreenVideoSource } from "../host/screen-video.ts";
+import { findScreenVideoSource, type ScreenVideoSource } from "../host/screen-capture.ts";
 import { type Sharing, startSharing } from "../host/sharing.ts";
 import { detectShellProfiles, type ShellProfile } from "../host/shell-profiles.ts";
 import {

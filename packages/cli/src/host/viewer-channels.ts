@@ -18,7 +18,8 @@ import {
 import * as v from "valibot";
 import { createFileSession } from "./file-session.ts";
 import { resolveExecutable } from "./resolve-executable.ts";
-import { createScreenVideoSession, type ScreenVideoSource } from "./screen-video.ts";
+import type { ScreenVideoSource } from "./screen-capture.ts";
+import { createScreenVideoSession } from "./screen-video.ts";
 import type { TerminalSession, Viewer } from "./terminal-session.ts";
 
 interface TerminalManagement {

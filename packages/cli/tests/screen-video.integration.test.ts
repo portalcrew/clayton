@@ -2,7 +2,8 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { temporaryStateDirectory } from "@clayton/test-support";
 import { expect, test } from "vitest";
-import { createScreenVideoSession, macDisplayIds } from "../src/host/screen-video.ts";
+import { macDisplayIds } from "../src/host/screen-capture.ts";
+import { createScreenVideoSession } from "../src/host/screen-video.ts";
 
 test.skipIf(process.platform === "win32")(
     "Given an AVFoundation listing with cameras and audio, When Clayton discovers Mac displays, Then only unambiguous screen ordinals are returned",
@@ -35,7 +36,8 @@ test.skipIf(process.platform === "win32")(
         const session = createScreenVideoSession({
             executable: ffmpeg,
             capture: "avfoundation",
-            displays: [{ id: 1, encoder: "videotoolbox" }],
+            environment: {},
+            displays: [{ id: 1, encoder: "videotoolbox", ffmpegInput: [] }],
         });
         try {
             await expect(

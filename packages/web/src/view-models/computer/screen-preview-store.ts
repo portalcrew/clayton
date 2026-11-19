@@ -1,7 +1,10 @@
 import { ClaytonError, type FileClient } from "@clayton/client";
 import { createStore } from "zustand/vanilla";
 
-type Playback = { readonly kind: "loading" | "playing" } | { readonly kind: "failed"; readonly message: string };
+type Playback =
+    | { readonly kind: "loading" }
+    | { readonly kind: "playing" }
+    | { readonly kind: "failed"; readonly message: string };
 interface ScreenPreviewState {
     readonly playback: Playback;
     readonly attempt: number;

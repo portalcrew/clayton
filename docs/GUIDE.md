@@ -75,7 +75,7 @@ On Windows, put FFmpeg with `ddagrab` and an H.264 encoder on the host account's
 On macOS, use FFmpeg with AVFoundation and VideoToolbox or x264. Run the host in your desktop login session and grant
 screen recording access in **System Settings → Privacy & Security → Screen & System Audio Recording** when prompted.
 On Linux X11, use FFmpeg with `x11grab` and x264 plus `xrandr`. On Wayland, use FFmpeg with x264, a
-desktop ScreenCast portal with PipeWire, system Python 3 with PyGObject, and GStreamer with its PipeWire,
+desktop ScreenCast portal with PipeWire, GJS with GIO, and GStreamer with its PipeWire,
 base and good plugins. Start Clayton in the graphical session so it can reach the display and the portal.
 
 In the computer workspace, select a **Screen** item from a pane menu. On Windows, Clayton lists the displays it can capture

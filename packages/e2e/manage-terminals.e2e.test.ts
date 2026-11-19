@@ -330,6 +330,12 @@ test("Given a host with a display, When I choose it, Then I can view the live vi
         });
         await picker.selectOption("terminals");
         await expect(preview).toHaveCount(0);
+        for (let attempt = 0; attempt < 2; attempt++) {
+            await picker.selectOption({ label });
+            await expect(preview.getByRole("status", { name: "Screen is playing" })).toBeAttached();
+            await picker.selectOption("terminals");
+            await expect(preview).toHaveCount(0);
+        }
     } finally {
         await runClayton(["stop"], state.path);
         await relay.close();

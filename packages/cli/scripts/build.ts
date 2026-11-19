@@ -53,6 +53,6 @@ copyFileSync(join(root, "LICENSE"), join(packageDirectory, "LICENSE"));
 copyFileSync(join(root, "NOTICE"), join(packageDirectory, "NOTICE"));
 
 copyFileSync(
-    join(packageDirectory, "src", "host", "wayland-screen.py"),
-    join(packageDirectory, "dist", "wayland-screen.py"),
+    join(packageDirectory, "src", "host", "wayland-screen.mjs"),
+    join(packageDirectory, "dist", "wayland-screen.mjs"),
 );

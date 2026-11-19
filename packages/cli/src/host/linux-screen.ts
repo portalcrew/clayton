@@ -94,18 +94,18 @@ export async function waylandHelper(env: NodeJS.ProcessEnv, signal: AbortSignal)
     if (!env["XDG_RUNTIME_DIR"] || !env["DBUS_SESSION_BUS_ADDRESS"]) {
         return null;
     }
-    const python = await resolveExecutable({ location: "unix", relative: "python3" }, env, signal);
-    if (python === null) {
+    const gjs = await resolveExecutable({ location: "unix", relative: "gjs" }, env, signal);
+    if (gjs === null) {
         return null;
     }
-    const script = fileURLToPath(new URL("./wayland-screen.py", import.meta.url));
+    const script = fileURLToPath(new URL("./wayland-screen.mjs", import.meta.url));
     try {
-        await run(python, ["-I", script, "--check"], {
+        await run(gjs, ["-m", script, "--check"], {
             env: linuxDesktopEnvironment(env),
             signal: AbortSignal.any([signal, AbortSignal.timeout(3_000)]),
             maxBuffer: 16_384,
         });
-        return { python, script };
+        return { gjs, script };
     } catch {
         signal.throwIfAborted();
         return null;

@@ -127,7 +127,7 @@ jobs:
       - name: Install Linux display test dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg xvfb x11-xserver-utils dbus-daemon python3-gi gir1.2-gstreamer-1.0 gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-pipewire pipewire wireplumber
+          sudo apt-get install -y --no-install-recommends ffmpeg xvfb x11-xserver-utils dbus-daemon gjs gir1.2-gstreamer-1.0 gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-pipewire pipewire wireplumber
       - run: pnpm build
       - run: pnpm build:cli
       - name: X11 screen preview
@@ -145,7 +145,7 @@ jobs:
           CLAYTON_E2E_SKIP_BUILD: '1'
         run: |
           export CLAYTON_TEST_CLI_ENTRY="$PWD/packages/cli/dist/cli.js"
-          timeout 150 dbus-run-session -- /usr/bin/python3 -I packages/e2e/fixtures/wayland-portal.py pnpm test:e2e --project desktop -g 'live video'
+          timeout 150 dbus-run-session -- gjs -m packages/e2e/fixtures/wayland-portal.mjs pnpm test:e2e --project desktop -g 'live video'
       - name: Keep traces of failed previews
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

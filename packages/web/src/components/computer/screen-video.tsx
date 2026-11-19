@@ -44,6 +44,50 @@ function waitFor(target: EventTarget, name: string, signal: AbortSignal) {
     });
 }
 
+function createAppender(source: MediaSource, video: HTMLVideoElement, signal: AbortSignal): Append {
+    let buffer: SourceBuffer | null = null;
+    let initial = new Uint8Array(0);
+    return async (bytes) => {
+        signal.throwIfAborted();
+        const update = AbortSignal.any([signal, AbortSignal.timeout(8_000)]);
+        let data = new Uint8Array(bytes);
+        if (buffer === null) {
+            if (initial.length + data.length > 512 * 1024) {
+                throw new ClaytonError("screen_decode_failed", "The screen format could not be read.");
+            }
+            const prefix = new Uint8Array(initial.length + data.length);
+            prefix.set(initial);
+            prefix.set(data, initial.length);
+            const mime = codecInHeader(prefix);
+            if (mime === null) {
+                initial = prefix;
+                return;
+            }
+            if (!MediaSource.isTypeSupported(mime)) {
+                throw new ClaytonError("screen_unsupported", "This browser cannot play the H.264 screen stream.");
+            }
+            buffer = source.addSourceBuffer(mime);
+            data = prefix;
+            initial = new Uint8Array(0);
+        }
+        buffer.appendBuffer(data);
+        await waitFor(buffer, "updateend", update);
+        const last = buffer.buffered.length - 1;
+        if (last < 0) {
+            return;
+        }
+        const end = buffer.buffered.end(last);
+        if (end - video.currentTime > 2) {
+            video.currentTime = Math.max(buffer.buffered.start(last), end - 1);
+        }
+        const discardBefore = video.currentTime - 4;
+        if (discardBefore > buffer.buffered.start(0)) {
+            buffer.remove(0, discardBefore);
+            await waitFor(buffer, "updateend", update);
+        }
+    };
+}
+
 export function ScreenVideo({
     label,
     play,
@@ -72,56 +116,9 @@ export function ScreenVideo({
         const start = async () => {
             await open;
             signal.throwIfAborted();
-            let buffer: SourceBuffer | null = null;
-            let initial = new Uint8Array(0);
             const ready = waitFor(video, "loadeddata", signal);
             void ready.catch(() => undefined);
-            await play(
-                async (bytes) => {
-                    signal.throwIfAborted();
-                    const update = AbortSignal.any([signal, AbortSignal.timeout(8_000)]);
-                    let data = new Uint8Array(bytes);
-                    if (buffer === null) {
-                        if (initial.length + data.length > 512 * 1024) {
-                            throw new ClaytonError("screen_decode_failed", "The screen format could not be read.");
-                        }
-                        const prefix = new Uint8Array(initial.length + data.length);
-                        prefix.set(initial);
-                        prefix.set(data, initial.length);
-                        const mime = codecInHeader(prefix);
-                        if (mime === null) {
-                            initial = prefix;
-                            return;
-                        }
-                        if (!MediaSource.isTypeSupported(mime)) {
-                            throw new ClaytonError(
-                                "screen_unsupported",
-                                "This browser cannot play the H.264 screen stream.",
-                            );
-                        }
-                        buffer = source.addSourceBuffer(mime);
-                        data = prefix;
-                        initial = new Uint8Array(0);
-                    }
-                    buffer.appendBuffer(data);
-                    await waitFor(buffer, "updateend", update);
-                    const last = buffer.buffered.length - 1;
-                    if (last < 0) {
-                        return;
-                    }
-                    const end = buffer.buffered.end(last);
-                    if (end - video.currentTime > 2) {
-                        video.currentTime = Math.max(buffer.buffered.start(last), end - 1);
-                    }
-                    const discardBefore = video.currentTime - 4;
-                    if (discardBefore > buffer.buffered.start(0)) {
-                        buffer.remove(0, discardBefore);
-                        await waitFor(buffer, "updateend", update);
-                    }
-                },
-                ready,
-                signal,
-            );
+            await play(createAppender(source, video, signal), ready, signal);
         };
         void start().catch((cause: unknown) => {
             if (!signal.aborted) {

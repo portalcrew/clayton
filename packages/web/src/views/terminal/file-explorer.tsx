@@ -42,7 +42,14 @@ export function FileExplorer({ store, onClose }: { readonly store: FileExplorerS
                     {state.folder.message}
                 </p>
             )}
-            <footer className="border-t border-black/[0.06] px-5 py-3 text-13">
+            <footer
+                className={
+                    // The idle hint is the first row a phone can spare; transfers, failures and notices still show.
+                    state.operation.kind === "idle" && !state.operation.notice
+                        ? "border-t border-black/[0.06] px-5 py-3 text-13 max-sm:hidden"
+                        : "border-t border-black/[0.06] px-5 py-3 text-13"
+                }
+            >
                 {state.operation.kind === "running" ? (
                     <div className="space-y-2">
                         <div className="flex items-center gap-3">

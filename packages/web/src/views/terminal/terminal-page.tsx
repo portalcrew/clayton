@@ -65,7 +65,13 @@ export function TerminalPage({
                     <AccessReminder access={access} />
                 </>
             ) : null}
-            <main className={presentation.kind === "standalone" ? "min-h-0 flex-1 px-2 sm:px-3" : "min-h-0 flex-1 p-2"}>
+            <main
+                className={
+                    presentation.kind === "standalone"
+                        ? "min-h-0 flex-1 px-2 max-sm:px-1 sm:px-3"
+                        : "min-h-0 flex-1 p-2 max-sm:p-1"
+                }
+            >
                 <PhaseContent
                     phase={phase}
                     onRetry={retry}

@@ -131,8 +131,11 @@ export function TerminalSurface({ bindSink, onInput, onViewportSize }: TerminalS
     // xterm.js measures the element it is opened in, padding included, so the padding belongs to the outer scroll
     // area. That area scrolls only when the host's terminal is larger than this screen.
     return (
-        <div className="relative h-full w-full overflow-hidden rounded-md bg-terminal shadow-module">
-            <div data-testid={dataTestId.terminalSurface} className="h-full w-full overflow-auto bg-terminal p-3">
+        <div className="relative h-full w-full overflow-hidden rounded-md bg-terminal shadow-module max-sm:rounded-[12px]">
+            <div
+                data-testid={dataTestId.terminalSurface}
+                className="h-full w-full overflow-auto bg-terminal p-3 max-sm:p-1.5"
+            >
                 <div ref={container} className="h-full w-full [&_.xterm-screen]:[touch-action:pan-x_pinch-zoom]" />
             </div>
             {touchTyping === null ? null : (

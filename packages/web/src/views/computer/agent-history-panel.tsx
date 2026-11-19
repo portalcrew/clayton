@@ -97,7 +97,7 @@ export function AgentHistoryPanel({
             )}
             {phase.kind === "conversation" && (
                 <>
-                    <div className="flex shrink-0 items-start gap-2 border-b border-black/[0.06] px-2 py-2">
+                    <div className="flex shrink-0 items-start gap-2 border-b border-black/[0.06] px-2 py-2 max-sm:items-center max-sm:py-0.5">
                         <button
                             type="button"
                             className={`${control} size-9 shrink-0 justify-center px-0 pointer-coarse:size-11`}
@@ -109,12 +109,12 @@ export function AgentHistoryPanel({
                         </button>
                         <div className="min-w-0 flex-1">
                             <h3
-                                className="truncate pt-0.5 text-14 font-semibold text-foreground"
+                                className="truncate pt-0.5 text-14 font-semibold text-foreground max-sm:pt-0"
                                 title={phase.session.title}
                             >
                                 {phase.session.title}
                             </h3>
-                            <div className="flex min-w-0 flex-wrap items-center gap-x-2 text-12 text-text-3">
+                            <div className="flex min-w-0 flex-wrap items-center gap-x-2 text-12 text-text-3 max-sm:flex-nowrap">
                                 <span className="truncate" title={phase.session.project ?? undefined}>
                                     {projectLabel(phase.session.project)}
                                 </span>

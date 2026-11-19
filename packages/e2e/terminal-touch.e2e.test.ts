@@ -133,8 +133,9 @@ test("Given the compose box open on a phone, When the keyboard closes as I tap S
     try {
         await using shared = await startSharedTerminal(relay.origin, testShell.command);
         await page.goto(shared.link.href);
+        await page.getByRole("button", { name: "Compose", exact: true }).tap();
         const composer = page.getByRole("textbox", { name: "Message to the terminal" });
-        await composer.tap();
+        await expect(composer).toBeFocused();
         await composer.fill(testShell.printSum("tapped", 2, 3));
         const send = await page.getByRole("button", { name: "Send", exact: true }).boundingBox();
         const viewport = page.viewportSize();

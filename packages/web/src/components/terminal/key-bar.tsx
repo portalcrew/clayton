@@ -25,7 +25,11 @@ export function KeyBar({
     readonly onToggleComposer: () => void;
 }) {
     return (
-        <div role="toolbar" aria-label="Terminal keys" className="flex shrink-0 items-center gap-1 px-2 py-1.5">
+        <div
+            role="toolbar"
+            aria-label="Terminal keys"
+            className="flex shrink-0 items-center gap-1 px-2 py-1.5 max-sm:px-1 max-sm:py-1"
+        >
             <button
                 type="button"
                 aria-pressed={composerOpen}

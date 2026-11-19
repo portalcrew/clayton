@@ -77,8 +77,14 @@ function SharedTerminalMenu({
                 onRename={computer.startRename}
                 onDevices={onDevices}
             />
-            <div className="flex flex-wrap items-center gap-x-3 pl-[50px] text-12 text-text-3">
-                <span>Shared terminal</span>
+            <div
+                className={
+                    managementId === null
+                        ? "flex flex-wrap items-center gap-x-3 pl-[50px] text-12 text-text-3 max-sm:hidden"
+                        : "flex flex-wrap items-center gap-x-3 pl-[50px] text-12 text-text-3"
+                }
+            >
+                <span className="max-sm:hidden">Shared terminal</span>
                 {managementId === null ? null : (
                     <Link
                         to="/computer/$computerId"

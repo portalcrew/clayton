@@ -2,10 +2,20 @@ import type { MouseEvent, ReactNode } from "react";
 import { cn } from "../utils/class-names.ts";
 
 const VARIANTS = {
-    primary: "bg-emerald-400/90 text-zinc-950 hover:bg-emerald-300",
-    secondary: "border border-white/15 bg-white/5 text-zinc-100 hover:bg-white/10",
-    danger: "bg-red-500/90 text-white hover:bg-red-400",
+    primary: "border-transparent bg-foreground text-background hover:bg-foreground/85 active:bg-foreground/75",
+    secondary: "border-border bg-transparent text-foreground hover:bg-accent active:bg-fill-4",
+    ghost: "border-transparent bg-transparent text-text-2 hover:bg-accent hover:text-foreground active:bg-fill-4",
+    danger: "border-transparent bg-destructive text-white hover:bg-destructive/90 active:bg-destructive/80",
 } as const;
+
+export const iconButtonClassName =
+    "inline-flex size-9 shrink-0 items-center justify-center rounded-full text-text-2 outline-none transition-colors duration-150 hover:bg-accent hover:text-foreground active:bg-fill-4 pointer-coarse:size-11 disabled:opacity-50 [&_svg]:size-4";
+
+export const buttonClassName = (variant: keyof typeof VARIANTS) =>
+    cn(
+        "inline-flex min-h-9 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-full border px-4 text-13 font-medium outline-none transition-colors duration-150 pointer-coarse:min-h-11 disabled:cursor-not-allowed disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
+        VARIANTS[variant],
+    );
 
 export function Button({
     children,
@@ -21,16 +31,7 @@ export function Button({
     readonly className?: string;
 }) {
     return (
-        <button
-            type="button"
-            onClick={onClick}
-            disabled={disabled}
-            className={cn(
-                "inline-flex items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-medium disabled:opacity-60",
-                VARIANTS[variant],
-                className,
-            )}
-        >
+        <button type="button" onClick={onClick} disabled={disabled} className={cn(buttonClassName(variant), className)}>
             {children}
         </button>
     );

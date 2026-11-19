@@ -122,7 +122,7 @@ export function TranscriptScroll({
             >
                 {hasOlder && <NativeChatOlderHistoryRow olderHistory={olderHistory} loadingEarlier={loadingOlder} />}
                 {turns.length === 0 && !hasOlder && (
-                    <p className="px-4 py-2 text-sm text-zinc-400">No messages saved in this session yet.</p>
+                    <p className="px-4 py-2 text-sm text-text-3">No messages saved in this session yet.</p>
                 )}
                 <div className={nativeChatTranscriptOuterClass(false)}>
                     <div

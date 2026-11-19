@@ -18,10 +18,10 @@ export function SplitPanes({ first, second }: { readonly first: ReactNode; reado
     const size = wide ? sizes.wide : sizes.narrow;
     const resize = (value: number) =>
         setSizes((previous) => ({ ...previous, [wide ? "wide" : "narrow"]: clamp(value) }));
-    const tracks = `minmax(0, ${size}fr) 12px minmax(0, ${100 - size}fr)`;
+    const tracks = `minmax(0, ${size}fr) 8px minmax(0, ${100 - size}fr)`;
     return (
         <div
-            className="grid min-h-0 min-w-0 flex-1 bg-[#101317]"
+            className="grid min-h-0 min-w-0 flex-1"
             style={wide ? { gridTemplateColumns: tracks } : { gridTemplateRows: tracks }}
         >
             {first}
@@ -34,7 +34,7 @@ export function SplitPanes({ first, second }: { readonly first: ReactNode; reado
                 aria-valuenow={Math.round(size)}
                 tabIndex={0}
                 title="Drag to resize. Double-click to reset."
-                className="h-full w-full min-h-0 min-w-0 touch-none select-none border-0 [background-image:linear-gradient(#71717a,#71717a)] [background-position:center] [background-repeat:no-repeat] [background-size:24px_2px] lg:[background-size:2px_24px] bg-[#15191e] outline-none hover:bg-[#24332e] focus-visible:bg-[#24332e] focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-emerald-400 active:bg-[#24332e] lg:cursor-col-resize max-lg:cursor-row-resize"
+                className="m-0 h-full w-full min-h-0 min-w-0 touch-none select-none rounded-full border-0 bg-transparent [background-image:linear-gradient(var(--text-4),var(--text-4))] [background-position:center] [background-repeat:no-repeat] [background-size:24px_3px] lg:[background-size:3px_24px] outline-none transition-colors duration-150 hover:[background-image:linear-gradient(var(--text-3),var(--text-3))] active:[background-image:linear-gradient(var(--primary),var(--primary))] lg:cursor-col-resize max-lg:cursor-row-resize"
                 onPointerDown={(event) => {
                     if (event.button === 0) {
                         event.currentTarget.setPointerCapture(event.pointerId);
@@ -46,9 +46,9 @@ export function SplitPanes({ first, second }: { readonly first: ReactNode; reado
                     if (bounds === undefined || !handle.hasPointerCapture(event.pointerId)) {
                         return;
                     }
-                    const available = (wide ? bounds.width : bounds.height) - 12;
+                    const available = (wide ? bounds.width : bounds.height) - 8;
                     const position = wide ? event.clientX - bounds.left : event.clientY - bounds.top;
-                    resize(((position - 6) / Math.max(available, 1)) * 100);
+                    resize(((position - 4) / Math.max(available, 1)) * 100);
                 }}
                 onDoubleClick={() => resize(50)}
                 onKeyDown={(event) => {

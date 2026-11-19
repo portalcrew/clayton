@@ -1,4 +1,4 @@
-import { CornerDownLeft, TextCursorInput } from "lucide-react";
+import { ArrowUp, TextCursorInput } from "lucide-react";
 import { type KeyboardEvent, useRef, useState } from "react";
 import { cn } from "../utils/class-names.ts";
 
@@ -52,39 +52,43 @@ export function ComposeBar({
     };
 
     return (
-        <div className={cn("flex items-end gap-2 px-2 py-2", className)}>
-            <textarea
-                aria-label="Message to the terminal"
-                placeholder="Type a message…"
-                rows={Math.min(Math.max(text.split("\n").length, 1), 6)}
-                value={text}
-                onChange={(event) => {
-                    recalled.current = null;
-                    setText(event.target.value);
-                }}
-                onKeyDown={onKeyDown}
-                className="min-h-11 min-w-0 flex-1 resize-none rounded-lg border border-white/15 bg-black/40 px-3 py-2 font-mono text-base text-zinc-100 sm:text-sm placeholder:text-zinc-500 focus:border-emerald-400/70 focus:outline-none"
-            />
-            <button
-                type="button"
-                aria-label="Send without Enter"
-                title="Send without Enter"
-                onPointerDown={(event) => event.preventDefault()}
-                onClick={() => send(false)}
-                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-white/15 bg-white/5 p-2.5 text-zinc-300 hover:bg-white/10"
-            >
-                <TextCursorInput aria-hidden="true" className="size-4" />
-            </button>
-            <button
-                type="button"
-                aria-label="Send"
-                title="Send and press Enter"
-                onPointerDown={(event) => event.preventDefault()}
-                onClick={() => send(true)}
-                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg bg-emerald-400/90 p-2.5 text-zinc-950 hover:bg-emerald-300"
-            >
-                <CornerDownLeft aria-hidden="true" className="size-4" />
-            </button>
+        <div className={cn("px-2 pt-1.5", className)}>
+            <div className="flex items-end gap-1 rounded-[24px] border-[1px] border-white bg-white p-1.5 shadow-module transition-shadow duration-150 has-[textarea:focus-visible]:shadow-[var(--focus-ring-shadow),0_6px_56px_rgba(0,0,0,0.06)]">
+                <textarea
+                    aria-label="Message to the terminal"
+                    placeholder="Type a message…"
+                    rows={Math.min(Math.max(text.split("\n").length, 1), 6)}
+                    value={text}
+                    onChange={(event) => {
+                        recalled.current = null;
+                        setText(event.target.value);
+                    }}
+                    onKeyDown={onKeyDown}
+                    data-focus-surface=""
+                    className="min-h-9 min-w-0 flex-1 resize-none bg-transparent px-3 py-[7px] text-base text-foreground outline-none sm:text-14"
+                />
+                <button
+                    type="button"
+                    aria-label="Send without Enter"
+                    title="Send without Enter"
+                    onPointerDown={(event) => event.preventDefault()}
+                    onClick={() => send(false)}
+                    className="inline-flex size-9 shrink-0 items-center justify-center rounded-full text-text-2 transition-colors duration-150 hover:bg-accent hover:text-foreground active:bg-fill-4 pointer-coarse:size-11"
+                >
+                    <TextCursorInput aria-hidden="true" className="size-4" />
+                </button>
+                <button
+                    type="button"
+                    aria-label="Send"
+                    title="Send and press Enter"
+                    onPointerDown={(event) => event.preventDefault()}
+                    onClick={() => send(true)}
+                    disabled={text.length === 0}
+                    className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-foreground text-background transition-colors duration-150 hover:bg-foreground/85 active:bg-foreground/75 disabled:bg-fill-3 disabled:text-text-4 pointer-coarse:size-11"
+                >
+                    <ArrowUp aria-hidden="true" className="size-[18px]" />
+                </button>
+            </div>
         </div>
     );
 }

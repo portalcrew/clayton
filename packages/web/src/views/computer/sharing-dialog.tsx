@@ -1,7 +1,7 @@
 import type { AccessTerm } from "@clayton/client";
-import { TriangleAlert } from "lucide-react";
 import { useStore } from "zustand";
 import { QrCode } from "../../components/sharing/qr-code.tsx";
+import { Alert } from "../../components/ui/alert.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import { ChoiceGroup } from "../../components/ui/choice-group.tsx";
 import { CopyButton } from "../../components/ui/copy-button.tsx";
@@ -42,13 +42,10 @@ export function SharingDialog({
             onClose={onClose}
         >
             <div className="space-y-5">
-                <p role="alert" className="flex gap-2 rounded-lg bg-amber-400/10 p-3 text-sm text-amber-200">
-                    <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-                    <span>
-                        Anyone who opens this link can open, create, and close terminals and run commands as you.
-                        {sharesHistory && " They can also browse files and saved agent history on this computer."}
-                    </span>
-                </p>
+                <Alert tone="warning" role="alert">
+                    Anyone who opens this link can open, create, and close terminals and run commands as you.
+                    {sharesHistory && " They can also browse files and saved agent history on this computer."}
+                </Alert>
                 <ChoiceGroup
                     legend="Share with"
                     name="sharing-recipient"
@@ -93,11 +90,11 @@ function LinkContent({
 }) {
     switch (link.kind) {
         case "creating":
-            return <p className="text-sm text-zinc-400">Creating a link…</p>;
+            return <p className="text-13 text-text-3 motion-safe:animate-delayed-reveal">Creating a link…</p>;
         case "failed":
             return (
-                <div className="space-y-3 text-sm">
-                    <p className="text-red-300">{link.message}</p>
+                <div className="space-y-3 text-13">
+                    <p className="text-destructive">{link.message}</p>
                     <Button variant="secondary" onClick={onRetry}>
                         Try again
                     </Button>
@@ -108,8 +105,8 @@ function LinkContent({
                 return (
                     <div className="space-y-3">
                         <label className="block space-y-1.5">
-                            <span className="text-sm font-medium text-zinc-100">Instructions for the agent</span>
-                            <span className="block text-sm text-zinc-400">
+                            <span className="text-13 font-medium text-foreground">Instructions for the agent</span>
+                            <span className="block text-13 text-text-3">
                                 Paste these into your AI agent's chat. They tell it how to join your computer and use
                                 its terminals.
                             </span>
@@ -118,24 +115,24 @@ function LinkContent({
                                 rows={6}
                                 value={link.agentInstructions}
                                 onFocus={(event) => event.currentTarget.select()}
-                                className="w-full resize-none rounded-lg border border-white/10 bg-black/30 px-3 py-2 font-mono text-xs text-zinc-300"
+                                className="w-full resize-none rounded-sm border border-border bg-surface-subtle px-3 py-2 font-mono text-12 text-text-2"
                             />
                         </label>
                         <div className="flex justify-end">
                             <CopyButton label="Copy instructions" copied={copied} onCopy={onCopy} />
                         </div>
                         {copyFailed ? (
-                            <p className="text-sm text-red-300">
+                            <p className="text-13 text-destructive">
                                 Could not copy the instructions. Copy them from the field above.
                             </p>
                         ) : null}
-                        <p className="text-sm leading-6 text-zinc-400">{describeTiming(link)}</p>
+                        <p className="text-12 text-text-3">{describeTiming(link)}</p>
                     </div>
                 );
             }
             return (
                 <div className="space-y-4">
-                    <div className="flex justify-center">
+                    <div className="flex justify-center rounded-md bg-white py-4 shadow-module">
                         <QrCode value={link.url} label="QR code for the sharing link" />
                     </div>
                     <div className="flex gap-2">
@@ -144,14 +141,16 @@ function LinkContent({
                             aria-label="Sharing link"
                             value={link.url}
                             onFocus={(event) => event.currentTarget.select()}
-                            className="min-w-0 flex-1 rounded-lg border border-white/10 bg-black/30 px-3 py-2 font-mono text-xs text-zinc-300"
+                            className="min-h-9 min-w-0 flex-1 rounded-full border border-border bg-surface-subtle px-4 font-mono text-12 text-text-2 pointer-coarse:min-h-11"
                         />
                         <CopyButton label="Copy link" copied={copied} onCopy={onCopy} />
                     </div>
                     {copyFailed ? (
-                        <p className="text-sm text-red-300">Could not copy the link. Copy it from the field above.</p>
+                        <p className="text-13 text-destructive">
+                            Could not copy the link. Copy it from the field above.
+                        </p>
                     ) : null}
-                    <p className="text-sm leading-6 text-zinc-400">{describeTiming(link)}</p>
+                    <p className="text-12 text-text-3">{describeTiming(link)}</p>
                 </div>
             );
         default:

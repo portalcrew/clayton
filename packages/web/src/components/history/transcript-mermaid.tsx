@@ -11,23 +11,23 @@ export function TranscriptMermaid({ source }: { readonly source: string }) {
 
     if (diagram.kind === "ready") {
         return (
-            <figure className="overflow-auto border-t border-white/10 p-2">
+            <figure className="overflow-auto border-t border-black/[0.06] p-2">
                 <img src={diagram.url} alt="Mermaid diagram" className="mx-auto max-h-96 max-w-full object-contain" />
             </figure>
         );
     }
     return (
-        <div className="border-t border-white/10 p-2">
+        <div className="border-t border-black/[0.06] p-2">
             {diagram.kind === "idle" ? (
                 <button
                     type="button"
-                    className="rounded-md border border-white/15 px-2.5 py-1.5 text-xs hover:bg-white/10"
+                    className="rounded-md border border-border px-2.5 py-1.5 text-xs hover:bg-fill-2"
                     onClick={() => open(render)}
                 >
                     Preview diagram
                 </button>
             ) : (
-                <p role="status" className="text-xs text-zinc-400">
+                <p role="status" className="text-xs text-text-3">
                     {diagram.kind === "loading"
                         ? "Rendering diagram..."
                         : "Diagram preview unavailable. The source is shown above."}

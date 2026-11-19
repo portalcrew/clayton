@@ -33,15 +33,15 @@ export function TranscriptTool({
                 />
                 {argumentsText !== "" && (
                     <TranscriptDisclosure disclosureKey={["raw", disclosureKey].join(":")} className="ml-6">
-                        <summary className="cursor-pointer text-xs text-zinc-400">Raw input</summary>
+                        <summary className="cursor-pointer text-xs text-text-3">Raw input</summary>
                         <pre className="my-1 max-h-64 overflow-auto whitespace-pre-wrap font-mono text-xs">
                             {argumentsText}
                         </pre>
                     </TranscriptDisclosure>
                 )}
             </div>
-            {result?.isError === true ? <span className="text-xs text-rose-300">Failed</span> : null}
-            {result === undefined ? <span className="text-xs text-zinc-400">Result unavailable</span> : null}
+            {result?.isError === true ? <span className="text-xs text-destructive">Failed</span> : null}
+            {result === undefined ? <span className="text-xs text-text-3">Result unavailable</span> : null}
         </div>
     );
 }
@@ -58,7 +58,7 @@ export function TranscriptToolResult({
 
 export function SavedToolRun(props: ComponentProps<typeof NativeChatToolRun>) {
     return (
-        <section aria-label="Tool activity" className="rounded-md border border-white/8 bg-white/3 px-2.5 py-1.5">
+        <section aria-label="Tool activity" className="rounded-md border border-black/[0.06] bg-fill-2 px-2.5 py-1.5">
             <OrcaTooltips>
                 <NativeChatToolRun {...props} />
             </OrcaTooltips>

@@ -6,7 +6,7 @@ mermaid.initialize({
     suppressErrorRendering: true,
     maxTextSize: 10_000,
     maxEdges: 120,
-    theme: "dark",
+    theme: "neutral",
     htmlLabels: false,
 });
 

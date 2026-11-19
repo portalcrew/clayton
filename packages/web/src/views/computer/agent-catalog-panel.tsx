@@ -14,48 +14,51 @@ export function AgentCatalogPanel({
     const phase = useStore(store, (state) => state.phase);
     const { open, refresh } = store.getState();
     return (
-        <section aria-label="Agent histories" className="h-full overflow-y-auto bg-[#101317] p-3">
-            <div className="mb-3 flex min-h-9 flex-wrap items-center justify-between gap-2">
-                <h2 className="text-sm font-semibold text-zinc-100">Agent histories</h2>
+        <section aria-label="Agent histories" className="h-full overflow-y-auto bg-background px-2 py-3">
+            <div className="mb-2 flex min-h-9 flex-wrap items-center justify-between gap-2 px-2">
+                <h2 className="text-14 font-semibold text-foreground">Agent histories</h2>
                 {phase.kind === "ready" && (
-                    <Button variant="secondary" onClick={refresh}>
+                    <Button variant="ghost" onClick={refresh}>
                         Scan again
                     </Button>
                 )}
                 {phase.kind === "idle" && (
-                    <Button variant="secondary" onClick={open}>
+                    <Button variant="ghost" onClick={open}>
                         Continue scan
                     </Button>
                 )}
             </div>
             {phase.kind === "unsupported" ? (
-                <p className="text-sm text-zinc-400">This connection does not support saved agent histories.</p>
+                <p className="px-2 text-13 text-text-3">This connection does not support saved agent histories.</p>
             ) : (
                 <>
                     {phase.kind === "scanning" && (
-                        <p role="status" className="mb-3 text-sm text-zinc-400">
+                        <p role="status" className="mb-2 px-2 text-13 text-text-3 motion-safe:animate-delayed-reveal">
                             Scanning for saved conversations&hellip;
                         </p>
                     )}
                     {phase.kind === "ready" && phase.incomplete && (
-                        <p role="status" className="mb-3 text-sm text-amber-200">
+                        <p role="status" className="mb-2 px-2 text-13 text-warning-ink">
                             Some histories could not be checked. Scan again to retry.
                         </p>
                     )}
                     {phase.kind === "ready" && phase.found.length === 0 && !phase.incomplete && (
-                        <p className="text-sm text-zinc-400">No saved agent conversations found.</p>
+                        <p className="px-2 text-13 text-text-3">No saved agent conversations found.</p>
                     )}
                     {phase.found.length > 0 && (
-                        <ul className="divide-y divide-white/10 overflow-hidden rounded-md border border-white/10">
+                        <ul className="space-y-0.5">
                             {phase.found.map(({ id, label }) => (
                                 <li key={id}>
                                     <button
                                         type="button"
-                                        className="flex min-h-11 w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm text-zinc-100 hover:bg-white/5 focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-emerald-400"
+                                        className="group flex min-h-10 w-full items-center justify-between gap-2 px-3 py-2 text-left text-14 font-medium text-text-2 hover:text-foreground pointer-coarse:min-h-11 rounded-[16px] outline-none transition-colors duration-150 hover:bg-fill-2"
                                         onClick={() => onSelect(id)}
                                     >
                                         {label}
-                                        <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-zinc-400" />
+                                        <ChevronRight
+                                            aria-hidden="true"
+                                            className="size-4 shrink-0 text-text-4 group-hover:text-text-3"
+                                        />
                                     </button>
                                 </li>
                             ))}

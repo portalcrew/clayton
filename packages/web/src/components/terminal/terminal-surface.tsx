@@ -38,7 +38,7 @@ export function TerminalSurface({ bindSink, onInput, onViewportSize }: TerminalS
             fontFamily: '"JetBrains Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace',
             fontSize: 13,
             scrollback: TERMINAL_SCROLLBACK_ROWS,
-            theme: { background: "#0b0d10", foreground: "#e6e8eb", cursor: "#7ee2a8", selectionBackground: "#2c3440" },
+            theme: { background: "#0b0d10", foreground: "#e6e8eb", cursor: "#e6e8eb", selectionBackground: "#2c3a5c" },
         });
         const fit = new FitAddon();
         terminal.loadAddon(fit);
@@ -99,13 +99,14 @@ export function TerminalSurface({ bindSink, onInput, onViewportSize }: TerminalS
     // xterm.js measures the element it is opened in, padding included, so the padding belongs to the outer scroll
     // area. That area scrolls only when the host's terminal is larger than this screen.
     return (
-        <div className="relative h-full w-full">
-            <div data-testid={dataTestId.terminalSurface} className="h-full w-full overflow-auto bg-[#0b0d10] p-2">
+        <div className="relative h-full w-full overflow-hidden rounded-md bg-terminal shadow-module">
+            <div data-testid={dataTestId.terminalSurface} className="h-full w-full overflow-auto bg-terminal p-3">
                 <div ref={container} className="h-full w-full [&_.xterm-screen]:[touch-action:pan-x_pinch-zoom]" />
             </div>
             {readingHistory ? (
                 <Button
-                    className="absolute bottom-3 right-5 pointer-coarse:min-h-11"
+                    variant="secondary"
+                    className="absolute right-4 bottom-4 border-[1px] border-white bg-white text-foreground shadow-floating hover:bg-surface-subtle"
                     onClick={(event) =>
                         backToLatest.current(
                             "pointerType" in event.nativeEvent && event.nativeEvent.pointerType === "touch",

@@ -1,4 +1,5 @@
 import type { ProgramStatus } from "@clayton/client";
+import { alertSurfaceClassName } from "../../components/ui/alert.tsx";
 import { cn } from "../../components/utils/class-names.ts";
 import type { TerminalPhase } from "../../view-models/terminal/terminal-store.ts";
 
@@ -13,13 +14,13 @@ export function StatusBadge({ phase }: { readonly phase: TerminalPhase }) {
         <span
             role="status"
             title={program === null || !live ? undefined : phase.programStatus.message}
-            className="flex items-center gap-1.5 text-xs text-zinc-400"
+            className="flex items-center gap-1.5 text-12 text-text-3"
         >
             <span
                 aria-hidden="true"
                 className={cn(
-                    "size-2 rounded-full",
-                    program?.dot ?? "bg-zinc-600",
+                    "size-1.5 rounded-full",
+                    program?.dot ?? "bg-text-4",
                     program?.pulse === true ? "animate-pulse" : undefined,
                 )}
             />
@@ -33,7 +34,7 @@ export function ProgramWaiting({ status }: { readonly status: ProgramStatus }) {
     return (
         <section
             aria-label="The program is waiting for you"
-            className="flex items-baseline gap-2 border-t border-amber-400/30 bg-amber-400/10 px-3 py-2 text-sm text-amber-100"
+            className={cn(alertSurfaceClassName("warning"), "mx-2 mt-2 flex items-baseline gap-2 px-4 py-2.5")}
         >
             <span className="shrink-0 font-medium">{programStatusLook(status).label}</span>
             {status.message === undefined ? null : <span className="min-w-0 break-words">{status.message}</span>}
@@ -49,19 +50,19 @@ function programStatusLook(status: ProgramStatus): {
     switch (status.state) {
         case "none":
         case "idle":
-            return { label: "Ready", dot: "bg-emerald-400", pulse: false };
+            return { label: "Ready", dot: "bg-success", pulse: false };
         case "working":
             return {
                 label: status.progress === undefined ? "Working" : `Working ${status.progress}%`,
-                dot: "bg-sky-400",
+                dot: "bg-primary",
                 pulse: true,
             };
         case "done":
-            return { label: "Done", dot: "bg-emerald-400", pulse: false };
+            return { label: "Done", dot: "bg-success", pulse: false };
         case "blocked":
-            return { label: blockedLabel(status.kind), dot: "bg-amber-400", pulse: true };
+            return { label: blockedLabel(status.kind), dot: "bg-[oklch(0.75_0.15_75)]", pulse: true };
         case "error":
-            return { label: "Error", dot: "bg-red-400", pulse: false };
+            return { label: "Error", dot: "bg-destructive", pulse: false };
         default:
             return status.state satisfies never;
     }

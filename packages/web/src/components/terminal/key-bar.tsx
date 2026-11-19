@@ -24,18 +24,18 @@ export function KeyBar({
     readonly onToggleComposer: () => void;
 }) {
     return (
-        <div role="toolbar" aria-label="Terminal keys" className="flex shrink-0 items-start border-t border-white/10">
+        <div role="toolbar" aria-label="Terminal keys" className="flex shrink-0 items-center gap-1 px-2 py-1.5">
             <button
                 type="button"
                 aria-pressed={composerOpen}
                 title="Compose"
                 onClick={onToggleComposer}
-                className="my-1.5 ml-2 inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-md border border-white/10 bg-white/5 px-3 text-sm text-zinc-200 outline-none hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-400 aria-pressed:border-emerald-400/50 aria-pressed:bg-emerald-400/10"
+                className="inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center gap-1.5 rounded-full border-[1px] border-white bg-white px-3 text-13 font-medium text-text-2 shadow-[0_1px_3px_rgba(23,30,36,0.08)] outline-none transition-colors duration-150 hover:text-foreground pointer-coarse:min-h-11 pointer-coarse:min-w-11 max-sm:min-h-11 max-sm:min-w-11 aria-pressed:border-foreground aria-pressed:bg-foreground aria-pressed:text-background"
             >
                 <MessageSquareText aria-hidden="true" className="size-4" />
                 <span className="max-sm:sr-only">Compose</span>
             </button>
-            <div className="flex min-w-0 gap-1 overflow-x-auto px-2 py-1.5">
+            <div className="scroll-fade-x flex min-w-0 gap-1 overflow-x-auto py-0.5 [scrollbar-width:none]">
                 {KEYS.map((key) => (
                     <button
                         key={key.label}
@@ -43,7 +43,7 @@ export function KeyBar({
                         // Keep focus, and with it the phone keyboard, on the terminal.
                         onPointerDown={(event) => event.preventDefault()}
                         onClick={() => onKey(TERMINAL_KEYS[key.key])}
-                        className="min-h-11 min-w-11 shrink-0 rounded-md border border-white/10 bg-white/5 px-3 py-1.5 font-mono text-xs text-zinc-200 outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 active:bg-white/15"
+                        className="min-h-9 min-w-10 shrink-0 rounded-full bg-fill-2 px-3 font-mono text-12 text-text-2 outline-none transition-colors duration-150 hover:bg-fill-3 hover:text-foreground active:bg-fill-4 pointer-coarse:min-h-11 pointer-coarse:min-w-11 max-sm:min-h-11 max-sm:min-w-11"
                     >
                         {key.label}
                     </button>

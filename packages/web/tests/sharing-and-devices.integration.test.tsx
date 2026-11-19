@@ -80,7 +80,7 @@ async function openComputerPage() {
         encryptionSecret: parseSharingGrant(link.hash)?.encryptionSecret,
     };
     const { user } = renderApplication(link.href);
-    await screen.findByRole("button", { name: "Share computer" });
+    await screen.findByRole("button", { name: "Share computer" }, { timeout: 5000 });
     return { computer, user };
 }
 
@@ -193,4 +193,67 @@ test("Given a sharing dialog, When the person shares with an AI agent, Then it s
     expect(within(dialog).queryByRole("img", { name: "QR code for the sharing link" })).toBeNull();
     await user.click(within(dialog).getByRole("radio", { name: "A person" }));
     expect(within(dialog).getByRole("textbox", { name: "Sharing link" }).getAttribute("value")).toBe(link);
+});
+
+test("Given a shared workspace without terminals, When a device is disconnected from the computer menu, Then its computer access ends", async () => {
+    const { computer, user } = await openComputerPage();
+    await user.click(screen.getByRole("button", { name: "Share computer" }));
+    const sharing = screen.getByRole("dialog", { name: "Share computer" });
+    const field = await within(sharing).findByRole("textbox", { name: "Sharing link" });
+    const grant = parseSharingGrant(new URL(field.getAttribute("value") ?? "").hash);
+    const guest = await computer.api.joinDevice(
+        computer.computerId,
+        { ticket: grant?.ticket ?? "", label: "Guest browser" },
+        signal(),
+    );
+    await user.keyboard("{Escape}");
+
+    await user.click(screen.getByRole("button", { name: /Switch computer/u }));
+    await user.click(screen.getByRole("menuitem", { name: "Devices with access" }));
+    const dialog = await screen.findByRole("dialog", { name: "Devices with access" });
+    const row = await within(dialog).findByRole("listitem", { name: "Guest browser" });
+    await user.click(within(row).getByRole("button", { name: "Disconnect" }));
+    await user.click(within(dialog).getByRole("button", { name: "Disconnect" }));
+    expect(await within(dialog).findByText("Guest browser can no longer access this computer workspace.")).toBeTruthy();
+    await expect(
+        computer.api.createConnectionTicket(computer.computerId, guest.deviceCredential, signal()),
+    ).rejects.toMatchObject({ code: "access_ended" });
+
+    const own = await within(dialog).findByText("This device");
+    expect(own).toBeTruthy();
+    await user.click(within(dialog).getByRole("button", { name: "Leave" }));
+    await user.click(within(dialog).getByRole("button", { name: "Leave" }));
+    expect(await screen.findByText("Computer access has ended. Open a new link from the host.")).toBeTruthy();
+});
+
+test("Given two connected computers, When the person names and switches workspaces, Then the menu opens each computer by its saved name", async () => {
+    const { user } = await openComputerPage();
+    await user.click(screen.getByRole("button", { name: /Switch computer/u }));
+    await user.click(screen.getByRole("menuitem", { name: "Rename this computer" }));
+    const rename = screen.getByRole("dialog", { name: "Name this computer" });
+    const field = within(rename).getByRole("textbox");
+    await user.clear(field);
+    await user.type(field, "Office computer");
+    await user.click(within(rename).getByRole("button", { name: "Save name" }));
+    expect(screen.getByRole("button", { name: "Switch computer, Office computer" })).toBeTruthy();
+    cleanup();
+
+    await using secondDirectory = await temporaryStateDirectory();
+    try {
+        const started = await runClayton(["start", "--relay", relay.origin], secondDirectory.path);
+        expect(started.code).toBe(0);
+        const second = renderApplication(started.stdout.match(/https?:\/\/\S+\/computer\/\S+#\S+/u)?.[0] ?? "");
+        const secondComputer = await screen.findByRole("button", { name: /Switch computer/u });
+        const secondName = secondComputer.textContent?.trim() ?? "";
+        await second.user.click(secondComputer);
+        expect(screen.getByRole("menuitem", { name: "Connect another computer" })).toBeTruthy();
+        await second.user.click(screen.getByRole("menuitem", { name: "Office computer" }));
+        const office = await screen.findByRole("button", { name: "Switch computer, Office computer" });
+        await second.user.click(office);
+        await second.user.click(screen.getByRole("menuitem", { name: secondName }));
+        expect(await screen.findByRole("button", { name: `Switch computer, ${secondName}` })).toBeTruthy();
+    } finally {
+        cleanup();
+        await runClayton(["stop"], secondDirectory.path);
+    }
 });

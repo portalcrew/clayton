@@ -14,6 +14,7 @@ export function ComputerMenu({
     computers,
     status,
     terminalTitle,
+    destination = "/terminal/$computerId",
     onRefresh,
     onRename,
     onDevices,
@@ -22,6 +23,7 @@ export function ComputerMenu({
     readonly name: string;
     readonly computers: readonly RememberedComputer[];
     readonly status: ReactNode;
+    readonly destination?: "/terminal/$computerId" | "/computer/$computerId";
     readonly terminalTitle: string | null;
     readonly onRefresh: () => void;
     readonly onRename: () => void;
@@ -72,7 +74,7 @@ export function ComputerMenu({
                             </DropdownMenu.Item>
                         ) : (
                             <DropdownMenu.Item asChild key={computer.computerId} className={item}>
-                                <Link to="/terminal/$computerId" params={{ computerId: computer.computerId }}>
+                                <Link to={destination} params={{ computerId: computer.computerId }}>
                                     <Monitor aria-hidden="true" className="size-4 shrink-0" />
                                     <span className="truncate">{computer.name}</span>
                                 </Link>

@@ -11,12 +11,18 @@ import {
 } from "../../view-models/terminal/devices-store.ts";
 
 export function DevicesDialog({ store, onClose }: { readonly store: DevicesStore; readonly onClose: () => void }) {
+    const scope = useStore(store, (state) => state.scope);
+    const target = scope === "computer" ? "computer workspace" : "terminal";
     const list = useStore(store, (state) => state.list);
     const disconnection = useStore(store, (state) => state.disconnection);
     const notice = useStore(store, (state) => state.notice);
     const { load, askToDisconnect, cancelDisconnection, disconnect } = store.getState();
     return (
-        <Dialog title="Devices with access" description="Who can use this terminal, and until when." onClose={onClose}>
+        <Dialog
+            title="Devices with access"
+            description={`Who can access this ${target}, and until when.`}
+            onClose={onClose}
+        >
             <div className="space-y-4">
                 {notice === null ? null : (
                     <p role="status" className="rounded-lg bg-emerald-400/10 p-3 text-sm text-emerald-200">
@@ -26,7 +32,12 @@ export function DevicesDialog({ store, onClose }: { readonly store: DevicesStore
                 {disconnection.kind === "idle" ? (
                     <DeviceRows list={list} onRetry={load} onDisconnect={askToDisconnect} />
                 ) : (
-                    <Confirmation disconnection={disconnection} onCancel={cancelDisconnection} onConfirm={disconnect} />
+                    <Confirmation
+                        scope={scope}
+                        disconnection={disconnection}
+                        onCancel={cancelDisconnection}
+                        onConfirm={disconnect}
+                    />
                 )}
                 <details className="text-sm text-zinc-400">
                     <summary className="cursor-pointer text-zinc-300">How access works</summary>
@@ -117,26 +128,32 @@ function DeviceRows({
 }
 
 function Confirmation({
+    scope,
     disconnection,
     onCancel,
     onConfirm,
 }: {
+    readonly scope: "terminal" | "computer";
     readonly disconnection: Exclude<Disconnection, { readonly kind: "idle" }>;
     readonly onCancel: () => void;
     readonly onConfirm: () => void;
 }) {
     const { device } = disconnection;
+    const target = scope === "computer" ? "computer workspace" : "terminal";
     const busy = disconnection.kind === "disconnecting";
     return (
         <section aria-label="Confirm disconnection" className="space-y-3 rounded-lg border border-white/10 p-4">
             <p className="font-medium text-zinc-100">
-                {device.current ? "Stop using this terminal on this device?" : `Disconnect ${deviceName(device)}?`}
+                {device.current ? `Stop using this ${target} on this device?` : `Disconnect ${deviceName(device)}?`}
             </p>
             <p className="text-sm text-zinc-400">
                 {device.current
                     ? "This device loses access right away. To come back, you need a new link."
                     : "It loses access right away, and links it shared that no one opened stop working."}
             </p>
+            {scope === "computer" ? (
+                <p className="text-sm text-zinc-400">Access issued separately for a terminal keeps its own expiry.</p>
+            ) : null}
             {disconnection.kind === "failed" ? (
                 <p className="text-sm text-red-300">Clayton couldn't confirm the disconnection. Try again.</p>
             ) : null}

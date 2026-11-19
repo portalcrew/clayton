@@ -44,10 +44,23 @@ export function createApplicationRouter(application: ClaytonApplication) {
             return <HomePage store={setup.useLoaderData()} />;
         },
     });
+    // Keep just the teardown for the page's current connection.
+    let closeActive: (() => void) | null = null;
+    const connect = (session: { readonly open: () => void; readonly close: () => void }) => {
+        closeActive?.();
+        closeActive = session.close;
+        session.open();
+    };
+    const disconnect = (close: (() => void) | undefined) => {
+        if (close !== undefined && close === closeActive) {
+            closeActive = null;
+            close();
+        }
+    };
     const terminal = createRoute({
         getParentRoute: () => root,
         path: "/terminal/$computerId",
-        // The page's connection lives exactly as long as the route: started on load, closed on leave.
+        preload: false,
         loader: ({ params }) => {
             const computerId = v.safeParse(computerIdSchema, params.computerId);
             if (!computerId.success) {
@@ -56,34 +69,42 @@ export function createApplicationRouter(application: ClaytonApplication) {
             const store = createTerminalStore(application, computerId.output);
             const navigation = createComputerNavigationStore(application, computerId.output);
             navigation.getState().refresh();
-            store.getState().open();
+            connect(store.getState());
             return { terminal: store, navigation, managementId: application.deviceAccess.lastManagement(Date.now()) };
         },
         staleTime: 0,
-        onLeave: ({ loaderData }) => loaderData?.terminal.getState().close(),
+        onLeave: ({ loaderData }) => disconnect(loaderData?.terminal.getState().close),
         component: function TerminalRoute() {
             const store = terminal.useLoaderData();
             return store === null ? (
                 <NotFoundPage />
             ) : (
-                <TerminalPage store={store.terminal} navigation={store.navigation} managementId={store.managementId} />
+                <TerminalPage
+                    store={store.terminal}
+                    presentation={{
+                        kind: "standalone",
+                        navigation: store.navigation,
+                        managementId: store.managementId,
+                    }}
+                />
             );
         },
     });
     const computer = createRoute({
         getParentRoute: () => root,
         path: "/computer/$computerId",
+        preload: false,
         loader: ({ params }) => {
             const parsed = v.safeParse(computerIdSchema, params.computerId);
             if (!parsed.success) {
                 return null;
             }
             const store = createTerminalManagementStore(application, parsed.output);
-            store.getState().open();
+            connect(store.getState());
             return store;
         },
         staleTime: 0,
-        onLeave: ({ loaderData }) => loaderData?.getState().close(),
+        onLeave: ({ loaderData }) => disconnect(loaderData?.getState().close),
         component: function ComputerRoute() {
             const store = computer.useLoaderData();
             return store === null ? <NotFoundPage /> : <ComputerPage store={store} />;

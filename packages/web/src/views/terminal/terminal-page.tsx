@@ -5,7 +5,6 @@ import { TerminalSurface, type TerminalSurfaceProps } from "../../components/ter
 import { Button } from "../../components/ui/button.tsx";
 import { Notice } from "../../components/ui/notice.tsx";
 import { formatMoment } from "../../components/utils/time.ts";
-import type { ComputerNavigationStore } from "../../view-models/terminal/computer-navigation-store.ts";
 import type {
     DeviceAccessView,
     TerminalPanel,
@@ -15,20 +14,14 @@ import type {
 import { DevicesDialog } from "./devices-dialog.tsx";
 import { FileExplorer } from "./file-explorer.tsx";
 import { ProgramWaiting } from "./terminal-status.tsx";
-import { TerminalToolbar } from "./terminal-toolbar.tsx";
+import { type TerminalPresentation, TerminalToolbar } from "./terminal-toolbar.tsx";
 
 export function TerminalPage({
     store,
-    navigation,
-    embeddedName,
-    onBrowseFiles,
-    managementId = null,
+    presentation,
 }: {
     readonly store: TerminalStore;
-    readonly navigation: ComputerNavigationStore;
-    readonly embeddedName?: string;
-    readonly onBrowseFiles?: () => void;
-    readonly managementId?: string | null;
+    readonly presentation: TerminalPresentation;
 }) {
     const phase = useStore(store, (state) => state.phase);
     const access = useStore(store, (state) => state.access);
@@ -52,25 +45,28 @@ export function TerminalPage({
     return (
         <div
             className={
-                embeddedName === undefined ? "flex h-dvh flex-col bg-[#0b0d10] text-zinc-200" : "flex h-full flex-col"
+                presentation.kind === "standalone"
+                    ? "flex h-dvh flex-col bg-[#0b0d10] text-zinc-200"
+                    : "flex h-full flex-col"
             }
         >
-            <TerminalToolbar
-                navigation={navigation}
-                {...(embeddedName === undefined ? {} : { embeddedName })}
-                managementId={managementId}
-                phase={phase}
-                access={access}
-                composerOpen={composer.open}
-                onToggleComposer={toggleComposer}
-                onDevices={openDevices}
-                onFiles={onBrowseFiles ?? openFiles}
-            />
-            <AccessReminder access={access} />
+            {presentation.kind === "standalone" ? (
+                <>
+                    <TerminalToolbar
+                        presentation={presentation}
+                        phase={phase}
+                        access={access}
+                        onDevices={openDevices}
+                        onFiles={openFiles}
+                    />
+                    <AccessReminder access={access} />
+                </>
+            ) : null}
             <main className="min-h-0 flex-1">
                 <PhaseContent
                     phase={phase}
                     onRetry={retry}
+                    reopen={presentation.kind === "embedded" ? presentation.onReconnect : null}
                     surface={{ bindSink, onInput: input, onViewportSize: viewportSize }}
                 />
             </main>
@@ -83,7 +79,7 @@ export function TerminalPage({
                 />
             ) : null}
             {typing && composer.open ? <ComposeBar onSend={sendComposed} className="border-t border-white/10" /> : null}
-            {typing ? <KeyBar onKey={input} className="border-t border-white/10" /> : null}
+            {typing ? <KeyBar onKey={input} composerOpen={composer.open} onToggleComposer={toggleComposer} /> : null}
             <PanelDialog panel={panel} onClose={closePanel} />
         </div>
     );
@@ -145,11 +141,16 @@ function PhaseContent({
     phase,
     surface,
     onRetry,
+    reopen,
 }: {
     readonly phase: TerminalPhase;
     readonly surface: TerminalSurfaceProps;
     readonly onRetry: () => void;
+    readonly reopen: (() => void) | null;
 }) {
+    if (reopen !== null && (phase.kind === "access-ended" || phase.kind === "no-access")) {
+        return <Notice title="The terminal connection ended" action={<Button onClick={reopen}>Reconnect</Button>} />;
+    }
     switch (phase.kind) {
         case "opening":
         case "connecting":

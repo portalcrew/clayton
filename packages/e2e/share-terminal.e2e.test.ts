@@ -23,7 +23,7 @@ test("Given a shared shell, When a person opens the link in a browser and types 
     await using shared = await startSharedTerminal(relay.origin, testShell.command);
     await page.goto(shared.link.href);
 
-    await expect(page.getByText("Live", { exact: true })).toBeVisible();
+    await expect(page.getByRole("toolbar", { name: "Terminal keys" })).toBeVisible();
     await expect(page).toHaveURL(/\/terminal\/[^#]+$/u);
     await page.getByTestId("terminal-surface").click();
     await page.keyboard.type(testShell.printSum("browser", 35, 7));
@@ -56,7 +56,7 @@ test("Given a shared shell, When its program exits, Then the page keeps the fina
         );
     });
     await page.goto(shared.link.href);
-    await expect(page.getByText("Live", { exact: true })).toBeVisible();
+    await expect(page.getByRole("toolbar", { name: "Terminal keys" })).toBeVisible();
     await page.getByTestId("terminal-surface").click();
     await page.keyboard.type(testShell.printSum("final", 3, 4));
     await page.keyboard.press("Enter");
@@ -79,7 +79,7 @@ test("Given an existing terminal-only link, When a person opens it, Then it rema
     await expect(page.getByText("Shared terminal", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Share computer" })).toHaveCount(0);
     await expect(page.getByRole("link", { name: "Your terminals" })).toHaveCount(0);
-    await expect(page.getByText("Live", { exact: true })).toBeVisible();
+    await expect(page.getByRole("toolbar", { name: "Terminal keys" })).toBeVisible();
 });
 
 /** The compose box is open by default on touch screens; elsewhere the header button opens it. */
@@ -96,7 +96,7 @@ test("Given a shared shell, When a person writes a command in the compose box an
 }) => {
     await using shared = await startSharedTerminal(relay.origin, testShell.command);
     await page.goto(shared.link.href);
-    await expect(page.getByText("Live", { exact: true })).toBeVisible();
+    await expect(page.getByRole("toolbar", { name: "Terminal keys" })).toBeVisible();
     const composer = await openComposer(page);
 
     await composer.fill(testShell.printSum("composed", 40, 2));
@@ -111,7 +111,7 @@ test("Given a shell that accepts pasted text, When a person sends several lines 
 }) => {
     await using shared = await startSharedTerminal(relay.origin, ["bash", "--norc", "--noprofile"]);
     await page.goto(shared.link.href);
-    await expect(page.getByText("Live", { exact: true })).toBeVisible();
+    await expect(page.getByRole("toolbar", { name: "Terminal keys" })).toBeVisible();
     const composer = await openComposer(page);
     // A two-character Chinese greeting, as an input method would produce it; the repository keeps sources ASCII.
     const greeting = "\u4f60\u597d";
@@ -152,7 +152,7 @@ test("Given a shell that does not accept pasted text, When a person sends severa
     test.skip(process.platform === "win32", "sh, without bracketed paste, is the subject");
     await using shared = await startSharedTerminal(relay.origin, ["sh"]);
     await page.goto(shared.link.href);
-    await expect(page.getByText("Live", { exact: true })).toBeVisible();
+    await expect(page.getByRole("toolbar", { name: "Terminal keys" })).toBeVisible();
     const composer = await openComposer(page);
 
     await composer.fill("echo one-$((0 + 1))\necho two-$((1 + 1))");
@@ -171,16 +171,16 @@ test("Given a browser that joined a terminal, When it returns home, Then it reop
 }) => {
     await using shared = await startSharedTerminal(relay.origin, testShell.command);
     await page.goto(shared.link.href);
-    await expect(page.getByText("Live", { exact: true })).toBeVisible();
+    await expect(page.getByRole("toolbar", { name: "Terminal keys" })).toBeVisible();
     await page.goto(relay.origin);
-    await expect(page.getByText("Live", { exact: true })).toBeVisible();
+    await expect(page.getByRole("toolbar", { name: "Terminal keys" })).toBeVisible();
     await expect(page).toHaveURL(new URL(shared.link.pathname, relay.origin).href);
     await expect(page.getByRole("button", { name: "Copy setup prompt" })).toHaveCount(0);
     await page.getByRole("button", { name: /Switch computer/u }).click();
     await page.getByRole("menuitem", { name: "Connect another computer" }).click();
     await expect(page.getByRole("button", { name: "Copy setup prompt" })).toBeVisible();
     await page.getByRole("link", { name: "Back to your terminal" }).click();
-    await expect(page.getByText("Live", { exact: true })).toBeVisible();
+    await expect(page.getByRole("toolbar", { name: "Terminal keys" })).toBeVisible();
 });
 
 test("Given a terminal at a narrow viewport, When the person names its computer and returns, Then the toolbar stays usable and remembers the name", async ({
@@ -189,7 +189,7 @@ test("Given a terminal at a narrow viewport, When the person names its computer 
     await using shared = await startSharedTerminal(relay.origin, testShell.command);
     await page.setViewportSize({ width: 320, height: 760 });
     await page.goto(shared.link.href);
-    await expect(page.getByText("Live", { exact: true })).toBeVisible();
+    await expect(page.getByRole("toolbar", { name: "Terminal keys" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Connect another computer" })).toHaveCount(0);
     await page.getByRole("button", { name: /Switch computer/u }).click();
     await page.getByRole("menuitem", { name: "Rename this computer" }).click();
@@ -218,9 +218,9 @@ test("Given two shared computers, When a person switches away and back, Then inp
     await using first = await startSharedTerminal(relay.origin, testShell.command);
     await using second = await startSharedTerminal(relay.origin, testShell.command);
     await page.goto(first.link.href);
-    await expect(page.getByText("Live", { exact: true })).toBeVisible();
+    await expect(page.getByRole("toolbar", { name: "Terminal keys" })).toBeVisible();
     await page.goto(second.link.href);
-    await expect(page.getByText("Live", { exact: true })).toBeVisible();
+    await expect(page.getByRole("toolbar", { name: "Terminal keys" })).toBeVisible();
     const firstId = first.link.pathname.split("/").at(-1);
     const secondId = second.link.pathname.split("/").at(-1);
     if (firstId === undefined || secondId === undefined) {
@@ -229,8 +229,10 @@ test("Given two shared computers, When a person switches away and back, Then inp
     for (const id of [firstId, secondId, firstId]) {
         await page.getByRole("button", { name: /Switch computer/u }).click();
         await page.getByRole("menuitem", { name: `Computer ${id.slice(0, 6)}`, exact: true }).click();
-        await expect(page.getByText("Live", { exact: true })).toBeVisible();
+        await expect(page.getByRole("toolbar", { name: "Terminal keys" })).toBeVisible();
         await expect(page).toHaveURL(new URL(`/terminal/${id}`, relay.origin).href);
+        const inactive = id === firstId ? second : first;
+        await inactive.waitForStatus((status) => status.viewers === 0);
     }
     const composer = await openComposer(page);
     await composer.fill(testShell.printSum("switched", 20, 22));

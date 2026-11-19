@@ -2,7 +2,13 @@ import { appendFile, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { runClayton, startLocalRelay, temporaryStateDirectory } from "@clayton/test-support";
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
+
+async function openAgent(page: Page, label: string) {
+    await page.getByRole("combobox", { name: "Second pane" }).selectOption({ label: "Agents" });
+    const catalog = page.getByRole("region", { name: "Agent histories" });
+    await catalog.getByRole("button", { name: label, exact: true }).click();
+}
 
 test("Given a saved message with an image and Mermaid source, When I preview them, Then both load in the browser", async ({
     page,
@@ -140,7 +146,7 @@ test("Given a saved message with an image and Mermaid source, When I preview the
         });
         expect(run.code, run.stderr).toBe(0);
         await page.goto(run.stdout.match(/https?:\/\/\S+\/computer\/\S+#\S+/u)?.[0] ?? "");
-        await page.getByRole("combobox", { name: "Second pane" }).selectOption("claude");
+        await openAgent(page, "Claude Code");
         const history = page.getByRole("region", { name: "Claude Code history" });
         await history.getByRole("button", { name: /Show the image and diagram/u }).click();
         const prompt = history.getByRole("article", { name: "Your message" }).first();
@@ -238,7 +244,7 @@ test("Given a long saved conversation, When I scroll across it, Then only nearby
         });
         expect(run.code, run.stderr).toBe(0);
         await page.goto(run.stdout.match(/https?:\/\/\S+\/computer\/\S+#\S+/u)?.[0] ?? "");
-        await page.getByRole("combobox", { name: "Second pane" }).selectOption("claude");
+        await openAgent(page, "Claude Code");
         const history = page.getByRole("region", { name: "Claude Code history" });
         await history.getByRole("button", { name: /Question number 0/u }).click();
         const transcript = history.getByRole("region", { name: "Conversation history" });
@@ -305,7 +311,7 @@ test("Given a Gemini document larger than a file chunk, When I open it, Then the
         });
         expect(started.code, started.stderr).toBe(0);
         await page.goto(started.stdout.match(/https?:\/\/\S+\/computer\/\S+#\S+/u)?.[0] ?? "");
-        await page.getByRole("combobox", { name: "Second pane" }).selectOption("gemini");
+        await openAgent(page, "Gemini");
         const pane = page.getByRole("region", { name: "Gemini history" });
         await pane.getByRole("button", { name: "session-browser.json" }).click();
         const conversation = pane.getByRole("region", { name: "Conversation history" });
@@ -351,7 +357,7 @@ test("Given OpenCode 2 saved a reply in a live WAL, When I open it, Then Chromiu
         });
         expect(run.code, run.stderr).toBe(0);
         await page.goto(run.stdout.match(/https?:\/\/\S+\/computer\/\S+#\S+/u)?.[0] ?? "");
-        await page.getByRole("combobox", { name: "Second pane" }).selectOption("opencode2");
+        await openAgent(page, "OpenCode 2");
         const history = page.getByRole("region", { name: "OpenCode 2 history" });
         await history.getByRole("button", { name: /OpenCode browser fixture/u }).click();
         await expect(history.locator("strong").getByText("live WAL")).toBeVisible();
@@ -421,16 +427,16 @@ test("Given Cline, Kimi, and Devin save multiple files, When I open their sessio
         });
         expect(run.code, run.stderr).toBe(0);
         await page.goto(run.stdout.match(/https?:\/\/\S+\/computer\/\S+#\S+/u)?.[0] ?? "");
-        await page.getByRole("combobox", { name: "Second pane" }).selectOption("cline");
+        await openAgent(page, "Cline");
         const history = page.getByRole("region", { name: "Cline history" });
         await history.getByRole("button", { name: /demo\.json/u }).click();
         await expect(history.locator("strong").getByText("companion file")).toBeVisible();
-        await page.getByRole("combobox", { name: "Second pane" }).selectOption("kimi");
+        await openAgent(page, "Kimi");
         const kimiHistory = page.getByRole("region", { name: "Kimi history" });
         await kimiHistory.getByRole("button", { name: /Kimi browser fixture/u }).click();
         await expect(kimiHistory.getByText("Rendered Kimi wire.")).toBeVisible();
         await expect(kimiHistory.getByText("browser-workspace", { exact: true })).toBeVisible();
-        await page.getByRole("combobox", { name: "Second pane" }).selectOption("devin");
+        await openAgent(page, "Devin");
         const devinHistory = page.getByRole("region", { name: "Devin history" });
         await devinHistory.getByRole("button", { name: /Devin browser fixture/u }).click();
         await expect(devinHistory.getByText("Rendered Devin export.")).toBeVisible();
@@ -441,7 +447,7 @@ test("Given Cline, Kimi, and Devin save multiple files, When I open their sessio
     }
 });
 
-test("Given a regular Codex rollout, When I open it in the browser, Then Orca renders its history", async ({
+test("Given saved Codex history, When I choose it from Agents, Then both panes get a shortcut until reload", async ({
     page,
 }) => {
     const relay = await startLocalRelay({ built: true });
@@ -479,11 +485,27 @@ test("Given a regular Codex rollout, When I open it in the browser, Then Orca re
         });
         expect(run.code, run.stderr).toBe(0);
         await page.goto(run.stdout.match(/https?:\/\/\S+\/computer\/\S+#\S+/u)?.[0] ?? "");
-        await page.getByRole("combobox", { name: "Second pane" }).selectOption("codex");
+        const first = page.getByRole("combobox", { name: "First pane" });
+        const second = page.getByRole("combobox", { name: "Second pane" });
+        await expect(second.getByRole("option", { name: "Codex", exact: true })).toHaveCount(0);
+        await second.selectOption({ label: "Agents" });
+        const agents = page.getByRole("region", { name: "Agent histories" });
+        await expect(agents.getByRole("status")).toHaveText(/^Scanning for saved conversations…$/u);
+        await expect(agents.getByRole("button", { name: "Scan again" })).toBeVisible();
+        await expect(agents.getByRole("listitem")).toHaveCount(1);
+        await expect(agents.getByRole("button", { name: "Claude Code", exact: true })).toHaveCount(0);
+        await agents.getByRole("button", { name: "Codex", exact: true }).click();
+        await expect(first.getByRole("option", { name: "Codex", exact: true })).toHaveCount(1);
+        await expect(second).toHaveValue("codex");
         const history = page.getByRole("region", { name: "Codex history" });
         await history.getByRole("button", { name: /Codex browser fixture/u }).click();
         await expect(history.locator("strong").getByText("saved rollout")).toBeVisible();
         await expect(history.getByText("codex-browser", { exact: true })).toBeVisible();
+        await first.selectOption({ label: "Codex" });
+        await expect(first).toHaveValue("codex");
+        await page.reload();
+        await expect(second.getByRole("option", { name: "Agents", exact: true })).toHaveCount(1);
+        await expect(second.getByRole("option", { name: "Codex", exact: true })).toHaveCount(0);
     } finally {
         await runClayton(["stop"], state);
         await relay.close();
@@ -526,7 +548,7 @@ test("Given an Antigravity CLI transcript and workspace cache, When I open histo
         });
         expect(run.code, run.stderr).toBe(0);
         await page.goto(run.stdout.match(/https?:\/\/\S+\/computer\/\S+#\S+/u)?.[0] ?? "");
-        await page.getByRole("combobox", { name: "Second pane" }).selectOption("antigravity");
+        await openAgent(page, "Antigravity");
         const history = page.getByRole("region", { name: "Antigravity history" });
         await history.getByRole("button", { name: /Antigravity browser fixture/u }).click();
         await expect(history.locator("strong").getByText("Antigravity export")).toBeVisible();
@@ -601,7 +623,7 @@ test("Given a ZCode WAL transcript, When I browse older history, Then Orca prese
         });
         expect(run.code, run.stderr).toBe(0);
         await page.goto(run.stdout.match(/https?:\/\/\S+\/computer\/\S+#\S+/u)?.[0] ?? "");
-        await page.getByRole("combobox", { name: "Second pane" }).selectOption("zcode");
+        await openAgent(page, "ZCode");
         const history = page.getByRole("region", { name: "ZCode history" });
         await history.getByRole("button", { name: /Saved ZCode session/u }).click();
         await expect(history.getByText("Saved ZCode reply 23", { exact: true })).toBeVisible();
@@ -701,7 +723,7 @@ test("Given Hermes profiles on disk and a different daemon environment, When I o
         });
         expect(run.code, run.stderr).toBe(0);
         await page.goto(run.stdout.match(/https?:\/\/\S+\/computer\/\S+#\S+/u)?.[0] ?? "");
-        await page.getByRole("combobox", { name: "Second pane" }).selectOption("hermes");
+        await openAgent(page, "Hermes");
         const history = page.getByRole("region", { name: "Hermes history" });
         await history.getByRole("button", { name: /Main Hermes session/u }).click();
         await expect(history.locator("strong").getByText("saved project")).toBeVisible();

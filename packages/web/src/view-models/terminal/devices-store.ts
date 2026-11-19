@@ -15,6 +15,7 @@ export type Disconnection =
     | { readonly kind: "failed"; readonly device: DeviceSummary };
 
 interface DevicesState {
+    readonly scope: "terminal" | "computer";
     readonly list: DeviceList;
     readonly disconnection: Disconnection;
     /** The outcome of the last disconnection, for people using assistive technology and everyone else. */
@@ -33,18 +34,20 @@ export function deviceName(device: DeviceSummary): string {
 }
 
 /**
- * Lists the devices that can use this terminal and disconnects them. Any device with access may disconnect any
+ * Lists devices that can use the terminal or computer workspace and disconnects them. Any device with access may disconnect any
  * other, or leave itself; when this device leaves, `onOwnAccessEnded` hands the page back to its owner.
  */
 export function createDevicesStore(
     application: ClaytonApplication,
     computerId: string,
     onOwnAccessEnded: () => void,
+    scope: DevicesState["scope"] = "terminal",
 ): DevicesStore {
+    const readAccess = scope === "computer" ? application.deviceAccess.readManagement : application.deviceAccess.read;
     const lifetime = new AbortController();
 
     return createStore<DevicesState>()((set, get) => {
-        const credential = () => application.deviceAccess.read(computerId)?.deviceCredential ?? null;
+        const credential = () => readAccess(computerId)?.deviceCredential ?? null;
 
         const refuse = (error: unknown): boolean => {
             if (error instanceof ClaytonError && (error.code === "access_ended" || error.code === "unauthorized")) {
@@ -74,6 +77,7 @@ export function createDevicesStore(
         };
 
         return {
+            scope,
             list: { kind: "loading" },
             disconnection: { kind: "idle" },
             notice: null,
@@ -102,7 +106,7 @@ export function createDevicesStore(
                         }
                         set({
                             disconnection: { kind: "idle" },
-                            notice: `${deviceName(device)} can no longer use this terminal.`,
+                            notice: `${deviceName(device)} can no longer ${scope === "computer" ? "access this computer workspace" : "use this terminal"}.`,
                         });
                         void load();
                     },

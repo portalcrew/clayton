@@ -73,8 +73,8 @@ readable path retain an attachment label. Reopening a sender's session, rewindin
 agent session.
 
 Grouped tool activity uses Orca's tool-run component, including its header, inline diffs, task lists, and reasoning.
-Clayton adds a disclosure for the saved tool input and output. The browser adapter loads tool-read images through
-Clayton's encrypted file connection. Reopening a live Orca browser tab requires the desktop runtime.
+The browser adapter loads tool-read images through Clayton's encrypted file connection. Reopening a live Orca
+browser tab requires the desktop runtime.
 
 Importing Orca's full desktop message list through the browser bundler pulls in the desktop store and editor stack
 (including TipTap), plus live-session sources for prompts and side chats. Clayton loads reusable transcript modules

@@ -1,135 +1,95 @@
 import { Link } from "@tanstack/react-router";
-import { FolderOpen, MessageSquareText, Monitor } from "lucide-react";
-import type { ReactNode } from "react";
+import { FolderOpen } from "lucide-react";
 import { useStore } from "zustand";
-import { ComputerNameForm } from "../../components/terminal/computer-name-form.tsx";
-import { Dialog } from "../../components/ui/dialog.tsx";
 import {
     type ComputerNavigationStore,
     currentComputerName,
 } from "../../view-models/terminal/computer-navigation-store.ts";
 import type { DeviceAccessView, TerminalPhase } from "../../view-models/terminal/terminal-store.ts";
 import { ComputerMenu } from "./computer-menu.tsx";
+import { RenameComputerDialog } from "./rename-computer-dialog.tsx";
 import { StatusBadge } from "./terminal-status.tsx";
 
+export type TerminalPresentation =
+    | { readonly kind: "embedded"; readonly onReconnect: () => void }
+    | {
+          readonly kind: "standalone";
+          readonly navigation: ComputerNavigationStore;
+          readonly managementId: string | null;
+      };
+
 export function TerminalToolbar({
-    navigation,
-    embeddedName,
-    managementId,
+    presentation,
     phase,
     access,
-    composerOpen,
-    onToggleComposer,
     onDevices,
     onFiles,
 }: {
-    readonly navigation: ComputerNavigationStore;
-    readonly embeddedName?: string;
-    readonly managementId: string | null;
+    readonly presentation: Extract<TerminalPresentation, { kind: "standalone" }>;
     readonly phase: TerminalPhase;
     readonly access: DeviceAccessView;
-    readonly composerOpen: boolean;
-    readonly onToggleComposer: () => void;
     readonly onDevices: () => void;
     readonly onFiles: () => void;
 }) {
-    const computer = useStore(navigation);
-    const name = currentComputerName(computer);
-    const { refresh, startRename, cancelRename, saveName } = navigation.getState();
-    const typing = phase.kind === "live" && phase.exitCode === null;
     return (
-        <>
-            <header className="flex min-w-0 items-center gap-2 border-b border-white/10 px-2 py-1 text-sm sm:px-3">
-                <div className="min-w-0 flex-1">
-                    {embeddedName === undefined ? (
-                        <ComputerMenu
-                            computerId={computer.computerId}
-                            name={name}
-                            computers={computer.computers}
-                            status={<StatusBadge phase={phase} />}
-                            terminalTitle={phase.kind === "live" && phase.title !== "" ? phase.title : null}
-                            onRefresh={refresh}
-                            onRename={startRename}
-                            onDevices={access.kind === "held" ? onDevices : null}
-                        />
-                    ) : (
-                        <div className="flex items-center gap-2">
-                            <span>{embeddedName}</span>
-                            <StatusBadge phase={phase} />
-                        </div>
-                    )}
-                    {embeddedName === undefined ? (
-                        <div className="flex flex-wrap items-center gap-x-3 px-2 text-xs text-zinc-400">
-                            <span>Shared terminal</span>
-                            {managementId === null ? null : (
-                                <Link
-                                    to="/computer/$computerId"
-                                    params={{ computerId: managementId }}
-                                    className="flex min-h-8 items-center rounded-sm text-emerald-300 underline outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
-                                >
-                                    Your terminals
-                                </Link>
-                            )}
-                        </div>
-                    ) : null}
-                </div>
-                <div className="flex shrink-0 items-center gap-1">
-                    {typing ? (
-                        <HeaderButton label="Files" onClick={onFiles}>
-                            <FolderOpen aria-hidden="true" className="size-4" />
-                        </HeaderButton>
-                    ) : null}
-                    {typing ? (
-                        <HeaderButton label="Compose" pressed={composerOpen} onClick={onToggleComposer}>
-                            <MessageSquareText aria-hidden="true" className="size-4" />
-                        </HeaderButton>
-                    ) : null}
-                    {access.kind === "held" && embeddedName !== undefined ? (
-                        <HeaderButton label="Devices" onClick={onDevices}>
-                            <Monitor aria-hidden="true" className="size-4" />
-                        </HeaderButton>
-                    ) : null}
-                </div>
-            </header>
-            {computer.phase.kind === "renaming" ? (
-                <Dialog
-                    title="Name this computer"
-                    description="This name is saved only in this browser. It does not change access to the computer."
-                    onClose={cancelRename}
+        <header className="flex min-w-0 items-center gap-2 border-b border-white/10 px-2 py-1 text-sm sm:px-3">
+            <div className="min-w-0 flex-1">
+                <SharedTerminalMenu
+                    presentation={presentation}
+                    phase={phase}
+                    onDevices={access.kind === "held" ? onDevices : null}
+                />
+            </div>
+            {phase.kind === "live" && phase.exitCode === null ? (
+                <button
+                    type="button"
+                    onClick={onFiles}
+                    title="Files"
+                    className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-lg px-3 text-zinc-300 outline-none hover:bg-white/10 hover:text-zinc-50 focus-visible:ring-2 focus-visible:ring-emerald-400"
                 >
-                    <ComputerNameForm
-                        name={name}
-                        problem={computer.phase.problem}
-                        onSave={saveName}
-                        onCancel={cancelRename}
-                    />
-                </Dialog>
+                    <FolderOpen aria-hidden="true" className="size-4" />
+                    <span className="max-sm:sr-only">Files</span>
+                </button>
             ) : null}
-        </>
+        </header>
     );
 }
 
-function HeaderButton({
-    label,
-    onClick,
-    pressed,
-    children,
+function SharedTerminalMenu({
+    presentation: { navigation, managementId },
+    phase,
+    onDevices,
 }: {
-    readonly label: string;
-    readonly onClick: () => void;
-    readonly pressed?: boolean;
-    readonly children: ReactNode;
+    readonly presentation: Extract<TerminalPresentation, { kind: "standalone" }>;
+    readonly phase: TerminalPhase;
+    readonly onDevices: (() => void) | null;
 }) {
+    const computer = useStore(navigation);
     return (
-        <button
-            type="button"
-            onClick={onClick}
-            aria-pressed={pressed}
-            title={label}
-            className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-lg px-3 text-zinc-300 outline-none hover:bg-white/10 hover:text-zinc-50 focus-visible:ring-2 focus-visible:ring-emerald-400"
-        >
-            {children}
-            <span className="max-sm:sr-only">{label}</span>
-        </button>
+        <>
+            <ComputerMenu
+                computerId={computer.computerId}
+                name={currentComputerName(computer)}
+                computers={computer.computers}
+                status={<StatusBadge phase={phase} />}
+                terminalTitle={phase.kind === "live" && phase.title !== "" ? phase.title : null}
+                onRefresh={computer.refresh}
+                onRename={computer.startRename}
+                onDevices={onDevices}
+            />
+            <div className="flex flex-wrap items-center gap-x-3 px-2 text-xs text-zinc-400">
+                <span>Shared terminal</span>
+                {managementId === null ? null : (
+                    <Link
+                        to="/computer/$computerId"
+                        params={{ computerId: managementId }}
+                        className="flex min-h-8 items-center rounded-sm text-emerald-300 underline outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                    >
+                        Your terminals
+                    </Link>
+                )}
+            </div>
+            <RenameComputerDialog navigation={navigation} />
+        </>
     );
 }

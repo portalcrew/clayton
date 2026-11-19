@@ -24,12 +24,20 @@ test("Given a computer workspace, When its owner shares it, Then the recipient c
         const label = process.platform === "win32" ? "Command Prompt" : "Bash";
         const shell = await within(profiles).findByRole("button", { name: label });
         await recipient.user.click(shell);
-        await screen.findByText("Live", {}, { timeout: 5000 });
+        await screen.findByRole("toolbar", { name: "Terminal keys" }, { timeout: 5000 });
+        const paneMode = screen.getByRole("combobox", { name: "First pane" });
+        await recipient.user.selectOptions(paneMode, "terminals");
         await recipient.user.click(screen.getByRole("button", { name: "New terminal" }));
         await recipient.user.click(
             await within(screen.getByRole("dialog", { name: "New terminal" })).findByRole("button", { name: label }),
         );
-        expect(await screen.findByRole("button", { name: [label, "(2)"].join(" ") }, { timeout: 5000 })).toBeTruthy();
+        expect(
+            await within(paneMode).findByRole(
+                "option",
+                { name: [label, "(2)"].join(" "), selected: true },
+                { timeout: 5000 },
+            ),
+        ).toBeTruthy();
     } finally {
         cleanup();
         window.localStorage.clear();

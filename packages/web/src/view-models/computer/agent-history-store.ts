@@ -1,5 +1,6 @@
 import type { FileClient, FileSearchEntry } from "@clayton/client";
 import { createStore } from "zustand/vanilla";
+import { type AgentCatalog, readAgentCatalog } from "./agent-catalog-store.ts";
 import { type HistoryAgent, type HistoryAgentId, historyAgents, selectHistoryReader } from "./history-agents.ts";
 import { readHistoryImage } from "./history-image.ts";
 import { previousHistoryOffset, readHistoryWindow } from "./history-pagination.ts";
@@ -58,12 +59,18 @@ interface State {
 
 export type AgentHistoryStore = ReturnType<typeof createAgentHistoryStore>;
 
-export function createAgentHistoryStore(files: FileClient, agentId: HistoryAgentId, copyText: State["copyText"]) {
+export function createAgentHistoryStore(
+    files: FileClient,
+    agentId: HistoryAgentId,
+    copyText: State["copyText"],
+    initial?: AgentCatalog,
+) {
     const agent: HistoryAgent = historyAgents[agentId];
     let pending: AbortController | null = null;
     let watching: AbortController | null = null;
     let titles: AbortController | null = null;
     let listing: SessionList | null = null;
+    let initialCatalog = initial;
     return createStore<State>()((set, get) => {
         const stopFollowing = () => {
             watching?.abort();
@@ -159,42 +166,32 @@ export function createAgentHistoryStore(files: FileClient, agentId: HistoryAgent
             listing = null;
             const signal = begin();
             set({ phase: { kind: "loading" } });
-            if ("paged" in agent) {
-                if (!agent.paged.supports(files)) {
-                    set({ phase: { kind: "unsupported" } });
-                    return;
-                }
-                void agent.paged.list(files, home, signal).then(
-                    ({ sessions, truncated }) => {
-                        if (!signal.aborted) {
-                            listing = {
-                                kind: "sessions",
-                                entries: sessions,
-                                sessions,
-                                groups: groupSessions(sessions),
-                                truncated,
-                                pendingTitles: new Set(),
-                            };
-                            set({ phase: listing });
-                        }
-                    },
-                    () => {
-                        if (!signal.aborted) {
-                            set({ phase: { kind: "failed", message: "Could not list saved sessions." } });
-                        }
-                    },
-                );
-                return;
-            }
-            void agent.discover(files, home, signal).then(
-                ({ entries, truncated }) => {
-                    if (!signal.aborted) {
+            const catalog = initialCatalog;
+            initialCatalog = undefined;
+            void (catalog === undefined ? readAgentCatalog(files, home, agent, signal) : Promise.resolve(catalog)).then(
+                (result) => {
+                    if (signal.aborted) {
+                        return;
+                    }
+                    if (result === null) {
+                        set({ phase: { kind: "unsupported" } });
+                    } else if (result.kind === "paged") {
+                        listing = {
+                            kind: "sessions",
+                            entries: result.sessions,
+                            sessions: result.sessions,
+                            groups: groupSessions(result.sessions),
+                            truncated: result.truncated,
+                            pendingTitles: new Set(),
+                        };
+                        set({ phase: listing });
+                    } else {
                         showSessionBatch({
                             kind: "sessions",
-                            entries,
+                            entries: result.entries,
                             sessions: [],
                             groups: [],
-                            truncated,
+                            truncated: result.truncated,
                             pendingTitles: new Set(),
                         });
                     }

@@ -117,7 +117,7 @@ export function createFileExplorerStore(getClient: () => FileClient | null, clip
                 if (getClient()?.root() == null) {
                     set({ folder: { kind: "unsupported" } });
                 } else {
-                    void navigate(getClient()?.root() ?? "");
+                    void navigate(get().path || getClient()?.root() || "");
                 }
             },
             reveal: (path) => {

@@ -52,7 +52,8 @@ export function ComputerPage({ store }: { readonly store: TerminalManagementStor
         return <Notice title={phase.message} action={<Button onClick={open}>Try again</Button>} />;
     }
 
-    const pending = phase.operation !== null;
+    const reconnecting = phase.link === "reconnecting";
+    const pending = reconnecting || phase.operation !== null;
     const terminalOptions = phase.list.terminals.map(({ id, label }) => ({ id, label, value: `terminal:${id}` }));
     const closing = phase.dialog?.kind === "close" ? phase.dialog.id : null;
     const closeTarget = phase.list.terminals.find(({ id }) => id === closing);
@@ -170,11 +171,16 @@ export function ComputerPage({ store }: { readonly store: TerminalManagementStor
                         onDevices={showDevices}
                     />
                 </div>
-                <Button variant="secondary" onClick={showSharing}>
+                <Button variant="secondary" onClick={showSharing} disabled={reconnecting}>
                     <Share2 aria-hidden="true" className="size-4" />
                     Share computer
                 </Button>
             </header>
+            {reconnecting && (
+                <p role="status" className="shrink-0 border-b border-white/10 px-3 py-2 text-sm text-amber-200">
+                    Reconnecting to the computer…
+                </p>
+            )}
             {phase.problem === null ? null : (
                 <p role="alert" className="px-3 py-2 text-sm text-amber-200">
                     {phase.problem}

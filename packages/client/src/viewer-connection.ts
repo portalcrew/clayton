@@ -32,7 +32,11 @@ const MAX_TYPE_AHEAD_LENGTH = 64 * 1024;
 export type ViewerClosure =
     | { readonly kind: "closed" }
     | { readonly kind: "access-ended" }
-    | { readonly kind: "connection-lost" }
+    | {
+          readonly kind: "connection-lost";
+          readonly reason: "heartbeat_timeout" | "socket_closed";
+          readonly closeCode?: number;
+      }
     | { readonly kind: "host-restarted" }
     | { readonly kind: "rejected"; readonly code: string };
 
@@ -116,7 +120,10 @@ export async function connectViewer(options: ViewerConnectionOptions): Promise<V
     const heartbeat = setInterval(() => {
         socket.send(HEARTBEAT_REQUEST);
         clearHeartbeatDeadline();
-        heartbeatDeadline = setTimeout(() => end({ kind: "connection-lost" }), HEARTBEAT_TIMEOUT_MILLISECONDS);
+        heartbeatDeadline = setTimeout(
+            () => end({ kind: "connection-lost", reason: "heartbeat_timeout" }),
+            HEARTBEAT_TIMEOUT_MILLISECONDS,
+        );
     }, HEARTBEAT_INTERVAL_MILLISECONDS);
 
     const end = (closure: ViewerClosure) => {
@@ -340,7 +347,7 @@ function closureFor(code: number): ViewerClosure {
         case closeCodes.channelRejected:
             return { kind: "rejected", code: "channel_rejected" };
         default:
-            return { kind: "connection-lost" };
+            return { kind: "connection-lost", reason: "socket_closed", closeCode: code };
     }
 }
 

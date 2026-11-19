@@ -25,7 +25,19 @@ export type SharingEnd =
     | { readonly kind: "replaced" }
     | { readonly kind: "unauthorized" };
 
-export type RelayStatus = { readonly kind: "connected" } | { readonly kind: "reconnecting"; readonly attempt: number };
+type DisconnectReason =
+    | { readonly kind: "connect_timeout" | "heartbeat_timeout" }
+    | { readonly kind: "http_status" | "socket_closed"; readonly code: number }
+    | { readonly kind: "socket_error"; readonly code: string };
+
+export type RelayStatus =
+    | { readonly kind: "connected" }
+    | { readonly kind: "reconnecting"; readonly attempt: number; readonly reason: DisconnectReason };
+
+export function describeRelayRetry(status: Extract<RelayStatus, { kind: "reconnecting" }>): string {
+    const { reason } = status;
+    return `attempt ${status.attempt}; reason=${reason.kind}${"code" in reason ? ` code=${reason.code}` : ""}`;
+}
 
 export interface RelayConnectionOptions {
     readonly relayOrigin: string;
@@ -79,7 +91,7 @@ export function connectRelay(options: RelayConnectionOptions): RelayConnection {
                 return;
             }
             attempt = outcome.kind === "was-connected" ? 1 : attempt + 1;
-            options.onStatus({ kind: "reconnecting", attempt });
+            options.onStatus({ kind: "reconnecting", attempt, reason: outcome.reason });
             const delay = RECONNECT_DELAYS_MILLISECONDS[Math.min(attempt, RECONNECT_DELAYS_MILLISECONDS.length) - 1];
             await sleep(delay ?? 10_000, options.signal);
         }
@@ -87,8 +99,8 @@ export function connectRelay(options: RelayConnectionOptions): RelayConnection {
 
     type Outcome =
         | { readonly kind: "final"; readonly end: SharingEnd }
-        | { readonly kind: "was-connected" }
-        | { readonly kind: "failed" };
+        | { readonly kind: "was-connected"; readonly reason: DisconnectReason }
+        | { readonly kind: "failed"; readonly reason: DisconnectReason };
 
     const connectOnce = () =>
         new Promise<Outcome>((resolve) => {
@@ -100,7 +112,12 @@ export function connectRelay(options: RelayConnectionOptions): RelayConnection {
             let connected = false;
             let heartbeat: NodeJS.Timeout | undefined;
             let deadline: NodeJS.Timeout | undefined;
-            const connectTimer = setTimeout(() => current.terminate(), CONNECT_TIMEOUT_MILLISECONDS);
+            let reason: DisconnectReason | undefined;
+            const terminate = (kind: "connect_timeout" | "heartbeat_timeout") => {
+                reason = { kind };
+                current.terminate();
+            };
+            const connectTimer = setTimeout(() => terminate("connect_timeout"), CONNECT_TIMEOUT_MILLISECONDS);
             const cleanUp = () => {
                 clearTimeout(connectTimer);
                 clearInterval(heartbeat);
@@ -108,12 +125,13 @@ export function connectRelay(options: RelayConnectionOptions): RelayConnection {
             };
             current.on("unexpected-response", (_request, response) => {
                 cleanUp();
-                current.terminate();
+                response.resume();
                 resolve(
                     response.statusCode === 401 || response.statusCode === 404
                         ? { kind: "final", end: { kind: "unauthorized" } }
-                        : { kind: "failed" },
+                        : { kind: "failed", reason: { kind: "http_status", code: response.statusCode ?? 0 } },
                 );
+                current.terminate();
             });
             current.on("open", () => {
                 connected = true;
@@ -122,7 +140,7 @@ export function connectRelay(options: RelayConnectionOptions): RelayConnection {
                 heartbeat = setInterval(() => {
                     current.send(HEARTBEAT_REQUEST);
                     clearTimeout(deadline);
-                    deadline = setTimeout(() => current.terminate(), HEARTBEAT_TIMEOUT_MILLISECONDS);
+                    deadline = setTimeout(() => terminate("heartbeat_timeout"), HEARTBEAT_TIMEOUT_MILLISECONDS);
                 }, HEARTBEAT_INTERVAL_MILLISECONDS);
             });
             current.on("message", (data, isBinary) => {
@@ -139,7 +157,13 @@ export function connectRelay(options: RelayConnectionOptions): RelayConnection {
                     options.onFrame(frame);
                 }
             });
-            current.on("error", () => undefined);
+            current.on("error", (error) => {
+                const code = Reflect.get(error, "code");
+                reason ??= {
+                    kind: "socket_error",
+                    code: typeof code === "string" && /^[A-Z0-9_]{1,40}$/u.test(code) ? code : "UNKNOWN",
+                };
+            });
             current.on("close", (code) => {
                 cleanUp();
                 if (code === closeCodes.hostRevoked) {
@@ -147,7 +171,10 @@ export function connectRelay(options: RelayConnectionOptions): RelayConnection {
                 } else if (code === closeCodes.hostReplaced) {
                     resolve({ kind: "final", end: { kind: "replaced" } });
                 } else {
-                    resolve(connected ? { kind: "was-connected" } : { kind: "failed" });
+                    resolve({
+                        kind: connected ? "was-connected" : "failed",
+                        reason: reason ?? { kind: "socket_closed", code },
+                    });
                 }
             });
         });
@@ -173,14 +200,16 @@ export function connectRelay(options: RelayConnectionOptions): RelayConnection {
 
 function sleep(milliseconds: number, signal: AbortSignal): Promise<void> {
     return new Promise((resolve) => {
-        const timer = setTimeout(resolve, milliseconds);
-        signal.addEventListener(
-            "abort",
-            () => {
-                clearTimeout(timer);
-                resolve();
-            },
-            { once: true },
-        );
+        if (signal.aborted) {
+            resolve();
+            return;
+        }
+        const finish = () => {
+            clearTimeout(timer);
+            signal.removeEventListener("abort", finish);
+            resolve();
+        };
+        const timer = setTimeout(finish, milliseconds);
+        signal.addEventListener("abort", finish, { once: true });
     });
 }

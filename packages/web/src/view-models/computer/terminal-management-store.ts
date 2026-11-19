@@ -7,6 +7,8 @@ import {
     type ManagementRequest,
     type ManagementState,
     parseSharingGrant,
+    type TerminalKey,
+    type ViewerClosure,
     type ViewerConnection,
 } from "@clayton/client";
 import { createStore } from "zustand/vanilla";
@@ -47,6 +49,7 @@ type Phase =
     | { readonly kind: "failed"; readonly message: string }
     | {
           readonly kind: "ready";
+          readonly link: "connected" | "reconnecting";
           readonly list: ManagementState;
           readonly selected: Readonly<Record<WorkspacePaneId, OpenTerminal | null>>;
           readonly panes: Readonly<Record<WorkspacePaneId, WorkspacePane>>;
@@ -93,6 +96,9 @@ const messages: Readonly<Record<ManagementErrorCode, string>> = {
 };
 
 const CONNECTION_TIMEOUT = 20_000;
+const RETRY_DELAYS = [0, 500, 1_000, 2_000, 5_000, 10_000] as const;
+const MAX_WORKSPACE_RETRIES = 40;
+const MAX_INITIAL_RETRIES = 3;
 const OPERATION_TIMEOUT = 65_000;
 
 export type TerminalManagementStore = ReturnType<typeof createTerminalManagementStore>;
@@ -101,6 +107,8 @@ export function createTerminalManagementStore(application: ClaytonApplication, c
     let lifetime: AbortController | null = null;
     let shellProbe: AbortController | null = null;
     let connection: ViewerConnection | null = null;
+    let connectionAttempt: AbortController | null = null;
+    let connectionTimer: ReturnType<typeof setTimeout> | null = null;
     const navigation = createComputerNavigationStore(
         application,
         computerId,
@@ -135,6 +143,12 @@ export function createTerminalManagementStore(application: ClaytonApplication, c
             if (timer !== null) {
                 clearTimeout(timer);
                 timer = null;
+            }
+        };
+        const clearConnectionTimer = () => {
+            if (connectionTimer !== null) {
+                clearTimeout(connectionTimer);
+                connectionTimer = null;
             }
         };
         const closeDialog = () => {
@@ -191,6 +205,9 @@ export function createTerminalManagementStore(application: ClaytonApplication, c
             closeDialog();
             lifetime?.abort();
             lifetime = null;
+            clearConnectionTimer();
+            connectionAttempt?.abort();
+            connectionAttempt = null;
             connection?.close();
             connection = null;
             const phase = get().phase;
@@ -244,6 +261,7 @@ export function createTerminalManagementStore(application: ClaytonApplication, c
                         set({
                             phase: {
                                 kind: "ready",
+                                link: "connected",
                                 list: withTerminalNames(message.state),
                                 selected: { first: null, second: null },
                                 panes: { first: { kind: "terminals" }, second: { kind: "files", store: files } },
@@ -252,9 +270,6 @@ export function createTerminalManagementStore(application: ClaytonApplication, c
                                 problem: null,
                             },
                         });
-                        if (connection !== null) {
-                            files.getState().open();
-                        }
                         return;
                     }
                     if (phase.kind !== "ready") {
@@ -281,6 +296,7 @@ export function createTerminalManagementStore(application: ClaytonApplication, c
                     set({
                         phase: {
                             ...phase,
+                            link: "connected",
                             list: withTerminalNames(message.state),
                             selected,
                             operation: finished ? null : phase.operation,
@@ -344,58 +360,168 @@ export function createTerminalManagementStore(application: ClaytonApplication, c
             scheduleExpiration(access.accessExpiresAt);
             const key = await importTerminalKey(access.encryptionSecret, computerId);
             signal.throwIfAborted();
-            const connected = await connectViewer({
-                api: application.api,
-                origin: application.origin,
-                computerId,
-                deviceCredential: access.deviceCredential,
-                key,
-                size: { cols: 80, rows: 24 },
-                passive: true,
-                followProgramStatus: false,
-                fileExplorer: true,
-                signal,
-                onManagement: (message) => {
-                    void receive(message, signal).catch(() => {
-                        const current = get().phase;
-                        if (!signal.aborted && current.kind === "ready") {
-                            clearTimer();
-                            set({
-                                phase: {
-                                    ...current,
-                                    operation: null,
-                                    problem: "Could not open this terminal. Try again.",
-                                },
-                            });
-                        }
-                    });
-                },
-                events: {
-                    onHostOffline: () => undefined,
-                    onClosed: (closure) => {
-                        if (signal.aborted) {
-                            return;
-                        }
-                        if (closure.kind === "access-ended") {
-                            endAccess();
-                        } else {
-                            fail("Clayton lost the computer connection. Try again.");
-                        }
-                    },
-                    onSnapshot: () => undefined,
-                    onOutput: () => undefined,
-                    onResized: () => undefined,
-                    onExited: () => undefined,
-                    onProgramStatus: () => undefined,
-                },
-            });
-            if (signal.aborted) {
-                connected.close();
-            } else {
-                connection = connected;
+            void connect(access, key, signal, 0);
+        };
+
+        const restoreWorkspace = (files: ViewerConnection["files"]) => {
+            const phase = get().phase;
+            if (phase.kind !== "ready") {
+                return;
+            }
+            for (const pane of Object.values(phase.panes)) {
+                if (pane.kind === "files") {
+                    pane.store.getState().open();
+                } else if (pane.kind !== "agents" && pane.kind !== "terminals") {
+                    pane.store.getState().replaceFiles(files);
+                }
+            }
+        };
+        const connect = async (
+            access: DeviceAccess,
+            key: TerminalKey,
+            lifetimeSignal: AbortSignal,
+            attempt: number,
+        ) => {
+            if (lifetimeSignal.aborted) {
+                return;
+            }
+            const started = performance.now();
+            const controller = new AbortController();
+            connectionAttempt = controller;
+            const signal = AbortSignal.any([controller.signal, lifetimeSignal]);
+            let established = false;
+            let restored = false;
+            const restoreOnce = () => {
+                if (established && !restored && !signal.aborted && connection !== null) {
+                    restored = true;
+                    restoreWorkspace(connection.files);
+                }
+            };
+            const retry = (reason: string, closeCode?: number) => {
+                if (signal.aborted) {
+                    return;
+                }
+                clearConnectionTimer();
+                controller.abort();
+                connection = null;
                 const phase = get().phase;
-                if (phase.kind === "ready" && phase.panes.second.kind === "files") {
-                    phase.panes.second.store.getState().open();
+                const next = established ? 1 : attempt + 1;
+                if (next > (phase.kind === "ready" ? MAX_WORKSPACE_RETRIES : MAX_INITIAL_RETRIES)) {
+                    fail("Clayton could not reconnect to this computer. Try again.");
+                    return;
+                }
+                console.info("Clayton computer connection interrupted", { reason, closeCode, attempt: next });
+                if (phase.kind === "ready") {
+                    clearTimer();
+                    shellProbe?.abort();
+                    shellProbe = null;
+                    closeDialog();
+                    set({
+                        phase: {
+                            ...phase,
+                            link: "reconnecting",
+                            operation: null,
+                            dialog: null,
+                            problem:
+                                phase.operation === null
+                                    ? phase.problem
+                                    : "Connection dropped. Check the terminal list before trying that action again.",
+                        },
+                    });
+                }
+                const delay = RETRY_DELAYS[Math.min(next - 1, RETRY_DELAYS.length - 1)] ?? 10_000;
+                connectionTimer = setTimeout(() => {
+                    connectionTimer = null;
+                    void connect(access, key, lifetimeSignal, next);
+                }, delay);
+            };
+            const ended = (closure: ViewerClosure) => {
+                if (signal.aborted) {
+                    return;
+                }
+                switch (closure.kind) {
+                    case "access-ended":
+                        endAccess();
+                        break;
+                    case "connection-lost":
+                    case "host-restarted":
+                        if (closure.kind === "connection-lost") {
+                            retry(closure.reason, closure.closeCode);
+                        } else {
+                            retry(closure.kind);
+                        }
+                        break;
+                    case "rejected":
+                        console.warn("Clayton computer connection rejected", { code: closure.code });
+                        fail("Clayton could not verify this computer connection. Try again.");
+                        break;
+                    case "closed":
+                        break;
+                }
+            };
+            connectionTimer = setTimeout(() => retry("handshake_timeout"), CONNECTION_TIMEOUT);
+            try {
+                const connected = await connectViewer({
+                    api: application.api,
+                    origin: application.origin,
+                    computerId,
+                    deviceCredential: access.deviceCredential,
+                    key,
+                    size: { cols: 80, rows: 24 },
+                    passive: true,
+                    followProgramStatus: false,
+                    fileExplorer: true,
+                    signal,
+                    onManagement: (message) => {
+                        const firstState = message.kind === "management.state" && !established;
+                        if (firstState) {
+                            established = true;
+                            clearConnectionTimer();
+                            if (attempt > 0) {
+                                console.info("Clayton computer connection restored", {
+                                    attempt,
+                                    handshakeMs: Math.round(performance.now() - started),
+                                });
+                            }
+                        }
+                        void receive(message, signal).then(restoreOnce, () => {
+                            const current = get().phase;
+                            if (!signal.aborted && current.kind === "ready") {
+                                clearTimer();
+                                set({
+                                    phase: {
+                                        ...current,
+                                        operation: null,
+                                        problem: "Could not open this terminal. Try again.",
+                                    },
+                                });
+                            }
+                        });
+                    },
+                    events: {
+                        onHostOffline: () => undefined,
+                        onClosed: ended,
+                        onSnapshot: () => undefined,
+                        onOutput: () => undefined,
+                        onResized: () => undefined,
+                        onExited: () => undefined,
+                        onProgramStatus: () => undefined,
+                    },
+                });
+                if (signal.aborted) {
+                    connected.close();
+                } else {
+                    connection = connected;
+                    restoreOnce();
+                }
+            } catch (error) {
+                if (signal.aborted) {
+                    return;
+                }
+                if (error instanceof ClaytonError && (error.code === "access_ended" || error.code === "unauthorized")) {
+                    endAccess();
+                } else {
+                    retry(error instanceof ClaytonError ? error.code : "connect_failed");
                 }
             }
         };
@@ -425,7 +551,6 @@ export function createTerminalManagementStore(application: ClaytonApplication, c
                 close();
                 const controller = new AbortController();
                 lifetime = controller;
-                timer = setTimeout(() => fail("Clayton could not reach this computer. Try again."), CONNECTION_TIMEOUT);
                 void open(controller.signal).catch((error: unknown) => {
                     if (controller.signal.aborted) {
                         return;

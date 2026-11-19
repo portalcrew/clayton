@@ -11,7 +11,12 @@ import { RenameComputerDialog } from "./rename-computer-dialog.tsx";
 import { StatusBadge } from "./terminal-status.tsx";
 
 export type TerminalPresentation =
-    | { readonly kind: "embedded"; readonly onReconnect: () => void }
+    | {
+          readonly kind: "embedded";
+          readonly onReconnect: () => void;
+          /** A phone's workspace types through one input sheet at the bottom of the screen. */
+          readonly inputInSheet: boolean;
+      }
     | {
           readonly kind: "standalone";
           readonly navigation: ComputerNavigationStore;
@@ -77,8 +82,14 @@ function SharedTerminalMenu({
                 onRename={computer.startRename}
                 onDevices={onDevices}
             />
-            <div className="flex flex-wrap items-center gap-x-3 pl-[50px] text-12 text-text-3">
-                <span>Shared terminal</span>
+            <div
+                className={
+                    managementId === null
+                        ? "flex flex-wrap items-center gap-x-3 pl-[50px] text-12 text-text-3 max-sm:hidden"
+                        : "flex flex-wrap items-center gap-x-3 pl-[50px] text-12 text-text-3"
+                }
+            >
+                <span className="max-sm:hidden">Shared terminal</span>
                 {managementId === null ? null : (
                     <Link
                         to="/computer/$computerId"

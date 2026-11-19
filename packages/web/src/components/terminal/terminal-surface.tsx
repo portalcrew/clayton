@@ -3,7 +3,7 @@ import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { attachTerminalScrollIntentTracking } from "virtual:clayton-orca-terminal";
 import { TERMINAL_SCROLLBACK_ROWS, type TerminalSize } from "@clayton/client";
-import { Keyboard } from "lucide-react";
+import { Type } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { dataTestId } from "../../data-testid.ts";
 import type { TerminalSink } from "../../view-models/terminal/terminal-store.ts";
@@ -131,8 +131,11 @@ export function TerminalSurface({ bindSink, onInput, onViewportSize }: TerminalS
     // xterm.js measures the element it is opened in, padding included, so the padding belongs to the outer scroll
     // area. That area scrolls only when the host's terminal is larger than this screen.
     return (
-        <div className="relative h-full w-full overflow-hidden rounded-md bg-terminal shadow-module">
-            <div data-testid={dataTestId.terminalSurface} className="h-full w-full overflow-auto bg-terminal p-3">
+        <div className="relative h-full w-full overflow-hidden rounded-md bg-terminal shadow-module max-sm:rounded-[12px]">
+            <div
+                data-testid={dataTestId.terminalSurface}
+                className="h-full w-full overflow-auto bg-terminal p-3 max-sm:p-1.5"
+            >
                 <div ref={container} className="h-full w-full [&_.xterm-screen]:[touch-action:pan-x_pinch-zoom]" />
             </div>
             {touchTyping === null ? null : (
@@ -152,7 +155,7 @@ export function TerminalSurface({ bindSink, onInput, onViewportSize }: TerminalS
                     }}
                     className="absolute top-3 right-3 inline-flex size-11 items-center justify-center rounded-full border-[1px] border-white/10 bg-white/10 text-white/70 backdrop-blur-[20px] transition-colors duration-150 active:bg-white/20 aria-pressed:border-white aria-pressed:bg-white aria-pressed:text-foreground"
                 >
-                    <Keyboard aria-hidden="true" className="size-[18px]" />
+                    <Type aria-hidden="true" className="size-[18px]" />
                 </button>
             )}
             {readingHistory ? (

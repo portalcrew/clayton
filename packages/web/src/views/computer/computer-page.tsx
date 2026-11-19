@@ -1,5 +1,5 @@
 import type { ManagementState } from "@clayton/client";
-import { type LucideIcon, Pencil, Plus, Share2, SquareTerminal, X } from "lucide-react";
+import { Keyboard, type LucideIcon, Pencil, Plus, Share2, SquareTerminal, X } from "lucide-react";
 import { useStore } from "zustand";
 import { NameForm } from "../../components/terminal/name-form.tsx";
 import { Alert } from "../../components/ui/alert.tsx";
@@ -7,8 +7,11 @@ import { Button, iconButtonClassName } from "../../components/ui/button.tsx";
 import { Dialog } from "../../components/ui/dialog.tsx";
 import { Notice } from "../../components/ui/notice.tsx";
 import { SplitPanes } from "../../components/ui/split-panes.tsx";
+import { cn } from "../../components/utils/class-names.ts";
+import { NarrowScreen } from "../../components/utils/narrow-screen.tsx";
 import { historyAgents } from "../../view-models/computer/history-agents.ts";
 import {
+    inputTerminal,
     type TerminalManagementStore,
     type WorkspacePane,
     type WorkspacePaneId,
@@ -19,7 +22,7 @@ import { ComputerMenu } from "../terminal/computer-menu.tsx";
 import { DevicesDialog } from "../terminal/devices-dialog.tsx";
 import { FileExplorer } from "../terminal/file-explorer.tsx";
 import { RenameComputerDialog } from "../terminal/rename-computer-dialog.tsx";
-import { TerminalPage } from "../terminal/terminal-page.tsx";
+import { TerminalInput, TerminalPage } from "../terminal/terminal-page.tsx";
 import { AgentCatalogPanel } from "./agent-catalog-panel.tsx";
 import { AgentHistoryPanel } from "./agent-history-panel.tsx";
 import { SharingDialog } from "./sharing-dialog.tsx";
@@ -28,6 +31,8 @@ export function ComputerPage({ store }: { readonly store: TerminalManagementStor
     const computer = useStore(store.getState().navigation);
     const phase = useStore(store, (state) => state.phase);
     const openedAgents = useStore(store, (state) => state.openedAgents);
+    const activePane = useStore(store, (state) => state.activePane);
+    const inputOpen = useStore(store, (state) => state.inputOpen);
     const options = [...workspacePaneOptions, ...openedAgents.map((id) => ({ id, label: historyAgents[id].label }))];
     const {
         open,
@@ -45,6 +50,8 @@ export function ComputerPage({ store }: { readonly store: TerminalManagementStor
         confirmClose,
         dismissDialog,
         run,
+        activatePane,
+        toggleInput,
     } = store.getState();
     if (phase.kind === "connecting") {
         return <Notice title="Connecting to the computer…" pending />;
@@ -60,7 +67,7 @@ export function ComputerPage({ store }: { readonly store: TerminalManagementStor
     const closeTarget = phase.list.terminals.find(({ id }) => id === closing);
     const renaming = phase.dialog?.kind === "rename" ? phase.dialog : null;
     const renameTarget = phase.list.terminals.find(({ id }) => id === renaming?.id);
-    const paneContent = (id: WorkspacePaneId, pane: WorkspacePane) => {
+    const paneContent = (id: WorkspacePaneId, pane: WorkspacePane, narrow: boolean) => {
         if (pane.kind === "files") {
             return <FileExplorer store={pane.store} />;
         }
@@ -76,6 +83,7 @@ export function ComputerPage({ store }: { readonly store: TerminalManagementStor
                 <TerminalList
                     terminals={phase.list.terminals}
                     pending={pending}
+                    onNew={narrow ? () => showProfiles(id) : null}
                     onSelect={(terminalId) => openTerminal(id, terminalId)}
                     onRename={startRename}
                     onClose={confirmClose}
@@ -89,208 +97,277 @@ export function ComputerPage({ store }: { readonly store: TerminalManagementStor
                 presentation={{
                     kind: "embedded",
                     onReconnect: () => openTerminal(id, selected.id),
+                    inputInSheet: narrow,
                 }}
             />
         );
     };
-    const workspacePane = (id: WorkspacePaneId) => {
+    const computerMenu = (compact: boolean) => (
+        <ComputerMenu
+            compact={compact}
+            computerId={computer.computerId}
+            name={currentComputerName(computer)}
+            computers={computer.computers}
+            status={null}
+            terminalTitle={null}
+            destination="/computer/$computerId"
+            onRefresh={computer.refresh}
+            onRename={computer.startRename}
+            onDevices={showDevices}
+        />
+    );
+    const shareButton = (
+        <Button
+            variant="secondary"
+            onClick={showSharing}
+            disabled={reconnecting}
+            className="max-sm:size-11 max-sm:border-transparent max-sm:px-0"
+        >
+            <Share2 aria-hidden="true" className="size-4" />
+            <span className="max-sm:sr-only">Share computer</span>
+        </Button>
+    );
+    const paneSwitcher = (id: WorkspacePaneId, chip: boolean) => {
         const pane = phase.panes[id];
         const selected = pane.kind === "terminals" ? phase.selected[id] : null;
-        const label = id === "first" ? "First pane" : "Second pane";
+        return (
+            <select
+                aria-label={paneLabel(id)}
+                className={cn(
+                    "select-chevron min-h-9 min-w-0 cursor-pointer appearance-none rounded-full border-0 bg-fill-2 py-0 pr-8 pl-3.5 text-13 font-medium text-foreground transition-colors duration-150 hover:bg-fill-3 pointer-coarse:min-h-11",
+                    chip && "min-h-11 flex-1 truncate",
+                    chip && id === activePane && "bg-white shadow-[0_1px_3px_rgba(23,30,36,0.12)] hover:bg-white",
+                )}
+                value={selected === null ? pane.kind : `terminal:${selected.id}`}
+                onChange={(event) => {
+                    const value = event.currentTarget.value;
+                    if (value === "terminals") {
+                        showList(id);
+                        return;
+                    }
+                    const option = options.find(({ id }) => id === value);
+                    if (option !== undefined) {
+                        setPane(id, option.id);
+                        return;
+                    }
+                    const terminal = terminalOptions.find((option) => option.value === value);
+                    if (terminal !== undefined) {
+                        openTerminal(id, terminal.id);
+                    }
+                }}
+            >
+                {options.map(({ id, label }) => (
+                    <option key={id} value={id}>
+                        {label}
+                    </option>
+                ))}
+                {terminalOptions.map(({ id, label, value }) => (
+                    <option key={id} value={value} disabled={pending}>
+                        {label}
+                    </option>
+                ))}
+            </select>
+        );
+    };
+    const typingInto = inputTerminal(phase.selected, activePane);
+    // On a phone the panes get the whole screen; one bar at the bottom, within reach of a thumb, holds every control.
+    const workspaceToolbar = (
+        <div className="shrink-0 border-t border-black/[0.06] bg-sidebar pb-[env(safe-area-inset-bottom)]">
+            {inputOpen && typingInto !== null ? (
+                <section aria-label="Terminal input" className="border-b border-black/[0.06] pb-1">
+                    <TerminalInput key={typingInto.id} store={typingInto.store} sheet />
+                </section>
+            ) : null}
+            <nav aria-label="Workspace" className="flex items-center gap-1 px-1 py-1">
+                {paneSwitcher("first", true)}
+                {paneSwitcher("second", true)}
+                <button
+                    type="button"
+                    aria-label="Terminal input"
+                    aria-pressed={inputOpen && typingInto !== null}
+                    disabled={typingInto === null}
+                    onClick={toggleInput}
+                    className={cn(
+                        iconButtonClassName,
+                        "size-11 aria-pressed:bg-foreground aria-pressed:text-background",
+                    )}
+                >
+                    <Keyboard aria-hidden="true" />
+                </button>
+                {computerMenu(true)}
+                {shareButton}
+            </nav>
+        </div>
+    );
+    const workspacePane = (id: WorkspacePaneId, narrow: boolean) => {
+        const pane = phase.panes[id];
+        const selected = pane.kind === "terminals" ? phase.selected[id] : null;
         return (
             <section
                 id={`workspace-${id}`}
-                aria-label={label}
-                className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-md bg-background shadow-module"
+                aria-label={paneLabel(id)}
+                onPointerDownCapture={() => activatePane(id)}
+                className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-md bg-background shadow-module max-sm:rounded-none max-sm:shadow-none"
             >
-                <div className="flex shrink-0 items-center gap-1 px-2 pt-2">
-                    <select
-                        aria-label={label}
-                        className="select-chevron min-h-9 min-w-0 cursor-pointer appearance-none rounded-full border-0 bg-fill-2 py-0 pr-8 pl-3.5 text-13 font-medium text-foreground transition-colors duration-150 hover:bg-fill-3 pointer-coarse:min-h-11"
-                        value={selected === null ? pane.kind : `terminal:${selected.id}`}
-                        onChange={(event) => {
-                            const value = event.currentTarget.value;
-                            if (value === "terminals") {
-                                showList(id);
-                                return;
-                            }
-                            const option = options.find(({ id }) => id === value);
-                            if (option !== undefined) {
-                                setPane(id, option.id);
-                                return;
-                            }
-                            const terminal = terminalOptions.find((option) => option.value === value);
-                            if (terminal !== undefined) {
-                                openTerminal(id, terminal.id);
-                            }
-                        }}
-                    >
-                        {options.map(({ id, label }) => (
-                            <option key={id} value={id}>
-                                {label}
-                            </option>
-                        ))}
-                        {terminalOptions.map(({ id, label, value }) => (
-                            <option key={id} value={value} disabled={pending}>
-                                {label}
-                            </option>
-                        ))}
-                    </select>
-                    {selected === null ? null : (
-                        <TerminalAction
-                            label="Rename terminal"
-                            icon={Pencil}
-                            onClick={() => startRename(selected.id)}
-                        />
-                    )}
-                    {pane.kind === "terminals" && selected === null ? (
-                        <Button
-                            variant="secondary"
-                            className="ml-auto shrink-0 whitespace-nowrap"
-                            onClick={() => showProfiles(id)}
-                            disabled={pending}
-                        >
-                            <Plus aria-hidden="true" className="size-4" />
-                            New terminal
-                        </Button>
-                    ) : null}
-                </div>
-                <div className="min-h-0 min-w-0 flex-1 overflow-hidden">{paneContent(id, pane)}</div>
+                {narrow ? null : (
+                    <div className="flex shrink-0 items-center gap-1 px-2 pt-2">
+                        {paneSwitcher(id, false)}
+                        {selected === null ? null : (
+                            <TerminalAction
+                                label="Rename terminal"
+                                icon={Pencil}
+                                onClick={() => startRename(selected.id)}
+                            />
+                        )}
+                        {pane.kind === "terminals" && selected === null ? (
+                            <Button
+                                variant="secondary"
+                                className="ml-auto shrink-0 whitespace-nowrap"
+                                onClick={() => showProfiles(id)}
+                                disabled={pending}
+                            >
+                                <Plus aria-hidden="true" className="size-4" />
+                                New terminal
+                            </Button>
+                        ) : null}
+                    </div>
+                )}
+                <div className="min-h-0 min-w-0 flex-1 overflow-hidden">{paneContent(id, pane, narrow)}</div>
             </section>
         );
     };
     return (
-        <div className="flex h-dvh flex-col bg-sidebar text-foreground">
-            <header className="flex shrink-0 items-center gap-2 px-2 py-1.5 sm:px-3">
-                <h1 className="sr-only">Computer workspace</h1>
-                <div className="min-w-0 flex-1">
-                    <ComputerMenu
-                        computerId={computer.computerId}
-                        name={currentComputerName(computer)}
-                        computers={computer.computers}
-                        status={null}
-                        terminalTitle={null}
-                        destination="/computer/$computerId"
-                        onRefresh={computer.refresh}
-                        onRename={computer.startRename}
-                        onDevices={showDevices}
-                    />
-                </div>
-                <Button variant="secondary" onClick={showSharing} disabled={reconnecting}>
-                    <Share2 aria-hidden="true" className="size-4" />
-                    Share computer
-                </Button>
-            </header>
-            {reconnecting && (
-                <Alert tone="warning" role="status" className="mx-2 mb-2 shrink-0 sm:mx-3">
-                    Reconnecting to the computer…
-                </Alert>
-            )}
-            {phase.problem === null ? null : (
-                <Alert tone="warning" role="alert" className="mx-2 mb-2 shrink-0 sm:mx-3">
-                    {phase.problem}
-                </Alert>
-            )}
-            <div className="flex min-h-0 flex-1 px-2 pb-2 sm:px-3 sm:pb-3">
-                <SplitPanes first={workspacePane("first")} second={workspacePane("second")} />
-            </div>
-            {renaming === null || renameTarget === undefined ? null : (
-                <Dialog
-                    title="Rename terminal"
-                    description="The name is saved in this browser."
-                    onClose={dismissDialog}
-                >
-                    <NameForm
-                        label="Terminal name"
-                        name={renameTarget.label}
-                        problem={renaming.problem}
-                        onSave={saveName}
-                        onCancel={dismissDialog}
-                    />
-                </Dialog>
-            )}
-            <RenameComputerDialog navigation={navigation} />
-            {phase.dialog?.kind === "devices" ? (
-                <DevicesDialog store={phase.dialog.store} onClose={dismissDialog} />
-            ) : null}
-            {phase.dialog?.kind === "sharing" ? (
-                <SharingDialog
-                    store={phase.dialog.store}
-                    onClose={dismissDialog}
-                    sharesHistory={phase.list.fileHome !== undefined}
-                />
-            ) : null}
-            {phase.dialog?.kind === "new" ||
-            phase.dialog?.kind === "detecting-shells" ||
-            phase.dialog?.kind === "shell-probe-failed" ||
-            phase.dialog?.kind === "shell-probe-unsupported" ? (
-                <Dialog
-                    title="New terminal"
-                    description="Choose a shell installed on this computer."
-                    onClose={dismissDialog}
-                >
-                    {phase.dialog.kind === "detecting-shells" ? (
-                        <p role="status" className="text-13 text-text-3">
-                            Checking installed shells…
-                        </p>
-                    ) : phase.dialog.kind === "shell-probe-unsupported" ? (
-                        <p className="text-13 text-text-2">
-                            Update Clayton on this computer with{" "}
-                            <code className="font-mono text-12 text-foreground">
-                                npx @portalcrew/clayton@latest restart
-                            </code>
-                            .
-                        </p>
-                    ) : phase.dialog.kind === "shell-probe-failed" ? (
-                        <div className="space-y-3">
-                            <p className="text-13 text-destructive">Could not check installed shells.</p>
-                            <Button
-                                variant="secondary"
-                                onClick={() =>
-                                    showProfiles(
-                                        phase.dialog?.kind === "shell-probe-failed" ? phase.dialog.pane : "first",
-                                    )
-                                }
-                            >
-                                Try again
-                            </Button>
-                        </div>
-                    ) : phase.dialog.choices.length === 0 ? (
-                        <p className="text-13 text-text-3">No supported shells were detected.</p>
-                    ) : (
-                        <div className="grid gap-0.5">
-                            {phase.dialog.choices.map(({ id, label, request }) => (
-                                <button
-                                    key={id}
-                                    type="button"
-                                    className="flex min-h-10 items-center gap-2.5 rounded-[16px] px-3 text-left text-14 font-medium text-text-2 outline-none transition-colors duration-150 hover:bg-fill-2 hover:text-foreground active:bg-fill-3 pointer-coarse:min-h-11"
-                                    onClick={() => run(request)}
-                                >
-                                    <SquareTerminal aria-hidden="true" className="size-4 shrink-0 text-text-3" />
-                                    {label}
-                                </button>
-                            ))}
-                        </div>
+        <NarrowScreen>
+            {(narrow) => (
+                <div className="flex h-dvh flex-col bg-sidebar text-foreground">
+                    <h1 className="sr-only">Computer workspace</h1>
+                    {narrow ? null : (
+                        <header className="flex shrink-0 items-center gap-2 px-2 py-1.5 sm:px-3">
+                            <div className="min-w-0 flex-1">{computerMenu(false)}</div>
+                            {shareButton}
+                        </header>
                     )}
-                </Dialog>
-            ) : null}
-            {closeTarget === undefined ? null : (
-                <Dialog
-                    title={`Close ${closeTarget.label}?`}
-                    description="This ends the processes running in this terminal and disconnects its viewers."
-                    onClose={dismissDialog}
-                >
-                    <div className="flex justify-end gap-2">
-                        <Button variant="secondary" onClick={dismissDialog}>
-                            Cancel
-                        </Button>
-                        <Button variant="danger" onClick={() => run({ action: "close", terminalId: closeTarget.id })}>
-                            Close terminal
-                        </Button>
+                    {reconnecting && (
+                        <Alert tone="warning" role="status" className="mx-2 mb-2 shrink-0 sm:mx-3">
+                            Reconnecting to the computer…
+                        </Alert>
+                    )}
+                    {phase.problem === null ? null : (
+                        <Alert tone="warning" role="alert" className="mx-2 mb-2 shrink-0 sm:mx-3">
+                            {phase.problem}
+                        </Alert>
+                    )}
+                    <div className="flex min-h-0 flex-1 px-2 pb-2 max-sm:px-0 max-sm:pb-0 sm:px-3 sm:pb-3">
+                        <SplitPanes first={workspacePane("first", narrow)} second={workspacePane("second", narrow)} />
                     </div>
-                </Dialog>
+                    {narrow ? workspaceToolbar : null}
+                    {renaming === null || renameTarget === undefined ? null : (
+                        <Dialog
+                            title="Rename terminal"
+                            description="The name is saved in this browser."
+                            onClose={dismissDialog}
+                        >
+                            <NameForm
+                                label="Terminal name"
+                                name={renameTarget.label}
+                                problem={renaming.problem}
+                                onSave={saveName}
+                                onCancel={dismissDialog}
+                            />
+                        </Dialog>
+                    )}
+                    <RenameComputerDialog navigation={navigation} />
+                    {phase.dialog?.kind === "devices" ? (
+                        <DevicesDialog store={phase.dialog.store} onClose={dismissDialog} />
+                    ) : null}
+                    {phase.dialog?.kind === "sharing" ? (
+                        <SharingDialog
+                            store={phase.dialog.store}
+                            onClose={dismissDialog}
+                            sharesHistory={phase.list.fileHome !== undefined}
+                        />
+                    ) : null}
+                    {phase.dialog?.kind === "new" ||
+                    phase.dialog?.kind === "detecting-shells" ||
+                    phase.dialog?.kind === "shell-probe-failed" ||
+                    phase.dialog?.kind === "shell-probe-unsupported" ? (
+                        <Dialog
+                            title="New terminal"
+                            description="Choose a shell installed on this computer."
+                            onClose={dismissDialog}
+                        >
+                            {phase.dialog.kind === "detecting-shells" ? (
+                                <p role="status" className="text-13 text-text-3">
+                                    Checking installed shells…
+                                </p>
+                            ) : phase.dialog.kind === "shell-probe-unsupported" ? (
+                                <p className="text-13 text-text-2">
+                                    Update Clayton on this computer with{" "}
+                                    <code className="font-mono text-12 text-foreground">
+                                        npx @portalcrew/clayton@latest restart
+                                    </code>
+                                    .
+                                </p>
+                            ) : phase.dialog.kind === "shell-probe-failed" ? (
+                                <div className="space-y-3">
+                                    <p className="text-13 text-destructive">Could not check installed shells.</p>
+                                    <Button
+                                        variant="secondary"
+                                        onClick={() =>
+                                            showProfiles(
+                                                phase.dialog?.kind === "shell-probe-failed"
+                                                    ? phase.dialog.pane
+                                                    : "first",
+                                            )
+                                        }
+                                    >
+                                        Try again
+                                    </Button>
+                                </div>
+                            ) : phase.dialog.choices.length === 0 ? (
+                                <p className="text-13 text-text-3">No supported shells were detected.</p>
+                            ) : (
+                                <div className="grid gap-0.5">
+                                    {phase.dialog.choices.map(({ id, label, request }) => (
+                                        <button
+                                            key={id}
+                                            type="button"
+                                            className="flex min-h-10 items-center gap-2.5 rounded-[16px] px-3 text-left text-14 font-medium text-text-2 outline-none transition-colors duration-150 hover:bg-fill-2 hover:text-foreground active:bg-fill-3 pointer-coarse:min-h-11"
+                                            onClick={() => run(request)}
+                                        >
+                                            <SquareTerminal
+                                                aria-hidden="true"
+                                                className="size-4 shrink-0 text-text-3"
+                                            />
+                                            {label}
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
+                        </Dialog>
+                    ) : null}
+                    {closeTarget === undefined ? null : (
+                        <Dialog
+                            title={`Close ${closeTarget.label}?`}
+                            description="This ends the processes running in this terminal and disconnects its viewers."
+                            onClose={dismissDialog}
+                        >
+                            <div className="flex justify-end gap-2">
+                                <Button variant="secondary" onClick={dismissDialog}>
+                                    Cancel
+                                </Button>
+                                <Button
+                                    variant="danger"
+                                    onClick={() => run({ action: "close", terminalId: closeTarget.id })}
+                                >
+                                    Close terminal
+                                </Button>
+                            </div>
+                        </Dialog>
+                    )}
+                </div>
             )}
-        </div>
+        </NarrowScreen>
     );
 }
 
@@ -300,15 +377,27 @@ function TerminalList({
     onSelect,
     onRename,
     onClose,
+    onNew,
 }: {
     readonly terminals: ManagementState["terminals"];
     readonly pending: boolean;
+    /** Where the pane has no header, the list itself offers a new terminal. */
+    readonly onNew: (() => void) | null;
     readonly onSelect: (id: string) => void;
     readonly onRename: (id: string) => void;
     readonly onClose: (id: string) => void;
 }) {
     return (
         <div className="h-full overflow-auto px-2 py-2">
+            {onNew === null ? null : (
+                <div className="flex items-center justify-between gap-2 px-1 pb-1">
+                    <h2 className="pl-2 text-13 font-semibold text-foreground">Terminals</h2>
+                    <Button variant="secondary" onClick={onNew} disabled={pending}>
+                        <Plus aria-hidden="true" className="size-4" />
+                        New terminal
+                    </Button>
+                </div>
+            )}
             {terminals.length === 0 ? <p className="px-3 py-4 text-13 text-text-3">No terminals yet.</p> : null}
             <nav aria-label="Terminals" className="space-y-0.5">
                 {terminals.map(({ id, label }) => (
@@ -363,4 +452,8 @@ function TerminalAction({
             <Icon aria-hidden="true" />
         </button>
     );
+}
+
+function paneLabel(id: WorkspacePaneId): string {
+    return id === "first" ? "First pane" : "Second pane";
 }

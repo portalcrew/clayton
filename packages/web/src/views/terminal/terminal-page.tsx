@@ -28,23 +28,9 @@ export function TerminalPage({
     const phase = useStore(store, (state) => state.phase);
     const access = useStore(store, (state) => state.access);
     const panel = useStore(store, (state) => state.panel);
-    const composer = useStore(store, (state) => state.composer);
     // Actions are stable for the store's lifetime; only state drives rendering.
-    const {
-        input,
-        retry,
-        bindSink,
-        viewportSize,
-        openDevices,
-        openFiles,
-        closePanel,
-        toggleComposer,
-        sendComposed,
-        confirmComposed,
-        cancelComposed,
-    } = store.getState();
+    const { input, retry, bindSink, viewportSize, openDevices, openFiles, closePanel } = store.getState();
     const typing = phase.kind === "live" && phase.exitCode === null;
-    const showInput = typing || phase.kind === "reconnecting";
     return (
         <div
             className={
@@ -65,7 +51,13 @@ export function TerminalPage({
                     <AccessReminder access={access} />
                 </>
             ) : null}
-            <main className={presentation.kind === "standalone" ? "min-h-0 flex-1 px-2 sm:px-3" : "min-h-0 flex-1 p-2"}>
+            <main
+                className={
+                    presentation.kind === "standalone"
+                        ? "min-h-0 flex-1 px-2 max-sm:px-1 sm:px-3"
+                        : "min-h-0 flex-1 p-2 max-sm:p-1"
+                }
+            >
                 <PhaseContent
                     phase={phase}
                     onRetry={retry}
@@ -74,6 +66,26 @@ export function TerminalPage({
                 />
             </main>
             {typing && phase.programStatus.state === "blocked" ? <ProgramWaiting status={phase.programStatus} /> : null}
+            {presentation.kind === "embedded" && presentation.inputInSheet ? null : <TerminalInput store={store} />}
+            <PanelDialog panel={panel} onClose={closePanel} />
+        </div>
+    );
+}
+
+/**
+ * What a person types with: the key bar, the compose box and the confirmation for programs that refuse pasted lines.
+ * In a phone's workspace it lives in the input sheet instead, always ready to write.
+ */
+export function TerminalInput({ store, sheet = false }: { readonly store: TerminalStore; readonly sheet?: boolean }) {
+    const phase = useStore(store, (state) => state.phase);
+    const composer = useStore(store, (state) => state.composer);
+    const { input, toggleComposer, sendComposed, confirmComposed, cancelComposed } = store.getState();
+    const typing = phase.kind === "live" && phase.exitCode === null;
+    if (!typing && phase.kind !== "reconnecting") {
+        return null;
+    }
+    return (
+        <>
             {typing && composer.confirmation.kind === "lines" ? (
                 <LinesConfirmation
                     lines={composer.confirmation.lines}
@@ -81,14 +93,15 @@ export function TerminalPage({
                     onCancel={cancelComposed}
                 />
             ) : null}
-            {showInput ? (
-                <div className="shrink-0" inert={!typing}>
-                    {composer.open ? <ComposeBar onSend={sendComposed} /> : null}
-                    <KeyBar onKey={input} composerOpen={composer.open} onToggleComposer={toggleComposer} />
-                </div>
-            ) : null}
-            <PanelDialog panel={panel} onClose={closePanel} />
-        </div>
+            <div className="shrink-0" inert={!typing}>
+                {sheet || composer.open ? <ComposeBar onSend={sendComposed} /> : null}
+                {sheet ? (
+                    <KeyBar onKey={input} />
+                ) : (
+                    <KeyBar onKey={input} composer={{ open: composer.open, toggle: toggleComposer }} />
+                )}
+            </div>
+        </>
     );
 }
 

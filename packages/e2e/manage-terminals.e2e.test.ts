@@ -2,7 +2,7 @@ import { once } from "node:events";
 import { appendFile, mkdir, writeFile } from "node:fs/promises";
 import { createConnection, createServer, type Socket } from "node:net";
 import { join } from "node:path";
-import { runClayton, startLocalRelay, temporaryStateDirectory } from "@clayton/test-support";
+import { runClayton, startLocalRelay, temporaryStateDirectory, testShell } from "@clayton/test-support";
 import { expect, type Page, test } from "@playwright/test";
 
 const powershellVersion = "Write-Output ('windows-ps-' + $PSVersionTable.PSVersion.Major)";
@@ -78,7 +78,7 @@ test("Given a host with no terminals, When I open installed shells, Then they ru
             isMobile ? (resized?.height ?? 0) : (resized?.width ?? 0),
         );
         await divider.press("Enter");
-        const paneMode = firstPane.getByRole("combobox", { name: "First pane" });
+        const paneMode = page.getByRole("combobox", { name: "First pane" });
         for (const [index, profile] of profiles.entries()) {
             await paneMode.selectOption("terminals");
             await page.getByRole("button", { name: "New terminal" }).click();
@@ -148,7 +148,6 @@ async function expectRemembered(page: Page, profile: (typeof profiles)[number], 
 }
 
 async function sendCommand(page: Page, input: string, prompt: RegExp) {
-    await expect(page.getByRole("toolbar", { name: "Terminal keys" })).toBeVisible();
     const terminal = page.getByTestId("terminal-surface");
     await expect(terminal).toContainText(prompt);
     await terminal.click();
@@ -249,3 +248,50 @@ for (const side of ["browser", "host"] as const) {
         }
     });
 }
+
+test("Given a computer workspace on a phone, When a person opens a shell beside its files, Then both panes fill the screen and the input sheet types into the shell", async ({
+    page,
+    isMobile,
+}) => {
+    test.skip(!isMobile, "This journey lays out a phone screen");
+    const relay = await startLocalRelay({ built: true });
+    await using state = await temporaryStateDirectory();
+    try {
+        const started = await runClayton(["start", "--relay", relay.origin], state.path);
+        expect(started.code, started.stderr).toBe(0);
+        const link = new URL(started.stdout.match(/https?:\/\/[^\s]+\/computer\/[^\s]+#[^\s]+/u)?.[0] ?? "");
+        await page.goto(link.href);
+        const [profile] = profiles;
+        if (profile === undefined) {
+            throw new Error("Expected a shell profile");
+        }
+        await page.getByRole("button", { name: "New terminal" }).click();
+        await page
+            .getByRole("dialog", { name: "New terminal" })
+            .getByRole("button", { name: profile.label, exact: true })
+            .click();
+        const terminal = page.getByTestId("terminal-surface");
+        await expect(terminal).toContainText(profile.prompt);
+
+        const toolbar = page.getByRole("navigation", { name: "Workspace" });
+        await expect(toolbar.getByRole("combobox", { name: "First pane" })).toBeVisible();
+        await expect(toolbar.getByRole("combobox", { name: "Second pane" })).toBeVisible();
+        await expect(page.getByRole("region", { name: "Second pane" })).toBeVisible();
+        await expect(page.getByRole("toolbar", { name: "Terminal keys" })).toHaveCount(0);
+        const screen = page.viewportSize();
+        const card = await terminal.boundingBox();
+        expect(card?.height ?? 0).toBeGreaterThan((screen?.height ?? 0) * 0.4);
+
+        await toolbar.getByRole("button", { name: "Terminal input" }).tap();
+        const sheet = page.getByRole("region", { name: "Terminal input" });
+        await expect(sheet.getByRole("toolbar", { name: "Terminal keys" })).toBeVisible();
+        const composer = sheet.getByRole("textbox", { name: "Message to the terminal" });
+        await expect(composer).toBeFocused();
+        await composer.fill(testShell.printSum("sheet", 4, 5));
+        await sheet.getByRole("button", { name: "Send", exact: true }).tap();
+        await expect(terminal).toContainText("sheet-9");
+    } finally {
+        await runClayton(["stop"], state.path);
+        await relay.close();
+    }
+});

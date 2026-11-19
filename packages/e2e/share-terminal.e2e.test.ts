@@ -229,13 +229,20 @@ test("Given an existing terminal-only link, When a person opens it, Then it rema
 }) => {
     await using shared = await startSharedTerminal(relay.origin, testShell.command);
     await page.goto(shared.link.href);
-    await expect(page.getByText("Shared terminal", { exact: true })).toBeVisible();
+    await expect(page.getByRole("toolbar", { name: "Terminal keys" })).toBeVisible();
+    // A phone spends its rows on the terminal, so the label shows only where there is room for it.
+    const label = page.getByText("Shared terminal", { exact: true });
+    if ((page.viewportSize()?.width ?? 0) < 640) {
+        await expect(label).toBeHidden();
+    } else {
+        await expect(label).toBeVisible();
+    }
     await expect(page.getByRole("button", { name: "Share computer" })).toHaveCount(0);
     await expect(page.getByRole("link", { name: "Your terminals" })).toHaveCount(0);
     await expect(page.getByRole("toolbar", { name: "Terminal keys" })).toBeVisible();
 });
 
-/** The compose box is open by default on touch screens; elsewhere the header button opens it. */
+/** The compose box opens from the key bar and is closed until a person asks to write. */
 async function openComposer(page: import("@playwright/test").Page) {
     const composer = page.getByRole("textbox", { name: "Message to the terminal" });
     if (!(await composer.isVisible())) {

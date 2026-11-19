@@ -70,6 +70,11 @@ type Phase =
 interface ComputerState {
     readonly phase: Phase;
     readonly openedAgents: readonly HistoryAgentId[];
+    /** The pane the person used last; on a phone, the terminal input sheet types into it. */
+    readonly activePane: WorkspacePaneId;
+    readonly inputOpen: boolean;
+    readonly activatePane: (pane: WorkspacePaneId) => void;
+    readonly toggleInput: () => void;
     readonly openAgent: (pane: WorkspacePaneId, agent: HistoryAgentId) => void;
     readonly open: () => void;
     readonly close: () => void;
@@ -540,6 +545,14 @@ export function createTerminalManagementStore(application: ClaytonApplication, c
             phase: { kind: "connecting" },
             navigation,
             openedAgents: [],
+            activePane: "first",
+            inputOpen: false,
+            activatePane: (pane) => {
+                if (get().activePane !== pane) {
+                    set({ activePane: pane });
+                }
+            },
+            toggleInput: () => set({ inputOpen: !get().inputOpen }),
             openAgent: (pane, id) => {
                 const { phase } = agents.getState();
                 const match = phase.kind === "unsupported" ? undefined : phase.found.find((agent) => agent.id === id);
@@ -682,4 +695,12 @@ export function createTerminalManagementStore(application: ClaytonApplication, c
             },
         };
     });
+}
+
+/** The open terminal that a phone's input sheet types into: the active pane's, else the other pane's. */
+export function inputTerminal(
+    selected: Readonly<Record<WorkspacePaneId, OpenTerminal | null>>,
+    activePane: WorkspacePaneId,
+): OpenTerminal | null {
+    return selected[activePane] ?? selected[activePane === "first" ? "second" : "first"];
 }

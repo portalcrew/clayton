@@ -1,5 +1,5 @@
 import { ArrowUp, TextCursorInput } from "lucide-react";
-import { type KeyboardEvent, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { cn } from "../utils/class-names.ts";
 import { usePress } from "../utils/use-press.ts";
 
@@ -21,6 +21,12 @@ export function ComposeBar({
     const [text, setText] = useState("");
     const history = useRef<string[]>([]);
     const recalled = useRef<number | null>(null);
+    const field = useRef<HTMLTextAreaElement>(null);
+
+    // The box opens when the person asks to write, so it takes the focus that brings up their keyboard.
+    useEffect(() => {
+        field.current?.focus();
+    }, []);
 
     const send = (submit: boolean) => {
         if (text.length === 0 || !onSend(text, submit)) {
@@ -56,9 +62,10 @@ export function ComposeBar({
     const sendWithEnter = usePress(() => send(true));
 
     return (
-        <div className={cn("px-2 pt-1.5", className)}>
-            <div className="flex items-end gap-1 rounded-[24px] border-[1px] border-white bg-white p-1.5 shadow-module transition-shadow duration-150 has-[textarea:focus-visible]:shadow-[var(--focus-ring-shadow),0_6px_56px_rgba(0,0,0,0.06)]">
+        <div className={cn("px-2 pt-1.5 max-sm:px-1 max-sm:pt-1", className)}>
+            <div className="flex items-end gap-1 rounded-[24px] border-[1px] border-white bg-white p-1.5 shadow-module max-sm:p-1 transition-shadow duration-150 has-[textarea:focus-visible]:shadow-[var(--focus-ring-shadow),0_6px_56px_rgba(0,0,0,0.06)]">
                 <textarea
+                    ref={field}
                     aria-label="Message to the terminal"
                     placeholder="Type a message…"
                     rows={Math.min(Math.max(text.split("\n").length, 1), 6)}

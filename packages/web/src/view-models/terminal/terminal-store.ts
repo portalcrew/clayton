@@ -352,7 +352,7 @@ export function createTerminalStore(application: ClaytonApplication, computerId:
             phase: { kind: "opening" },
             access: { kind: "none" },
             panel: { kind: "none" },
-            composer: { open: application.prefersComposer, confirmation: { kind: "none" } },
+            composer: { open: false, confirmation: { kind: "none" } },
             toggleComposer: () => set({ composer: { ...get().composer, open: !get().composer.open } }),
             sendComposed: (text, submit) => {
                 if (connection === null || text.length === 0) {

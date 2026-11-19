@@ -1,3 +1,5 @@
+import { once } from "node:events";
+import { createConnection, createServer, type Socket } from "node:net";
 import {
     type LocalRelay,
     startLocalRelay,
@@ -5,7 +7,7 @@ import {
     statusReportingTuiCommand,
     testShell,
 } from "@clayton/test-support";
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 
 let relay: LocalRelay;
 
@@ -40,6 +42,157 @@ test("Given a shared shell, When a person opens the link in a browser and types 
         )
         .toEqual({ horizontal: false, vertical: false });
 });
+
+test("Given a terminal with long output, When a person scrolls and refreshes, Then older rows are still available", async ({
+    page,
+    hasTouch,
+}) => {
+    await using shared = await startSharedTerminal(relay.origin, [
+        process.execPath,
+        "-e",
+        'for (let i = 0; i < 3000; i++) console.log("history-row-" + i); process.stdin.resume()',
+    ]);
+    await page.goto(shared.link.href);
+    const surface = page.getByTestId("terminal-surface");
+    const latest = page.getByRole("button", { name: "Back to latest output" });
+
+    if (!hasTouch) {
+        await expect(surface).toContainText("history-row-2999");
+        await surface.hover();
+        await page.mouse.wheel(0, -700);
+        await expect(latest).toBeVisible();
+        await expect(surface).not.toContainText("history-row-2999");
+        await latest.click();
+    }
+    for (const refresh of [false, true]) {
+        if (refresh) {
+            await page.reload();
+        }
+        await expect(surface).toContainText("history-row-2999");
+        await dragTerminalScrollback(page, 0);
+        await expect(latest).toBeVisible();
+        await expect(surface).toContainText("history-row-0");
+        await latest.click();
+        await expect(latest).toBeHidden();
+        await expect(surface).toContainText("history-row-2999");
+    }
+});
+
+test("Given a terminal being read, When a large output burst arrives, Then the terminal stays connected and can return to the bottom", async ({
+    page,
+}) => {
+    await using shared = await startSharedTerminal(relay.origin, [
+        process.execPath,
+        "-e",
+        `for (let i = 0; i < 3000; i++) console.log("history-row-" + i + " history replay test");
+         process.stdin.once("data", () => { process.stdout.write("\\x1b[0m".repeat(600000)); console.log("burst-complete"); });`,
+    ]);
+    let connections = 0;
+    let received = 0;
+    page.on("websocket", (socket) => {
+        connections += 1;
+        socket.on("framereceived", ({ payload }) => {
+            received += payload.length;
+        });
+    });
+    await page.goto(shared.link.href);
+    const surface = page.getByTestId("terminal-surface");
+    const latest = page.getByRole("button", { name: "Back to latest output" });
+    await expect(surface).toContainText("history-row-2999");
+    const socketCount = connections;
+    received = 0;
+    await dragTerminalScrollback(page, 0.5);
+    await expect(latest).toBeVisible();
+    await page
+        .getByRole("toolbar", { name: "Terminal keys" })
+        .getByRole("button", { name: "Enter", exact: true })
+        .click();
+    await expect.poll(() => received).toBeGreaterThan(2_400_000);
+    await expect(latest).toBeVisible();
+    await latest.click();
+    await expect(surface).toContainText("burst-complete");
+    expect(connections).toBe(socketCount);
+});
+
+for (const side of ["browser", "computer"] as const) {
+    test(`Given a reader in scrollback, When the ${side} connection drops, Then reconnect restores their viewport`, async ({
+        page,
+    }) => {
+        const target = new URL(relay.origin);
+        const downstreams = new Set<Socket>();
+        // Cut actual TCP connections without restarting the original terminal process.
+        await using proxy = createServer((downstream) => {
+            const upstream = createConnection(Number(target.port), target.hostname);
+            downstreams.add(downstream);
+            downstream.pipe(upstream).pipe(downstream);
+            downstream.on("error", () => upstream.destroy());
+            upstream.on("error", () => downstream.destroy());
+            downstream.on("close", () => {
+                downstreams.delete(downstream);
+                upstream.destroy();
+            });
+            upstream.on("close", () => downstream.destroy());
+        });
+        proxy.listen(0, "127.0.0.1");
+        await once(proxy, "listening");
+        const address = proxy.address();
+        if (address === null || typeof address === "string") {
+            throw new Error("Expected a loopback address");
+        }
+        const proxyOrigin = `http://${address.address}:${address.port}`;
+        await using shared = await startSharedTerminal(side === "computer" ? proxyOrigin : relay.origin, [
+            process.execPath,
+            "-e",
+            'for (let i = 0; i < 3000; i++) console.log("reconnect-row-" + i + " across snapshot chunks"); process.stdin.resume()',
+        ]);
+        const link = new URL(shared.link.pathname + shared.link.hash, side === "browser" ? proxyOrigin : relay.origin);
+        try {
+            await page.goto(link.href);
+            const surface = page.getByTestId("terminal-surface");
+            const latest = page.getByRole("button", { name: "Back to latest output" });
+            await expect(surface).toContainText("reconnect-row-2999");
+            await dragTerminalScrollback(page, 0.5);
+            await expect(latest).toBeVisible();
+            const before = (await surface.textContent()) ?? "";
+            const anchor = /reconnect-row-\d+ across snapshot chunks/u.exec(before)?.[0];
+            if (anchor === undefined) {
+                throw new Error("Expected a visible history row before disconnect");
+            }
+
+            const reconnected = page.waitForEvent("websocket");
+            for (const downstream of downstreams) {
+                downstream.destroy();
+            }
+            await reconnected;
+            await expect(page.getByRole("toolbar", { name: "Terminal keys" })).toBeVisible();
+            await expect(latest).toBeVisible();
+            await expect(surface).toContainText(anchor);
+            await latest.click();
+            await expect(latest).toBeHidden();
+            await expect(surface).toContainText("reconnect-row-2999");
+        } finally {
+            for (const downstream of downstreams) {
+                downstream.destroy();
+            }
+        }
+    });
+}
+
+async function dragTerminalScrollback(page: Page, position: number): Promise<void> {
+    const surface = page.getByTestId("terminal-surface");
+    await surface.hover();
+    const track = surface.locator(".xterm-scrollable-element .scrollbar.vertical");
+    const start = await track.locator(".slider").boundingBox();
+    const end = await track.boundingBox();
+    if (start === null || end === null) {
+        throw new Error("Expected terminal scrollback to have a scrollbar");
+    }
+    const x = start.x + start.width / 2;
+    await page.mouse.move(x, start.y + start.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(x, end.y + position * end.height);
+    await page.mouse.up();
+}
 
 test("Given a shared shell, When its program exits, Then the page keeps the final screen and shows the exit code", async ({
     page,

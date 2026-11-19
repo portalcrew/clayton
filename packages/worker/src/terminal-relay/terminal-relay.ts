@@ -34,7 +34,7 @@ export class TerminalRelay extends DurableObject<RelayBindings> {
     }
 
     override webSocketClose(socket: WebSocket, code: number): void {
-        this.#relay.closed(socket);
+        this.#relay.closed(socket, { kind: "socket_closed", code });
         // Complete the closing handshake so the peer does not wait for its close timeout.
         try {
             socket.close(code === 1005 || code === 1006 ? 1000 : code);
@@ -44,7 +44,7 @@ export class TerminalRelay extends DurableObject<RelayBindings> {
     }
 
     override webSocketError(socket: WebSocket): void {
-        this.#relay.closed(socket);
+        this.#relay.closed(socket, { kind: "socket_error" });
     }
 
     override async alarm(): Promise<void> {

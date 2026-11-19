@@ -1,6 +1,7 @@
 import type { Socket } from "node:net";
 import { type AccessTerm, ClaytonError, createClaytonApi, type TerminalSize } from "@clayton/client";
 import * as v from "valibot";
+import { describeRelayRetry } from "../host/relay-connection.ts";
 import { type Sharing, type SharingStatus, startSharing } from "../host/sharing.ts";
 import { startTerminalSession } from "../host/terminal-session.ts";
 import type { ComputerIdentity } from "../state/identity-store.ts";
@@ -200,7 +201,7 @@ function describeSharing(status: SharingStatus): string {
         case "connected":
             return "Connected to Clayton; the terminal is shared.";
         case "reconnecting":
-            return `Connection to Clayton lost; reconnecting (attempt ${status.attempt}).`;
+            return `Connection to Clayton lost; reconnecting (${describeRelayRetry(status)}).`;
         case "ended":
             switch (status.end.kind) {
                 case "revoked":

@@ -51,6 +51,7 @@ interface State {
     readonly copyText: (text: string) => Promise<void>;
     readonly agentLabel: string;
     readonly phase: HistoryPhase;
+    readonly replaceFiles: (files: FileClient) => void;
     readonly back: () => void;
     readonly open: () => void;
     readonly openSession: (session: HistorySession) => void;
@@ -72,6 +73,7 @@ export function createAgentHistoryStore(
     let watching: AbortController | null = null;
     let titles: AbortController | null = null;
     let generation = 0;
+    let liveCursor: HistoryCursor | null = null;
     let listing: SessionList | null = null;
     let initialCatalog = initial;
     return createStore<State>()((set, get) => {
@@ -84,6 +86,7 @@ export function createAgentHistoryStore(
             pending = null;
         };
         const stopConversation = () => {
+            liveCursor = null;
             stopRequest();
             stopFollowing();
         };
@@ -212,8 +215,9 @@ export function createAgentHistoryStore(
                 showSessionBatch(phase);
             }
         };
-        const openSession = async (session: HistorySession) => {
+        const openSession = async (session: HistorySession, resume: HistoryCursor | null = null) => {
             stopConversation();
+            liveCursor = resume;
             const controller = new AbortController();
             watching = controller;
             const { signal } = controller;
@@ -248,7 +252,6 @@ export function createAgentHistoryStore(
                 return;
             }
             const { decode } = reader;
-            let cursor: HistoryCursor | null = null;
             let dirty = false;
             let draining = false;
             let following = false;
@@ -265,7 +268,7 @@ export function createAgentHistoryStore(
                 }
                 if (!signal.aborted) {
                     stopRequest();
-                    cursor = { offset: page.offset + count, identity: page.identity, modified: page.modified };
+                    liveCursor = { offset: page.offset + count, identity: page.identity, modified: page.modified };
                     set({
                         phase: {
                             kind: "conversation",
@@ -281,14 +284,14 @@ export function createAgentHistoryStore(
                 }
             };
             const drain = async () => {
-                if (draining || cursor === null || signal.aborted) {
+                if (draining || liveCursor === null || signal.aborted) {
                     return;
                 }
                 draining = true;
                 try {
-                    while (dirty && cursor !== null && !signal.aborted) {
+                    while (dirty && liveCursor !== null && !signal.aborted) {
                         dirty = false;
-                        const before: HistoryCursor = cursor;
+                        const before: HistoryCursor = liveCursor;
                         const page = await files.readRange(session.path, before.offset, signal);
                         if (signal.aborted) {
                             return;
@@ -313,7 +316,7 @@ export function createAgentHistoryStore(
                         if (signal.aborted) {
                             return;
                         }
-                        cursor = { offset: page.offset + count, identity: page.identity, modified: page.modified };
+                        liveCursor = { offset: page.offset + count, identity: page.identity, modified: page.modified };
                         const phase = get().phase;
                         if (phase.kind === "conversation") {
                             set({ phase: { ...phase, rows: [...phase.rows, ...rows], problem: null } });
@@ -329,7 +332,9 @@ export function createAgentHistoryStore(
                     draining = false;
                 }
             };
-            set({ phase: { kind: "loading" } });
+            if (resume === null) {
+                set({ phase: { kind: "loading" } });
+            }
             try {
                 if (files.canWatch()) {
                     await files
@@ -359,7 +364,20 @@ export function createAgentHistoryStore(
                         );
                 }
                 if (!signal.aborted) {
-                    await snapshot();
+                    const phase = get().phase;
+                    if (resume !== null && following && phase.kind === "conversation") {
+                        set({
+                            phase: {
+                                ...phase,
+                                older: phase.older.kind === "loading" ? { kind: "idle" } : phase.older,
+                                following,
+                                problem: null,
+                            },
+                        });
+                        dirty = true;
+                    } else {
+                        await snapshot();
+                    }
                     void drain();
                 }
             } catch {
@@ -436,6 +454,21 @@ export function createAgentHistoryStore(
             return "superseded";
         };
         return {
+            replaceFiles: (current) => {
+                if (files === current) {
+                    return;
+                }
+                files = current;
+                const phase = get().phase;
+                if (phase.kind === "conversation") {
+                    if (liveCursor !== null) {
+                        void openSession(phase.session, liveCursor);
+                    } else if (phase.older.kind === "loading") {
+                        stopRequest();
+                        set({ phase: { ...phase, older: { kind: "idle" } } });
+                    }
+                }
+            },
             copyText,
             readImage: (path, signal) => readHistoryImage(files, path, signal),
             agentLabel: agent.label,

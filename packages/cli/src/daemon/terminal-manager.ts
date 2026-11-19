@@ -12,6 +12,7 @@ import {
     type ManagementRequest,
     managementLink,
 } from "@clayton/client";
+import { describeRelayRetry } from "../host/relay-connection.ts";
 import { resolveExecutable } from "../host/resolve-executable.ts";
 import { type Sharing, startSharing } from "../host/sharing.ts";
 import { detectShellProfiles, type ShellProfile } from "../host/shell-profiles.ts";
@@ -248,7 +249,11 @@ export function createTerminalManager(options: {
                         },
                     },
                     onStatus: (status) => {
-                        log(`Computer connection: ${status.kind}.`);
+                        if (status.kind === "reconnecting") {
+                            log(`Computer connection: reconnecting (${describeRelayRetry(status)}).`);
+                        } else {
+                            log(`Computer connection: ${status.kind}.`);
+                        }
                         if (status.kind === "ended") {
                             void serially(async () => {
                                 if (current?.identity.computerId === identity.computerId) {

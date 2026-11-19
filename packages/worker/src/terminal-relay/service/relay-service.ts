@@ -126,9 +126,15 @@ export class RelayService {
         }
     };
 
-    readonly closed = (socket: WebSocket): void => {
+    readonly closed = (
+        socket: WebSocket,
+        outcome: { readonly kind: "socket_closed"; readonly code: number } | { readonly kind: "socket_error" },
+    ): void => {
         const attachment = readAttachment(socket);
         if (attachment?.role === "host") {
+            if (outcome.kind === "socket_error" || outcome.code !== 1000) {
+                console.info(JSON.stringify({ event: "relay_host_disconnected", ...outcome }));
+            }
             if (this.#hostSocket() === undefined) {
                 this.#broadcastToViewers({ type: "host.offline" });
             }
@@ -174,6 +180,7 @@ export class RelayService {
             const heartbeat = this.#ctx.getWebSocketAutoResponseTimestamp(host)?.getTime() ?? 0;
             const lastHeard = Math.max(heartbeat, attachment.connectedAt ?? now);
             if (now - lastHeard >= this.#hostSilenceLimit) {
+                console.info(JSON.stringify({ event: "relay_host_silent", silenceMs: now - lastHeard }));
                 host.close(closeCodes.hostSilent, "No heartbeat from the host");
                 // A silent peer may never answer the close, so viewers hear now rather than on its close event.
                 if (this.#hostSocket() === undefined) {

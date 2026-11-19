@@ -73,30 +73,34 @@ function portalRequest(bus, method, signature, args, options, seconds = 5) {
 
 function runPipeline(fd, node, ffmpeg) {
     const pipeline = Gst.parse_launch(
-        "pipewiresrc name=screen ! queue max-size-buffers=2 leaky=downstream ! " +
+        "pipewiresrc name=screen keepalive-time=1000 ! queue max-size-buffers=2 leaky=downstream ! " +
             "videoconvert ! videorate drop-only=true ! " +
             "video/x-raw,format=I420,framerate=1/1 ! y4menc ! fdsink name=encoder sync=false",
     );
     const screen = pipeline.get_by_name("screen");
     screen.set_property("fd", fd);
     screen.set_property("path", String(node));
-    if (Gst.version()[1] >= 20 && screen.constructor.find_property("keepalive-time") !== null) {
-        screen.set_property("keepalive-time", 1_000);
-    }
     const encoder = Gio.Subprocess.new(ffmpeg, Gio.SubprocessFlags.STDIN_PIPE);
     const stdin = encoder.get_stdin_pipe();
     const loop = new GLib.MainLoop(null, false);
     const bus = pipeline.get_bus();
     const watch = new Gio.Cancellable();
+    let failure = null;
     bus.add_signal_watch();
     bus.connect("message", (_bus, message) => {
-        if (message.type === Gst.MessageType.ERROR || message.type === Gst.MessageType.EOS) {
+        if (message.type === Gst.MessageType.ERROR) {
+            [failure] = message.parse_error();
+            loop.quit();
+        } else if (message.type === Gst.MessageType.EOS) {
             loop.quit();
         }
     });
     encoder.wait_async(watch, (child, result) => {
         try {
             child.wait_finish(result);
+            if (!child.get_successful()) {
+                failure ??= new Error("FFmpeg could not encode the PipeWire stream");
+            }
         } catch (_error) {
             // The pipeline owner cancels this watch during shutdown.
         }
@@ -108,6 +112,9 @@ function runPipeline(fd, node, ffmpeg) {
             throw new Error("Could not start the PipeWire capture");
         }
         runLoop(loop);
+        if (failure !== null) {
+            throw failure;
+        }
     } finally {
         watch.cancel();
         encoder.force_exit();
@@ -210,6 +217,9 @@ function main() {
 
 try {
     System.exit(main());
-} catch (_error) {
+} catch (error) {
+    if (!stopping) {
+        printerr(error.message);
+    }
     System.exit(stopping ? 0 : 1);
 }

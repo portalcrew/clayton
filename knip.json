@@ -33,10 +33,12 @@
             "entry": ["tests/**/*.integration.test.ts"]
         },
         "packages/cli": {
-            "entry": ["src/cli/entrypoint.ts", "src/host/sqlite-reader.ts", "tests/**/*.integration.test.ts"]
+            "entry": ["src/cli/entrypoint.ts", "src/host/sqlite-reader.ts", "tests/**/*.integration.test.ts"],
+            "ignoreDependencies": ["gi", "system"]
         },
         "packages/e2e": {
-            "entry": ["*.e2e.test.ts"]
+            "entry": ["*.e2e.test.ts", "fixtures/wayland-portal.mjs"],
+            "ignoreDependencies": ["gi", "system"]
         },
         "packages/client": {
             "includeEntryExports": true

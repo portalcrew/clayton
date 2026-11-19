@@ -69,6 +69,23 @@ An older host keeps working for terminal access and shows an update message in *
 `npx @portalcrew/clayton@latest restart` to update it; restarting ends the current terminal. Newer browsers do not
 send file requests to hosts that have not advertised support.
 
+## Watch a screen
+
+On Windows, put FFmpeg with `ddagrab` and an H.264 encoder on the host account's PATH before starting Clayton.
+On macOS, use FFmpeg with AVFoundation and VideoToolbox or x264. Run the host in your desktop login session and grant
+screen recording access in **System Settings → Privacy & Security → Screen & System Audio Recording** when prompted.
+On Linux X11, use FFmpeg with `x11grab` and x264 plus `xrandr`. On Wayland, use FFmpeg with x264, a
+desktop ScreenCast portal with PipeWire, system Python 3 with PyGObject, and GStreamer with its PipeWire,
+base and good plugins. Start Clayton in the graphical session so it can reach the display and the portal.
+
+In the computer workspace, select a **Screen** item from a pane menu. On Windows, Clayton lists the displays it can capture
+on the default graphics adapter. On macOS and X11, each active display gets an entry. On Wayland,
+choose **Screen (choose on host)** and select the display in the host's system prompt. The read-only preview runs at one frame per second
+and stops when you switch the pane. The browser needs H.264 playback through Media Source Extensions.
+
+Anyone with access to the computer can view these displays. The relay forwards encrypted video and Clayton
+does not save a recording.
+
 ## Working across screens
 
 - **The terminal follows the screen you used last.** When you type on your phone, the terminal resizes to fit the phone;

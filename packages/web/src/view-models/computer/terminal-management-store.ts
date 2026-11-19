@@ -22,6 +22,7 @@ import { createTerminalStore, type TerminalStore } from "../terminal/terminal-st
 import { type AgentCatalog, type AgentCatalogStore, createAgentCatalogStore } from "./agent-catalog-store.ts";
 import { type AgentHistoryStore, createAgentHistoryStore } from "./agent-history-store.ts";
 import { type HistoryAgentId, isHistoryAgent } from "./history-agents.ts";
+import { createScreenPreviewStore, type ScreenPreviewStore } from "./screen-preview-store.ts";
 import { createSharingStore, type SharingStore } from "./sharing-store.ts";
 import { detectShellChoices, type ShellChoice } from "./shell-profiles.ts";
 
@@ -35,7 +36,9 @@ export type WorkspacePane =
     | { readonly kind: "terminals" }
     | { readonly kind: "agents"; readonly store: AgentCatalogStore }
     | { readonly kind: "files"; readonly store: FileExplorerStore }
+    | { readonly kind: "screen"; readonly display: number; readonly store: ScreenPreviewStore }
     | { readonly kind: HistoryAgentId; readonly store: AgentHistoryStore };
+type PaneChoice = Exclude<WorkspacePane["kind"], "screen">;
 export const workspacePaneOptions = [
     { id: "terminals", label: "Terminals" },
     { id: "files", label: "Files" },
@@ -78,10 +81,11 @@ interface ComputerState {
     readonly openAgent: (pane: WorkspacePaneId, agent: HistoryAgentId) => void;
     readonly open: () => void;
     readonly close: () => void;
+    readonly openScreen: (pane: WorkspacePaneId, display: number) => void;
     readonly openTerminal: (pane: WorkspacePaneId, id: string) => void;
     readonly showList: (pane: WorkspacePaneId) => void;
     readonly revealFile: (id: WorkspacePaneId, path: string) => void;
-    readonly setPane: (pane: WorkspacePaneId, kind: WorkspacePane["kind"]) => void;
+    readonly setPane: (pane: WorkspacePaneId, kind: PaneChoice) => void;
     readonly navigation: ComputerNavigationStore;
     readonly showDevices: () => void;
     readonly showSharing: () => void;
@@ -168,7 +172,7 @@ export function createTerminalManagementStore(application: ClaytonApplication, c
             }
         };
         const createFiles = () => createFileExplorerStore(() => connection?.files ?? null, application.clipboard);
-        const setPane = (id: WorkspacePaneId, kind: WorkspacePane["kind"], catalog?: AgentCatalog) => {
+        const setPane = (id: WorkspacePaneId, kind: PaneChoice, catalog?: AgentCatalog) => {
             const { phase, openedAgents } = get();
             if (phase.kind !== "ready" || connection === null || phase.panes[id].kind === kind) {
                 return;
@@ -376,6 +380,8 @@ export function createTerminalManagementStore(application: ClaytonApplication, c
             for (const pane of Object.values(phase.panes)) {
                 if (pane.kind === "files") {
                     pane.store.getState().open();
+                } else if (pane.kind === "screen") {
+                    pane.store.getState().retry();
                 } else if (pane.kind !== "agents" && pane.kind !== "terminals") {
                     pane.store.getState().replaceFiles(files);
                 }
@@ -576,6 +582,29 @@ export function createTerminalManagementStore(application: ClaytonApplication, c
                 });
             },
             close,
+            openScreen: (pane, display) => {
+                const { phase } = get();
+                if (phase.kind !== "ready" || !phase.list.screens?.includes(display)) {
+                    return;
+                }
+                const previous = phase.panes[pane];
+                if (previous.kind === "screen" && previous.display === display) {
+                    return;
+                }
+                closePane(previous);
+                const panes: typeof phase.panes = {
+                    ...phase.panes,
+                    [pane]: {
+                        kind: "screen",
+                        display,
+                        store: createScreenPreviewStore(display, () => connection?.files ?? null),
+                    },
+                };
+                if (!paneIds.some((slot) => panes[slot].kind === "agents")) {
+                    agents.getState().pause();
+                }
+                set({ phase: { ...phase, panes }, inputOpen: false });
+            },
             openTerminal: (pane, id) => {
                 const { phase, run } = get();
                 if (phase.kind !== "ready" || phase.operation !== null || connection === null) {

@@ -3,6 +3,7 @@ import { identifierSchema } from "./identifiers.ts";
 
 export const FILE_EXPLORER_FEATURE = "file-explorer-v1";
 export const FILE_CHUNK_BYTES = 192 * 1024;
+export const displayIndexSchema = v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(15));
 export const MAX_FILE_BYTES = 32 * 1024 * 1024;
 const path = v.pipe(
     v.string(),
@@ -61,6 +62,13 @@ export const sqliteRowsSchema = v.object({
 export type SqliteRows = v.InferOutput<typeof sqliteRowsSchema>;
 
 export const fileRequestSchema = v.variant("operation", [
+    v.object({
+        operation: v.literal("screen-read"),
+        id: identifierSchema,
+        display: displayIndexSchema,
+        offset: bytePosition,
+    }),
+    v.object({ operation: v.literal("screen-close"), id: identifierSchema }),
     v.object({ operation: v.literal("watch"), id: identifierSchema, path }),
     v.object({ operation: v.literal("unwatch"), id: identifierSchema }),
     v.object({ operation: v.literal("read-range"), path, offset: bytePosition }),
@@ -138,6 +146,7 @@ const fileResultSchema = v.variant("kind", [
     v.object({ kind: v.literal("accepted") }),
     v.object({ kind: v.literal("saved"), path }),
     v.object({ kind: v.literal("file"), name: v.pipe(v.string(), v.maxLength(1024)), size: integer }),
+    v.object({ kind: v.literal("screen-data"), offset: bytePosition, data: v.pipe(data, v.minLength(2)) }),
     v.object({ kind: v.literal("chunk"), offset: integer, data, hash: v.optional(hash) }),
     v.object({
         kind: v.literal("error"),

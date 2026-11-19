@@ -21,6 +21,8 @@ export interface RememberedComputer {
 
 export interface DeviceAccessStorage {
     readonly readManagement: (computerId: string) => DeviceAccess | null;
+    readonly managementComputers: (now: number) => readonly RememberedComputer[];
+    readonly removeManagement: (computerId: string) => void;
     readonly lastManagement: (now: number) => string | null;
     readonly visitManagement: (computerId: string) => void;
     readonly writeManagement: (computerId: string, access: DeviceAccess) => void;
@@ -28,6 +30,7 @@ export interface DeviceAccessStorage {
     /** Last visited Computer with readable, unexpired access, including pre-existing browser records. */
     readonly lastComputer: (now: number) => string | null;
     readonly computers: (now: number) => readonly RememberedComputer[];
+    readonly name: (id: string) => string | null;
     readonly rename: (computerId: string, name: string) => void;
     readonly write: (computerId: string, access: DeviceAccess) => void;
     /** Records an explicit visit without rewriting a device credential. */
@@ -46,6 +49,10 @@ const key = (computerId: string) => `${PREFIX}${computerId}`;
 
 /** Device access in `localStorage`. Stored values are untrusted and validated on every read. */
 export function createDeviceAccessStorage(storage: Storage): DeviceAccessStorage {
+    const name = (id: string) => {
+        const parsed = v.safeParse(nameSchema, storage.getItem(nameKey(id)));
+        return parsed.success ? parsed.output : null;
+    };
     const readAt = (storageKey: string): DeviceAccess | null => {
         const raw = storage.getItem(storageKey);
         if (raw === null) {
@@ -73,48 +80,43 @@ export function createDeviceAccessStorage(storage: Storage): DeviceAccessStorage
             storage.setItem(LAST_MANAGEMENT, computerId);
         }
     };
-    const computers = (now: number): readonly RememberedComputer[] => {
-        const keys = storedKeys();
+    const rememberedComputers = (
+        now: number,
+        prefix: string,
+        lastVisited: string | null,
+        keys: readonly (string | null)[],
+    ): readonly RememberedComputer[] => {
         const candidates = new Set([
-            storage.getItem(LAST),
-            ...keys.filter((entry) => entry?.startsWith(PREFIX)).map((entry) => entry?.slice(PREFIX.length)),
+            lastVisited,
+            ...keys.map((entry) => (entry?.startsWith(prefix) ? entry.slice(prefix.length) : null)),
         ]);
         const result: RememberedComputer[] = [];
         for (const computerId of candidates) {
             if (!v.is(computerIdSchema, computerId)) {
                 continue;
             }
-            const access = read(computerId);
+            const access = readAt(prefix + computerId);
             if (access === null || access.accessExpiresAt <= now) {
                 continue;
             }
-            const name = v.safeParse(nameSchema, storage.getItem(nameKey(computerId)));
-            result.push({ computerId, name: name.success ? name.output : `Computer ${computerId.slice(0, 6)}` });
+            result.push({ computerId, name: name(computerId) ?? `Computer ${computerId.slice(0, 6)}` });
         }
         return result;
     };
+    const computers = (now: number) => rememberedComputers(now, PREFIX, storage.getItem(LAST), storedKeys());
+    const managementComputers = (now: number) =>
+        rememberedComputers(now, MANAGEMENT_PREFIX, storage.getItem(LAST_MANAGEMENT), storedKeys().reverse());
     return {
         readManagement,
         visitManagement,
-        lastManagement: (now) => {
-            const candidates = [
-                storage.getItem(LAST_MANAGEMENT),
-                ...storedKeys()
-                    .reverse()
-                    .map((entry) =>
-                        entry?.startsWith(MANAGEMENT_PREFIX) ? entry.slice(MANAGEMENT_PREFIX.length) : null,
-                    ),
-            ];
-            return (
-                candidates.find(
-                    (id) => v.is(computerIdSchema, id) && (readManagement(id)?.accessExpiresAt ?? 0) > now,
-                ) ?? null
-            );
-        },
+        managementComputers,
+        removeManagement: (computerId) => storage.removeItem(managementKey(computerId)),
+        lastManagement: (now) => managementComputers(now)[0]?.computerId ?? null,
         writeManagement: (computerId, access) => storage.setItem(managementKey(computerId), JSON.stringify(access)),
         read,
         computers,
         lastComputer: (now) => computers(now)[0]?.computerId ?? null,
+        name,
         rename: (computerId, name) => {
             const parsed = v.safeParse(nameSchema, name);
             if (!v.is(computerIdSchema, computerId) || !parsed.success) {

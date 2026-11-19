@@ -8,12 +8,19 @@ import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { renderApplication } from "./infra/test-app.tsx";
 
+async function openAgent(app: ReturnType<typeof renderApplication>, label: string) {
+    const pane = await screen.findByRole("combobox", { name: "Second pane" });
+    await app.user.selectOptions(pane, "agents");
+    const catalog = within(await screen.findByRole("region", { name: "Agent histories" }));
+    await app.user.click(await catalog.findByRole("button", { name: label }, { timeout: 15000 }));
+}
+
 test.each([
-    { label: "Claude Code", agent: "claude", config: ".claude" },
-    { label: "OpenClaude", agent: "openclaude", config: ".openclaude" },
+    { label: "Claude Code", config: ".claude" },
+    { label: "OpenClaude", config: ".openclaude" },
 ])(
     "Given $label session files, When I choose a session, Then I see its saved conversation",
-    async ({ label, agent, config }) => {
+    async ({ label, config }) => {
         const relay = await startLocalRelay();
         await using directory = await temporaryStateDirectory();
         const home = join(directory.path, "home");
@@ -82,7 +89,7 @@ test.each([
             });
             expect(started.code).toBe(0);
             const app = renderApplication(started.stdout.match(/https?:\/\/\S+\/computer\/\S+#\S+/u)?.[0] ?? "");
-            await app.user.selectOptions(await screen.findByRole("combobox", { name: "Second pane" }), agent);
+            await openAgent(app, label);
             const dialog = await screen.findByRole("region", { name: `${label} history` });
             const second = await within(dialog).findByRole("button", { name: /A second conversation/u });
             const first = await within(dialog).findByRole("button", { name: /An older question/u });
@@ -239,7 +246,7 @@ test("Given active and archived Codex rollouts, When I open Codex history, Then 
         });
         expect(started.code).toBe(0);
         const app = renderApplication(started.stdout.match(/https?:\/\/\S+\/computer\/\S+#\S+/u)?.[0] ?? "");
-        await app.user.selectOptions(await screen.findByRole("combobox", { name: "Second pane" }), "codex");
+        await openAgent(app, "Codex");
         const dialog = within(await screen.findByRole("region", { name: "Codex history" }));
         expect(await dialog.findByText("Reading session titles...")).toBeTruthy();
         expect(dialog.getAllByRole("button", { name: /Untitled session/u }).length).toBeGreaterThan(0);
@@ -367,7 +374,7 @@ test("Given a saved CodeBuddy transcript, When I open its project and session, T
         });
         expect(started.code).toBe(0);
         const app = renderApplication(started.stdout.match(/https?:\/\/\S+\/computer\/\S+#\S+/u)?.[0] ?? "");
-        await app.user.selectOptions(await screen.findByRole("combobox", { name: "Second pane" }), "codebuddy");
+        await openAgent(app, "CodeBuddy");
         const dialog = within(await screen.findByRole("region", { name: "CodeBuddy history" }));
         const group = await dialog.findByRole("group", { name: "real-workspace" });
         await app.user.click(within(group).getByRole("button", { name: /Review CodeBuddy/u }));
@@ -402,8 +409,7 @@ test("Given a saved CodeBuddy transcript, When I open its project and session, T
         await app.user.click(inlineEdit);
         expect(inlineEdit.getAttribute("aria-expanded")).toBe("true");
         expect(details.getByText("Created by CodeBuddy", { exact: true })).toBeTruthy();
-        await app.user.click(details.getByText("Raw tool data"));
-        expect(await details.findByText("Applied")).toBeTruthy();
+        expect(details.queryByText("Raw tool data")).toBeNull();
     } finally {
         cleanup();
         window.localStorage.clear();
@@ -445,7 +451,7 @@ test("Given Grok Build chat histories, When I open a project session, Then I see
         });
         expect(started.code).toBe(0);
         const app = renderApplication(started.stdout.match(/https?:\/\/\S+\/computer\/\S+#\S+/u)?.[0] ?? "");
-        await app.user.selectOptions(await screen.findByRole("combobox", { name: "Second pane" }), "grok");
+        await openAgent(app, "Grok Build");
         const history = within(await screen.findByRole("region", { name: "Grok Build history" }));
         const group = await history.findByRole("group", { name: "sample-grok" });
         const session = await within(group).findByRole("button", { name: /Explain Grok history/u });
@@ -504,7 +510,7 @@ test("Given Oh My Pi sessions in its default and profile folders, When I open hi
         });
         expect(started.code).toBe(0);
         const app = renderApplication(started.stdout.match(/https?:\/\/\S+\/computer\/\S+#\S+/u)?.[0] ?? "");
-        await app.user.selectOptions(await screen.findByRole("combobox", { name: "Second pane" }), "omp");
+        await openAgent(app, "Oh My Pi");
         const history = within(await screen.findByRole("region", { name: "Oh My Pi history" }));
         const defaultProject = await history.findByRole("group", { name: "project-1" });
         expect(await within(defaultProject).findByRole("button", { name: /Saved workspace 0/u })).toBeTruthy();
@@ -589,9 +595,8 @@ test("Given Orca AI Vault JSONL formats, When I switch Agent panes, Then each sh
         });
         expect(started.code).toBe(0);
         const app = renderApplication(started.stdout.match(/https?:\/\/\S+\/computer\/\S+#\S+/u)?.[0] ?? "");
-        const pane = await screen.findByRole("combobox", { name: "Second pane" });
         for (const fixture of fixtures) {
-            await app.user.selectOptions(pane, fixture.id);
+            await openAgent(app, fixture.label);
             const history = within(await screen.findByRole("region", { name: `${fixture.label} history` }));
             const sessions =
                 fixture.id === "copilot"
@@ -657,7 +662,7 @@ test("Given an OpenCode WAL transcript, When I load older messages, Then the row
         });
         expect(started.code).toBe(0);
         const app = renderApplication(started.stdout.match(/https?:\/\/\S+\/computer\/\S+#\S+/u)?.[0] ?? "");
-        await app.user.selectOptions(await screen.findByRole("combobox", { name: "Second pane" }), "opencode");
+        await openAgent(app, "OpenCode");
         const history = within(await screen.findByRole("region", { name: "OpenCode history" }));
         await app.user.click(await history.findByRole("button", { name: /Saved OpenCode chat/u }));
         const newest = await history.findByText("Saved message 21", {}, { timeout: 8000 });
@@ -714,10 +719,11 @@ test("Given an OpenCode 2 WAL transcript, When I load older messages, Then the s
         expect(started.code).toBe(0);
         const app = renderApplication(started.stdout.match(/https?:\/\/\S+\/computer\/\S+#\S+/u)?.[0] ?? "");
         const picker = await screen.findByRole("combobox", { name: "Second pane" });
-        await app.user.selectOptions(picker, "opencode");
-        const v1 = within(await screen.findByRole("region", { name: "OpenCode history" }));
-        expect(await v1.findByText("No saved sessions found.", {}, { timeout: 5000 })).toBeTruthy();
-        await app.user.selectOptions(picker, "opencode2");
+        await app.user.selectOptions(picker, "agents");
+        const catalog = within(await screen.findByRole("region", { name: "Agent histories" }));
+        await catalog.findByRole("button", { name: "Scan again" }, { timeout: 15000 });
+        expect(catalog.queryByRole("button", { name: "OpenCode" })).toBeNull();
+        await app.user.click(catalog.getByRole("button", { name: "OpenCode 2" }));
         const history = within(await screen.findByRole("region", { name: "OpenCode 2 history" }));
         await app.user.click(await history.findByRole("button", { name: /Saved OpenCode 2 chat/u }));
         expect(await history.findByText("OpenCode 2 message 22", {}, { timeout: 8000 })).toBeTruthy();
@@ -770,7 +776,7 @@ test("Given Gemini has JSON and JSONL sessions, When I browse them, Then the sav
         });
         expect(started.code).toBe(0);
         const app = renderApplication(started.stdout.match(/https?:\/\/\S+\/computer\/\S+#\S+/u)?.[0] ?? "");
-        await app.user.selectOptions(await screen.findByRole("combobox", { name: "Second pane" }), "gemini");
+        await openAgent(app, "Gemini");
         const history = within(await screen.findByRole("region", { name: "Gemini history" }));
         await app.user.click(await history.findByRole("button", { name: /session-legacy/u }));
         expect(await history.findByText("Gemini JSON reply", {}, { timeout: 5000 })).toBeTruthy();
@@ -812,7 +818,7 @@ test("Given a Jcode session, When I open it, Then I see its title and saved chat
         });
         expect(started.code).toBe(0);
         const app = renderApplication(started.stdout.match(/https?:\/\/\S+\/computer\/\S+#\S+/u)?.[0] ?? "");
-        await app.user.selectOptions(await screen.findByRole("combobox", { name: "Second pane" }), "jcode");
+        await openAgent(app, "Jcode");
         const history = within(await screen.findByRole("region", { name: "Jcode history" }));
         await app.user.click(await history.findByRole("button", { name: /session_example/u }));
         expect(await history.findByText("Saved Jcode work")).toBeTruthy();
@@ -911,9 +917,8 @@ test("Given Orca document histories and their companion files, When I open each 
         });
         expect(started.code).toBe(0);
         const app = renderApplication(started.stdout.match(/https?:\/\/\S+\/computer\/\S+#\S+/u)?.[0] ?? "");
-        const pane = await screen.findByRole("combobox", { name: "Second pane" });
         for (const fixture of fixtures) {
-            await app.user.selectOptions(pane, fixture.id);
+            await openAgent(app, fixture.label);
             const history = within(await screen.findByRole("region", { name: fixture.label.concat(" history") }));
             await history.findByRole("button", { name: new RegExp(fixture.title, "u") }, { timeout: 5000 });
             if (fixture.id === "kiro") {
@@ -982,7 +987,7 @@ test("Given Kimi session state, When I open a saved session, Then Orca reads its
         });
         expect(started.code).toBe(0);
         const app = renderApplication(started.stdout.match(/https?:\/\/\S+\/computer\/\S+#\S+/u)?.[0] ?? "");
-        await app.user.selectOptions(await screen.findByRole("combobox", { name: "Second pane" }), "kimi");
+        await openAgent(app, "Kimi");
         const history = within(await screen.findByRole("region", { name: "Kimi history" }));
         const goodSession = await history.findByRole("button", { name: /Kimi history/u }, { timeout: 5000 });
         await app.user.click(goodSession);
@@ -1068,7 +1073,7 @@ test("Given Devin exports and a read-only index, When I browse history, Then I s
         });
         expect(started.code).toBe(0);
         const app = renderApplication(started.stdout.match(/https?:\/\/\S+\/computer\/\S+#\S+/u)?.[0] ?? "");
-        await app.user.selectOptions(await screen.findByRole("combobox", { name: "Second pane" }), "devin");
+        await openAgent(app, "Devin");
         const history = within(await screen.findByRole("region", { name: "Devin history" }));
         const visible = await history.findByRole("button", { name: /Indexed title/u }, { timeout: 5000 });
         expect(history.getAllByRole("button", { name: /Indexed title/u })).toHaveLength(1);
@@ -1145,7 +1150,7 @@ test("Given Antigravity CLI, IDE, and ACP histories, When I open them, Then Orca
         });
         expect(run.code).toBe(0);
         const app = renderApplication(run.stdout.match(/https?:\/\/\S+\/computer\/\S+#\S+/u)?.[0] ?? "");
-        await app.user.selectOptions(await screen.findByRole("combobox", { name: "Second pane" }), "antigravity");
+        await openAgent(app, "Antigravity");
         const history = within(await screen.findByRole("region", { name: "Antigravity history" }));
         expect(await history.findByRole("group", { name: "antigravity-cli" }, { timeout: 5000 })).toBeTruthy();
         expect(history.getByRole("group", { name: "antigravity-ide" })).toBeTruthy();

@@ -51,6 +51,6 @@ test("Given a shared computer, When a person opens Files and transfers an image 
     expect(await readFile(join(workspace.path, "documents", "uploaded.pdf"), "utf8")).toBe("%PDF-1.7\nuploaded");
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await panel.getByRole("button", { name: "Close files", exact: true }).click();
-    await expect(page.getByText("Live", { exact: true })).toBeVisible();
+    await expect(page.getByRole("toolbar", { name: "Terminal keys" })).toBeVisible();
     await expect(page.getByTestId("terminal-surface")).not.toContainText("%PDF-1.7");
 });

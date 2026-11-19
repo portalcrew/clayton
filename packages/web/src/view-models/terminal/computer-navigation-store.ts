@@ -18,13 +18,14 @@ export type ComputerNavigationStore = StoreApi<NavigationState>;
 export function createComputerNavigationStore(
     application: ClaytonApplication,
     computerId: string,
+    listComputers = application.deviceAccess.computers,
 ): ComputerNavigationStore {
     return createStore<NavigationState>()((set, get) => ({
         computerId,
         computers: [],
         phase: { kind: "browsing" },
         refresh: () => {
-            const computers = application.deviceAccess.computers(Date.now());
+            const computers = listComputers(Date.now());
             set({ computers });
         },
         startRename: () => set({ phase: { kind: "renaming", problem: null } }),

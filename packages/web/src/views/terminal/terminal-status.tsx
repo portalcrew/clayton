@@ -5,7 +5,10 @@ import type { TerminalPhase } from "../../view-models/terminal/terminal-store.ts
 /** The connection, and once the program reports its status, what it is doing, such as waiting for permission. */
 export function StatusBadge({ phase }: { readonly phase: TerminalPhase }) {
     const live = phase.kind === "live" && phase.exitCode === null;
-    const program = live && phase.programStatus.state !== "none" ? programStatusLook(phase.programStatus) : null;
+    if (live && phase.programStatus.state === "none") {
+        return null;
+    }
+    const program = live ? programStatusLook(phase.programStatus) : null;
     return (
         <span
             role="status"
@@ -16,11 +19,11 @@ export function StatusBadge({ phase }: { readonly phase: TerminalPhase }) {
                 aria-hidden="true"
                 className={cn(
                     "size-2 rounded-full",
-                    live ? (program?.dot ?? "bg-emerald-400") : "bg-zinc-600",
+                    program?.dot ?? "bg-zinc-600",
                     program?.pulse === true ? "animate-pulse" : undefined,
                 )}
             />
-            {live ? (program?.label ?? "Live") : connectionLabel(phase)}
+            {program?.label ?? connectionLabel(phase)}
         </span>
     );
 }

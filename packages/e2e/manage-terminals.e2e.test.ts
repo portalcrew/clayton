@@ -74,25 +74,15 @@ test("Given a host with no terminals, When I open installed shells, Then they ru
             isMobile ? (resized?.height ?? 0) : (resized?.width ?? 0),
         );
         await divider.press("Enter");
-        const showList = async () => {
-            if (isMobile) {
-                await page.getByRole("button", { name: "Terminals", exact: true }).click();
-            }
-        };
+        const paneMode = firstPane.getByRole("combobox", { name: "First pane" });
         for (const [index, profile] of profiles.entries()) {
-            await showList();
+            await paneMode.selectOption("terminals");
             await page.getByRole("button", { name: "New terminal" }).click();
             await page
                 .getByRole("dialog", { name: "New terminal" })
                 .getByRole("button", { name: profile.label, exact: true })
                 .click();
-            if (isMobile) {
-                await expect(page.getByText(profile.label, { exact: true }).filter({ visible: true })).toBeVisible();
-            } else {
-                await expect(
-                    page.getByRole("button", { name: profile.label, exact: true, pressed: true }),
-                ).toBeVisible();
-            }
+            await expect(paneMode.locator("option:checked")).toHaveText(profile.label);
             await sendCommand(page, remember(profile.label, index + 1), profile.prompt);
             await sendCommand(page, profile.input, profile.prompt);
             await expect(page.getByTestId("terminal-surface")).toContainText(profile.result);
@@ -104,10 +94,9 @@ test("Given a host with no terminals, When I open installed shells, Then they ru
         }
         await page.goto(relay.origin);
         await expect(page).toHaveURL(/\/computer\/[^#]+$/u);
-        await showList();
         const select = (label: string) =>
             page.getByRole("navigation", { name: "Terminals" }).getByRole("button", { name: label, exact: true });
-        await select(first.label).click();
+        await paneMode.selectOption({ label: first.label });
         await expectRemembered(page, first, 1);
         await page.getByRole("button", { name: "Share computer", exact: true }).click();
         const shared = await page.getByRole("textbox", { name: "Sharing link" }).inputValue();
@@ -115,9 +104,6 @@ test("Given a host with no terminals, When I open installed shells, Then they ru
 
         const recipient = await guest.newPage();
         await recipient.goto(shared);
-        if (isMobile) {
-            await recipient.getByRole("button", { name: "Terminals", exact: true }).click();
-        }
         await expect(recipient.getByRole("button", { name: "New terminal", exact: true })).toBeVisible();
         await recipient
             .getByRole("navigation", { name: "Terminals" })
@@ -126,10 +112,9 @@ test("Given a host with no terminals, When I open installed shells, Then they ru
         await expectRemembered(recipient, first, 1);
 
         await page.keyboard.press("Escape");
-        await showList();
+        await paneMode.selectOption("terminals");
         await page.getByRole("button", { name: `Close ${first.label}` }).click();
         await page.getByRole("dialog").getByRole("button", { name: "Close terminal", exact: true }).click();
-        await showList();
         await expect(select(first.label)).toHaveCount(0);
         await select(second.label).click();
         await expectRemembered(page, second, 2);
@@ -159,7 +144,7 @@ async function expectRemembered(page: Page, profile: (typeof profiles)[number], 
 }
 
 async function sendCommand(page: Page, input: string, prompt: RegExp) {
-    await expect(page.getByText("Live", { exact: true })).toBeVisible();
+    await expect(page.getByRole("toolbar", { name: "Terminal keys" })).toBeVisible();
     const terminal = page.getByTestId("terminal-surface");
     await expect(terminal).toContainText(prompt);
     await terminal.click();

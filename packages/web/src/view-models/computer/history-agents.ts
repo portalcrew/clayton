@@ -239,7 +239,7 @@ export const historyAgents = {
 
 export type HistoryAgentId = keyof typeof historyAgents;
 
-function isHistoryAgent(id: string): id is HistoryAgentId {
+export function isHistoryAgent(id: string): id is HistoryAgentId {
     return Object.hasOwn(historyAgents, id);
 }
 

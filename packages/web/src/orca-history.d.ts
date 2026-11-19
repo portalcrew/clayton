@@ -358,10 +358,12 @@ declare module "virtual:clayton-orca-markdown" {
     }): readonly (NativeChatSavedSlot | { readonly kind: "subagent" })[];
     export function NativeChatToolRun(props: {
         readonly blocks: readonly NativeChatBlock[];
-        readonly asides: {
-            readonly before: ReadonlyMap<NativeChatBlock, readonly JSX.Element[]>;
-            readonly after: readonly JSX.Element[];
-        };
+        readonly asides?:
+            | {
+                  readonly before: ReadonlyMap<NativeChatBlock, readonly JSX.Element[]>;
+                  readonly after: readonly JSX.Element[];
+              }
+            | undefined;
         readonly disclosureId: string;
         readonly followsProse: boolean;
         readonly activeTurnIsWorking: false;

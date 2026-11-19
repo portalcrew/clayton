@@ -5,7 +5,7 @@ import {
     normalizeToolInput,
 } from "virtual:clayton-orca-markdown";
 import type { ComponentProps } from "react";
-import type { NativeChatBlock, NativeChatToolResultBlock } from "../../view-models/computer/orca/transcript-record.ts";
+import type { NativeChatToolResultBlock } from "../../view-models/computer/orca/transcript-record.ts";
 import { OrcaTooltips } from "./orca/history-renderer-runtime.tsx";
 import { TranscriptDisclosure } from "./transcript-disclosure.tsx";
 
@@ -56,60 +56,12 @@ export function TranscriptToolResult({
     return <NativeChatToolLine block={result} disclosureKey={disclosureKey} />;
 }
 
-type SavedToolRunProps = Omit<ComponentProps<typeof NativeChatToolRun>, "asides" | "disclosureId"> & {
-    readonly asides?: ComponentProps<typeof NativeChatToolRun>["asides"] | undefined;
-    readonly disclosureId: string;
-};
-
-export function SavedToolRun({ asides, ...props }: SavedToolRunProps) {
-    const rawData = (
-        <TranscriptDisclosure
-            key="raw-tool-data"
-            disclosureKey={["raw-activity", props.disclosureId].join(":")}
-            className="ml-6 py-1 text-xs text-zinc-400"
-            expandedContent={<RawToolData blocks={props.blocks} />}
-        >
-            <summary className="cursor-pointer">Raw tool data</summary>
-        </TranscriptDisclosure>
-    );
+export function SavedToolRun(props: ComponentProps<typeof NativeChatToolRun>) {
     return (
         <section aria-label="Tool activity" className="rounded-md border border-white/8 bg-white/3 px-2.5 py-1.5">
             <OrcaTooltips>
-                <NativeChatToolRun
-                    {...props}
-                    asides={{ before: asides?.before ?? new Map(), after: [...(asides?.after ?? []), rawData] }}
-                />
+                <NativeChatToolRun {...props} />
             </OrcaTooltips>
         </section>
     );
-}
-
-function RawToolData({ blocks }: { readonly blocks: readonly NativeChatBlock[] }) {
-    return (
-        <ol className="space-y-2 py-1">
-            {blocks.map((block, index) => {
-                const raw = rawToolData(block);
-                return raw === null ? null : (
-                    // biome-ignore lint/suspicious/noArrayIndexKey: block positions follow the saved order.
-                    <li key={index}>
-                        <p>{raw.label}</p>
-                        <pre className="max-h-64 overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere]">
-                            {raw.text}
-                        </pre>
-                    </li>
-                );
-            })}
-        </ol>
-    );
-}
-
-function rawToolData(block: NativeChatBlock): { readonly label: string; readonly text: string } | null {
-    switch (block.type) {
-        case "tool-call":
-            return { label: block.name, text: formatToolInput(block.input) };
-        case "tool-result":
-            return { label: block.isError === true ? "Failed result" : "Result", text: block.output };
-        default:
-            return null;
-    }
 }

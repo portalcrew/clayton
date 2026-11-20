@@ -10,11 +10,13 @@ import {
     type ManagementErrorCode,
     type ManagementReply,
     type ManagementRequest,
+    type ManagementState,
     managementLink,
 } from "@clayton/client";
+import { jsonScriptCapability } from "../host/json-script.ts";
 import { describeRelayRetry } from "../host/relay-connection.ts";
 import { resolveExecutable } from "../host/resolve-executable.ts";
-import { findScreenVideoSource, type ScreenVideoSource } from "../host/screen-capture.ts";
+import { findScreenVideoSource, type ScreenVideoSource, screenCapabilities } from "../host/screen-capture.ts";
 import { type Sharing, startSharing } from "../host/sharing.ts";
 import { detectShellProfiles, type ShellProfile } from "../host/shell-profiles.ts";
 import {
@@ -51,34 +53,29 @@ export function createTerminalManager(options: {
         readonly screenVideo: ScreenVideoSource | null;
     } | null = null;
 
-    const state = (): ManagementReply => ({
-        kind: "management.state",
-        state: {
-            ...(current === null
-                ? {}
-                : {
-                      fileExplorerRoot: current.cwd,
-                      fileHome: homedir(),
-                      fileWatching: true,
-                      ...(process.platform === "win32" ? { jsonScript: "powershell" as const } : {}),
-                      ...(current.screenVideo === null
-                          ? {}
-                          : {
-                                screens: current.screenVideo.displays.map(({ id }) => id),
-                                ...(current.screenVideo.capture !== "wayland" ? { screenRecovery: true as const } : {}),
-                                ...(current.screenVideo.capture === "dxgi" ? { screenRefresh: true as const } : {}),
-                                ...(current.screenVideo.capture === "wayland"
-                                    ? { screenPickerOnHost: true as const }
-                                    : {}),
-                            }),
-                      sqliteReading: true,
-                      sqliteSnapshot: true,
-                  }),
+    const state = (): ManagementReply => {
+        const terminalsState: ManagementState = {
             executableProbe: process.platform === "win32" ? "windows" : "unix",
             profiles: current?.profiles.map(({ id, label }) => ({ id, label })) ?? [],
             terminals: [...terminals.values()].map(({ identity, label }) => ({ id: identity.computerId, label })),
-        },
-    });
+        };
+        if (current === null) {
+            return { kind: "management.state", state: terminalsState };
+        }
+        return {
+            kind: "management.state",
+            state: {
+                ...terminalsState,
+                fileExplorerRoot: current.cwd,
+                fileHome: homedir(),
+                fileWatching: true,
+                sqliteReading: true,
+                sqliteSnapshot: true,
+                jsonScript: jsonScriptCapability(process.platform),
+                ...screenCapabilities(current.screenVideo),
+            },
+        };
+    };
 
     const failure = (code: ManagementErrorCode): ManagementReply => ({ kind: "management.error", code });
 

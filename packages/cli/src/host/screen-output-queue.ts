@@ -22,10 +22,6 @@ export function createScreenOutputQueue(now: () => number, recoveryGrace = 0) {
     };
 
     return {
-        canBoost: (time: number) => {
-            const front = chunks[0];
-            return !stale && size < 2 * FILE_CHUNK_BYTES && (front === undefined || time - front.time < 750);
-        },
         push: (bytes: Buffer) => {
             if (stale) {
                 return false;

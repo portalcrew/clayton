@@ -429,26 +429,6 @@ test("Given a read-only Windows screen, When I start a touch preview, Then the i
             } finally {
                 await input.detach();
             }
-            const burst = fullscreen.locator("video").evaluate(async (video) => {
-                if (!(video instanceof HTMLVideoElement)) {
-                    throw new Error("Missing screen video");
-                }
-                return await new Promise<void>((resolve) => {
-                    let previous = 0;
-                    let burstFrames = 0;
-                    const observe: VideoFrameRequestCallback = (_now, frame) => {
-                        const gap = frame.mediaTime - previous;
-                        previous = frame.mediaTime;
-                        burstFrames = gap > 0 && gap < 0.5 ? burstFrames + 1 : 0;
-                        if (burstFrames >= 2) {
-                            resolve();
-                        } else {
-                            video.requestVideoFrameCallback(observe);
-                        }
-                    };
-                    video.requestVideoFrameCallback(observe);
-                });
-            });
             const markReady = fullscreen.getByRole("button", { name: "Mark ready" });
             await markReady.scrollIntoViewIfNeeded();
             const point = await markReady.boundingBox();
@@ -468,7 +448,6 @@ test("Given a read-only Windows screen, When I start a touch preview, Then the i
                 await pressInput.detach();
             }
             await expect(fullscreen.getByRole("button", { name: "Marked ready" })).toBeVisible();
-            await burst;
 
             const draft = fullscreen.getByRole("textbox", { name: "Draft title" });
             await expect(draft).toHaveCount(0);

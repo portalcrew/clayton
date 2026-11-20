@@ -16,6 +16,7 @@ import {
     type SqliteSelect,
 } from "./files.ts";
 import { generateIdentifier } from "./identifiers.ts";
+import type { ManagementState } from "./terminal-management.ts";
 
 export interface FilePage {
     readonly offset: number;
@@ -27,7 +28,6 @@ export interface FilePage {
 
 export interface FileClient {
     readonly runJsonScript: (script: string, input: unknown, signal: AbortSignal) => Promise<unknown>;
-    readonly requestScreenRefresh: (display: number, signal: AbortSignal) => Promise<boolean>;
     readonly streamScreen: (
         display: number,
         append: (bytes: Uint8Array, restart: boolean) => Promise<void>,
@@ -100,7 +100,6 @@ export function createFileClient(send: (requestId: string, request: FileRequest)
               readonly sqliteSnapshot: boolean;
               readonly sqliteReading: boolean;
               readonly screens: boolean;
-              readonly screenRefresh: boolean;
               readonly screenRecovery: boolean;
               readonly jsonScript: boolean;
               readonly home: string | null;
@@ -115,6 +114,38 @@ export function createFileClient(send: (requestId: string, request: FileRequest)
         string,
         { readonly resolve: (value: FileResult) => void; readonly reject: (cause: unknown) => void }
     >();
+    const supports = (operation: FileRequest["operation"]): boolean => {
+        switch (operation) {
+            case "run-json-script":
+                return capability.kind === "management" && capability.jsonScript;
+            case "screen-read":
+            case "screen-close":
+                return capability.kind === "management" && capability.screens;
+            case "sqlite-snapshot":
+                return capability.kind === "management" && capability.sqliteSnapshot;
+            case "sqlite-select":
+                return capability.kind === "management" && capability.sqliteReading;
+            case "probe-executables":
+                return capability.kind === "management" && capability.executableProbe;
+            case "watch":
+            case "unwatch":
+                return capability.kind === "management" && capability.watching;
+            case "search":
+            case "read-tail":
+            case "read-range":
+                return capability.kind === "management" && capability.home !== null;
+            case "list":
+            case "upload":
+            case "write":
+            case "commit":
+            case "download":
+            case "read":
+            case "cancel":
+                return capability.kind === "ready" || (capability.kind === "management" && capability.root !== null);
+            default:
+                return operation satisfies never;
+        }
+    };
     const call = async (request: FileRequest, outer: AbortSignal): Promise<FileResult> => {
         checkAbort(outer);
         if (!v.safeParse(fileRequestSchema, request).success) {
@@ -123,28 +154,7 @@ export function createFileClient(send: (requestId: string, request: FileRequest)
         if (capability.kind === "closed") {
             throw new ClaytonError("file_connection_closed", "The file connection closed. Reconnect and try again.");
         }
-        const supported =
-            request.operation === "run-json-script"
-                ? capability.kind === "management" && capability.jsonScript
-                : request.operation === "screen-refresh"
-                  ? capability.kind === "management" && capability.screenRefresh
-                  : request.operation === "screen-read" || request.operation === "screen-close"
-                    ? capability.kind === "management" && capability.screens
-                    : request.operation === "sqlite-snapshot"
-                      ? capability.kind === "management" && capability.sqliteSnapshot
-                      : request.operation === "sqlite-select"
-                        ? capability.kind === "management" && capability.sqliteReading
-                        : request.operation === "probe-executables"
-                          ? capability.kind === "management" && capability.executableProbe
-                          : request.operation === "watch" || request.operation === "unwatch"
-                            ? capability.kind === "management" && capability.watching
-                            : request.operation === "search" ||
-                                request.operation === "read-tail" ||
-                                request.operation === "read-range"
-                              ? capability.kind === "management" && capability.home !== null
-                              : capability.kind === "ready" ||
-                                (capability.kind === "management" && capability.root !== null);
-        if (!supported) {
+        if (!supports(request.operation)) {
             if (request.operation === "run-json-script") {
                 throw new ClaytonError("script_unsupported", "This computer does not support JSON scripts.");
             }
@@ -287,19 +297,7 @@ export function createFileClient(send: (requestId: string, request: FileRequest)
                 throw new ClaytonError("script_invalid_output", "The script did not return JSON.", { cause });
             }
         },
-        requestScreenRefresh: async (display, signal) => {
-            checkAbort(signal);
-            if (capability.kind !== "management" || !capability.screenRefresh) {
-                return false;
-            }
-            const result = await call({ operation: "screen-refresh", display }, signal);
-            if (result.kind !== "accepted") {
-                throw invalid();
-            }
-            return true;
-        },
         streamScreen: async (display, append, signal) => {
-            const adaptive = capability.kind === "management" && capability.screenRefresh;
             const recoverable = capability.kind === "management" && capability.screenRecovery;
             const id = generateIdentifier();
             let offset = 0;
@@ -313,7 +311,6 @@ export function createFileClient(send: (requestId: string, request: FileRequest)
                             id,
                             display,
                             offset,
-                            ...(offset === 0 && adaptive ? { adaptive: true } : {}),
                             ...(offset === 0 && recoverable ? { recoverable: true } : {}),
                             ...(recover ? { recover: true } : {}),
                         },
@@ -472,30 +469,25 @@ export function createFileClient(send: (requestId: string, request: FileRequest)
     };
     return {
         client,
-        enableManagement: (
-            executableProbe: boolean,
-            home: string | null,
-            root: string | null,
-            watching: boolean,
-            sqliteReading: boolean,
-            sqliteSnapshot: boolean,
-            screens: boolean,
-            jsonScript: boolean,
-            screenRefresh = false,
-            screenRecovery = false,
-        ) => {
+        enableManagement: (state: ManagementState, fileExplorer: boolean) => {
+            if (
+                state.executableProbe === undefined &&
+                state.fileHome === undefined &&
+                state.fileExplorerRoot === undefined
+            ) {
+                return;
+            }
             capability = {
                 kind: "management",
-                executableProbe,
-                home,
-                root,
-                watching,
-                sqliteReading,
-                sqliteSnapshot,
-                screens,
-                jsonScript,
-                screenRefresh,
-                screenRecovery,
+                executableProbe: state.executableProbe !== undefined,
+                home: fileExplorer ? (state.fileHome ?? null) : null,
+                root: fileExplorer ? (state.fileExplorerRoot ?? null) : null,
+                watching: fileExplorer && state.fileWatching === true,
+                sqliteReading: fileExplorer && state.sqliteReading === true,
+                sqliteSnapshot: fileExplorer && state.sqliteSnapshot === true,
+                screens: state.screens !== undefined,
+                jsonScript: fileExplorer && state.jsonScript === "powershell",
+                screenRecovery: state.screenRecovery === true,
             };
         },
         enable: (path: string | null) => {

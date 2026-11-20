@@ -122,12 +122,7 @@ export function createScreenPreviewStore(display: number, getFiles: () => FileCl
                         if (files === null) {
                             throw new ClaytonError("windows_uia_disconnected", "The computer is reconnecting.");
                         }
-                        const applied = await applyWindowsUia(files, action, signal);
-                        if (applied && !signal.aborted) {
-                            const refreshSignal = AbortSignal.any([signal, AbortSignal.timeout(2_000)]);
-                            void files.requestScreenRefresh(display, refreshSignal).catch(() => undefined);
-                        }
-                        return applied;
+                        return await applyWindowsUia(files, action, signal);
                     } catch (cause) {
                         if (!signal.aborted) {
                             set({

@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { ClaytonError, type FileRequest } from "@clayton/client";
+import { ClaytonError, type JsonScriptRequest } from "@clayton/client";
 import { resolveExecutable } from "./resolve-executable.ts";
 
 const run = promisify(execFile);
@@ -16,8 +16,12 @@ const bootstrap = Buffer.from(
     "utf16le",
 ).toString("base64");
 
+export function jsonScriptCapability(platform: NodeJS.Platform): "powershell" | undefined {
+    return platform === "win32" ? "powershell" : undefined;
+}
+
 export async function runJsonScript(
-    { script, input }: Extract<FileRequest, { operation: "run-json-script" }>,
+    { script, input }: JsonScriptRequest,
     cwd: string,
     env: NodeJS.ProcessEnv,
     lifetime: AbortSignal,

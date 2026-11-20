@@ -17,7 +17,7 @@ import {
 } from "@clayton/client";
 import * as v from "valibot";
 import { createFileSession } from "./file-session.ts";
-import { runJsonScript } from "./json-script.ts";
+import { jsonScriptCapability, runJsonScript } from "./json-script.ts";
 import { resolveExecutable } from "./resolve-executable.ts";
 import type { ScreenVideoSource } from "./screen-capture.ts";
 import { createScreenVideoSession } from "./screen-video.ts";
@@ -237,7 +237,7 @@ export function createViewerChannels(
                             if (
                                 endpoint.kind !== "management" ||
                                 state.files === null ||
-                                process.platform !== "win32"
+                                jsonScriptCapability(process.platform) === undefined
                             ) {
                                 respond({
                                     kind: "error",
@@ -283,11 +283,7 @@ export function createViewerChannels(
                                 });
                             return;
                         }
-                        if (
-                            request.operation === "screen-read" ||
-                            request.operation === "screen-close" ||
-                            request.operation === "screen-refresh"
-                        ) {
+                        if (request.operation === "screen-read" || request.operation === "screen-close") {
                             if (state.screens === null) {
                                 respond({
                                     kind: "error",

@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import type { ManagementState } from "@clayton/client";
 import { isWayland, linuxDesktopEnvironment, waylandHelper, x11DisplayInputs } from "./linux-screen.ts";
 import { resolveExecutable } from "./resolve-executable.ts";
 
@@ -19,6 +20,16 @@ export type ScreenVideoSource = {
     | { readonly capture: "wayland"; readonly portal: { readonly gjs: string; readonly script: string } }
 );
 
+export function screenCapabilities(
+    source: ScreenVideoSource | null,
+): Pick<ManagementState, "screens" | "screenPickerOnHost" | "screenRecovery"> {
+    if (source === null) {
+        return {};
+    }
+    const screens = source.displays.map(({ id }) => id);
+    return source.capture === "wayland" ? { screens, screenPickerOnHost: true } : { screens, screenRecovery: true };
+}
+
 const run = promisify(execFile);
 const encoderEnv = () => ({
     SYSTEMROOT: process.env["SYSTEMROOT"],
@@ -37,6 +48,10 @@ const nativeInput = (capture: "dxgi" | "avfoundation", id: number) => [
         ? ["-f", "lavfi", "-i", `ddagrab=output_idx=${id}:framerate=1`]
         : ["-f", "avfoundation", "-framerate", "1", "-capture_cursor", "1", "-i", `Capture screen ${id}:none`]),
 ];
+const screenTargetRate = "180k";
+const screenMaxRate = "260k";
+const screenRateBuffer = "320k";
+const screenKeyframeSeconds = 8;
 const encoderArguments: Readonly<Record<Encoder, readonly string[]>> = {
     amf: [
         "-c:v",
@@ -44,23 +59,62 @@ const encoderArguments: Readonly<Record<Encoder, readonly string[]>> = {
         "-usage",
         "ultralowlatency",
         "-quality",
-        "speed",
+        "balanced",
         "-rc",
-        "cqp",
-        "-qp_i",
-        "20",
-        "-qp_p",
-        "20",
+        "vbr_latency",
+        "-b:v",
+        screenTargetRate,
+        "-maxrate",
+        screenMaxRate,
+        "-bufsize",
+        screenRateBuffer,
+        "-enforce_hrd",
+        "1",
+        "-qmin",
+        "34",
+        "-qmax",
+        "51",
+        "-filler_data",
+        "0",
+        "-forced_idr",
+        "1",
+        "-force_key_frames",
+        `expr:gte(t,n_forced*${screenKeyframeSeconds})`,
     ],
-    videotoolbox: ["-c:v", "h264_videotoolbox", "-realtime", "1", "-allow_sw", "0", "-b:v", "1M"],
-    x264: ["-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency", "-crf", "20"],
+    videotoolbox: [
+        "-c:v",
+        "h264_videotoolbox",
+        "-realtime",
+        "1",
+        "-allow_sw",
+        "0",
+        "-b:v",
+        screenTargetRate,
+        "-maxrate",
+        screenMaxRate,
+    ],
+    x264: [
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-tune",
+        "zerolatency",
+        "-crf",
+        "32",
+        "-maxrate",
+        screenMaxRate,
+        "-bufsize",
+        screenRateBuffer,
+    ],
 };
+const screenScale = "scale=w='min(1920,iw)':h='min(1080,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2";
 const encodingOptions = (capture: Capture, encoder: Encoder) => [
     "-an",
     "-vf",
     [
         ...(capture === "dxgi" ? ["hwdownload", "format=bgra"] : []),
-        "scale=w='min(1920,iw)':h='min(1080,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",
+        screenScale,
         encoder === "x264" ? "format=yuv420p" : "format=nv12",
     ].join(","),
     ...encoderArguments[encoder],
@@ -69,26 +123,25 @@ const encodingOptions = (capture: Capture, encoder: Encoder) => [
     "-level:v",
     "4.0",
     "-g",
-    "4",
+    String(screenKeyframeSeconds),
     "-bf",
     "0",
 ];
 
 const ffmpegFlags = ["-hide_banner", "-loglevel", "error", "-nostdin"];
 const testPattern = [...ffmpegFlags, "-f", "lavfi", "-i", "color=size=640x480:rate=1"];
+const fragmentedVideo = [
+    "-movflags",
+    "+empty_moov+frag_every_frame+default_base_moof+skip_trailer",
+    "-flush_packets",
+    "1",
+    "-f",
+    "mp4",
+    "pipe:1",
+];
 
 export function screenVideoArguments(source: ScreenVideoSource, display: ScreenDisplay) {
-    return [
-        ...display.ffmpegInput,
-        ...encodingOptions(source.capture, display.encoder),
-        "-movflags",
-        "+empty_moov+frag_every_frame+default_base_moof+skip_trailer",
-        "-flush_packets",
-        "1",
-        "-f",
-        "mp4",
-        "pipe:1",
-    ];
+    return [...display.ffmpegInput, ...encodingOptions(source.capture, display.encoder), ...fragmentedVideo];
 }
 
 export async function macDisplayIds(executable: string, signal: AbortSignal): Promise<readonly number[]> {

@@ -27,6 +27,8 @@ const managementStateSchema = v.object({
     fileHome: v.optional(v.pipe(v.string(), v.maxLength(32768))),
     executableProbe: v.optional(v.picklist(["windows", "unix"])),
     screenPickerOnHost: v.optional(v.literal(true)),
+    jsonScript: v.optional(v.literal("powershell")),
+    screenRecovery: v.optional(v.literal(true)),
     screens: v.optional(v.pipe(v.array(displayIndexSchema), v.maxLength(16))),
     profiles: v.pipe(v.array(v.object({ id: profileId, label })), v.maxLength(32)),
     terminals: v.pipe(v.array(v.object({ id: identifierSchema, label })), v.maxLength(MAX_MANAGED_TERMINALS)),

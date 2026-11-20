@@ -15,7 +15,7 @@ import {
 import { type JsonSchema, toJsonSchema } from "@valibot/to-json-schema";
 import type * as v from "valibot";
 
-export { agentGuide, agentHelperNotices, agentHelperSource } from "./generated/agent-documents.ts";
+export { agentGuide, agentHelperNotices, agentHelperSource, windowsUiaScript } from "./generated/agent-documents.ts";
 
 import { setupGuideTemplate } from "./generated/agent-documents.ts";
 

@@ -61,14 +61,32 @@ export const sqliteRowsSchema = v.object({
 });
 export type SqliteRows = v.InferOutput<typeof sqliteRowsSchema>;
 
-export const fileRequestSchema = v.variant("operation", [
+const screenRequests = [
     v.object({
         operation: v.literal("screen-read"),
         id: identifierSchema,
         display: displayIndexSchema,
         offset: bytePosition,
+        recoverable: v.optional(v.literal(true)),
+        recover: v.optional(v.literal(true)),
     }),
     v.object({ operation: v.literal("screen-close"), id: identifierSchema }),
+] as const;
+export type ScreenRequest = v.InferOutput<(typeof screenRequests)[number]>;
+
+const jsonScriptRequest = v.object({
+    operation: v.literal("run-json-script"),
+    script: v.pipe(v.string(), v.minLength(1), v.maxLength(16_384)),
+    input: v.pipe(v.string(), v.minLength(1), v.maxLength(32_768)),
+});
+export type JsonScriptRequest = v.InferOutput<typeof jsonScriptRequest>;
+
+const executableProbeRequest = v.object({
+    operation: v.literal("probe-executables"),
+    queries: v.pipe(v.array(executableQuerySchema), v.minLength(1), v.maxLength(32)),
+});
+
+const fileSystemRequests = [
     v.object({ operation: v.literal("watch"), id: identifierSchema, path }),
     v.object({ operation: v.literal("unwatch"), id: identifierSchema }),
     v.object({ operation: v.literal("read-range"), path, offset: bytePosition }),
@@ -85,10 +103,6 @@ export const fileRequestSchema = v.variant("operation", [
         path,
         before: v.optional(bytePosition),
         lineAligned: v.optional(v.boolean()),
-    }),
-    v.object({
-        operation: v.literal("probe-executables"),
-        queries: v.pipe(v.array(executableQuerySchema), v.minLength(1), v.maxLength(32)),
     }),
     v.object({
         operation: v.literal("list"),
@@ -110,6 +124,14 @@ export const fileRequestSchema = v.variant("operation", [
     v.object({ operation: v.literal("sqlite-snapshot"), id: identifierSchema, path }),
     v.object({ operation: v.literal("read"), id: identifierSchema, offset: integer }),
     v.object({ operation: v.literal("cancel"), id: identifierSchema }),
+] as const;
+export type FileSystemRequest = v.InferOutput<(typeof fileSystemRequests)[number]>;
+
+export const fileRequestSchema = v.variant("operation", [
+    ...screenRequests,
+    jsonScriptRequest,
+    executableProbeRequest,
+    ...fileSystemRequests,
 ]);
 export type FileRequest = v.InferOutput<typeof fileRequestSchema>;
 const fileEntrySchema = v.object({
@@ -121,6 +143,7 @@ const fileEntrySchema = v.object({
 export type FileEntry = v.InferOutput<typeof fileEntrySchema>;
 const fileResultSchema = v.variant("kind", [
     sqliteRowsSchema,
+    v.object({ kind: v.literal("script-json"), output: v.pipe(v.string(), v.minLength(1), v.maxLength(163_840)) }),
     v.object({
         kind: v.literal("search-results"),
         entries: v.pipe(v.array(searchEntry), v.maxLength(200)),
@@ -146,7 +169,12 @@ const fileResultSchema = v.variant("kind", [
     v.object({ kind: v.literal("accepted") }),
     v.object({ kind: v.literal("saved"), path }),
     v.object({ kind: v.literal("file"), name: v.pipe(v.string(), v.maxLength(1024)), size: integer }),
-    v.object({ kind: v.literal("screen-data"), offset: bytePosition, data: v.pipe(data, v.minLength(2)) }),
+    v.object({
+        kind: v.literal("screen-data"),
+        offset: bytePosition,
+        data: v.pipe(data, v.minLength(2)),
+        restart: v.optional(v.literal(true)),
+    }),
     v.object({ kind: v.literal("chunk"), offset: integer, data, hash: v.optional(hash) }),
     v.object({
         kind: v.literal("error"),

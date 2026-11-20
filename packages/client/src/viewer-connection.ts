@@ -254,21 +254,7 @@ export async function connectViewer(options: ViewerConnectionOptions): Promise<V
                     return;
                 }
                 state = { kind: "live" };
-                if (
-                    message.state.executableProbe !== undefined ||
-                    message.state.fileHome !== undefined ||
-                    message.state.fileExplorerRoot !== undefined
-                ) {
-                    files.enableManagement(
-                        message.state.executableProbe !== undefined,
-                        options.fileExplorer === true ? (message.state.fileHome ?? null) : null,
-                        options.fileExplorer === true ? (message.state.fileExplorerRoot ?? null) : null,
-                        options.fileExplorer === true && message.state.fileWatching === true,
-                        options.fileExplorer === true && message.state.sqliteReading === true,
-                        options.fileExplorer === true && message.state.sqliteSnapshot === true,
-                        message.state.screens !== undefined,
-                    );
-                }
+                files.enableManagement(message.state, options.fileExplorer === true);
                 options.onManagement(message);
                 return;
             case "management.opened":

@@ -1,16 +1,23 @@
-import { spawn } from "node:child_process";
+import { type SpawnOptionsWithStdioTuple, spawn } from "node:child_process";
 import { once } from "node:events";
-import { ClaytonError, encodeBase64Url, FILE_CHUNK_BYTES, type FileRequest, type FileResult } from "@clayton/client";
-import { macDisplayIds, type ScreenDisplay, type ScreenVideoSource, screenVideoArguments } from "./screen-capture.ts";
+import { ClaytonError, encodeBase64Url, FILE_CHUNK_BYTES, type FileResult, type ScreenRequest } from "@clayton/client";
+import {
+    macDisplayIds,
+    type ScreenDisplay,
+    type ScreenVideoSource,
+    screenCapabilities,
+    screenVideoArguments,
+} from "./screen-capture.ts";
+import { createScreenOutputQueue } from "./screen-output-queue.ts";
 
-type ScreenRequest = Extract<FileRequest, { operation: "screen-read" | "screen-close" }>;
-
-export function createScreenVideoSession(source: ScreenVideoSource) {
+export function createScreenVideoSession(source: ScreenVideoSource, now: () => number = () => performance.now()) {
+    const canRecover = screenCapabilities(source).screenRecovery === true;
     const streams = new Map<
         string,
         {
             readonly display: number;
-            readonly process: ReturnType<typeof launch>;
+            readonly recoverable: boolean;
+            process: ReturnType<typeof launch>;
             offset: number;
             reading: boolean;
         }
@@ -20,22 +27,34 @@ export function createScreenVideoSession(source: ScreenVideoSource) {
         streams.delete(id);
         stream?.process.stop();
     };
-    const launch = (display: ScreenDisplay) => {
+    const launch = (display: ScreenDisplay, recoverable: boolean, restarting = false) => {
         const stopped = new AbortController();
+        // Give a fresh keyframe time to arrive on a slow link after a reset.
+        const output = recoverable ? createScreenOutputQueue(now, restarting ? 5_000 : 0) : null;
         const start = () => {
-            const args = screenVideoArguments(source, display);
+            const captureOptions: SpawnOptionsWithStdioTuple<"ignore", "pipe", "ignore"> = {
+                env: source.environment,
+                windowsHide: true,
+                stdio: ["ignore", "pipe", "ignore"],
+            };
             const capture =
                 source.capture === "wayland"
-                    ? spawn(source.portal.gjs, ["-m", source.portal.script], {
-                          env: source.environment,
-                          stdio: ["ignore", "pipe", "ignore"],
-                      })
+                    ? spawn(source.portal.gjs, ["-m", source.portal.script], captureOptions)
                     : null;
+            const args = screenVideoArguments(source, display);
             const encoder = spawn(source.executable, args, {
                 env: source.environment,
                 windowsHide: true,
                 stdio: ["pipe", "pipe", "ignore"],
             });
+            encoder.stdout.once("error", () => stopped.abort());
+            if (output !== null) {
+                encoder.stdout.on("data", (bytes: Buffer) => {
+                    if (!output.push(bytes)) {
+                        encoder.stdout.pause();
+                    }
+                });
+            }
             encoder.stdin.once("error", () => stopped.abort());
             if (capture === null) {
                 encoder.stdin.end();
@@ -70,7 +89,7 @@ export function createScreenVideoSession(source: ScreenVideoSource) {
                     capture.stdout.destroy();
                 }
             },
-            read: async (lifetime: AbortSignal): Promise<Buffer> => {
+            read: async (lifetime: AbortSignal): Promise<Buffer | null> => {
                 const timeout = source.capture === "wayland" ? (running === null ? 62_000 : 25_000) : 8_000;
                 const signal = AbortSignal.any([stopped.signal, lifetime, AbortSignal.timeout(timeout)]);
                 if (running === null) {
@@ -86,6 +105,9 @@ export function createScreenVideoSession(source: ScreenVideoSource) {
                     }
                     signal.throwIfAborted();
                     running = start();
+                }
+                if (output !== null) {
+                    return await output.read(signal);
                 }
                 const { stdout } = running.encoder;
                 while (!signal.aborted && !stdout.readableEnded) {
@@ -121,18 +143,42 @@ export function createScreenVideoSession(source: ScreenVideoSource) {
                 if (streams.size >= 2 || request.offset !== 0) {
                     throw new ClaytonError("screen_unavailable", "Close a screen preview and try again.");
                 }
-                stream = { display: display.id, process: launch(display), offset: 0, reading: false };
+                const recoverable = request.recoverable === true && canRecover;
+                stream = {
+                    display: display.id,
+                    recoverable,
+                    process: launch(display, recoverable),
+                    offset: 0,
+                    reading: false,
+                };
                 streams.set(request.id, stream);
             }
             if (stream.display !== request.display || request.offset !== stream.offset || stream.reading) {
                 throw new ClaytonError("screen_offset", "Open a fresh screen preview.");
             }
+            if (request.recover === true && (!stream.recoverable || request.offset === 0)) {
+                throw new ClaytonError("screen_offset", "Open a fresh screen preview.");
+            }
             stream.reading = true;
             try {
-                const bytes = await stream.process.read(signal);
+                let bytes = request.recover === true ? null : await stream.process.read(signal);
+                const restart = bytes === null;
+                if (restart) {
+                    stream.process.stop();
+                    stream.process = launch(display, stream.recoverable, true);
+                    bytes = await stream.process.read(signal);
+                }
                 signal.throwIfAborted();
+                if (bytes === null) {
+                    throw new ClaytonError("screen_ended", "The screen stream could not be refreshed.");
+                }
                 stream.offset += bytes.length;
-                return { kind: "screen-data", offset: request.offset, data: encodeBase64Url(bytes) };
+                return {
+                    kind: "screen-data",
+                    offset: request.offset,
+                    data: encodeBase64Url(bytes),
+                    ...(restart ? { restart: true } : {}),
+                };
             } catch (cause) {
                 if (streams.get(request.id) === stream) {
                     close(request.id);

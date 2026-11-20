@@ -146,6 +146,47 @@ test("Given bytes that change during an upload, When the transfer commits, Then 
     }
 });
 
+async function joinManagementViewer(output: string, lifetime: AbortController) {
+    const link = new URL(output.match(/https?:\/\/\S+\/computer\/\S+#\S+/u)?.[0] ?? "");
+    const grant = parseSharingGrant(link.hash);
+    if (grant === null) {
+        throw new Error("Missing computer invitation");
+    }
+    const computerId = computerIdFromLink(link);
+    const api = createClaytonApi(link.origin, fetch);
+    const device = await api.joinDevice(computerId, { ticket: grant.ticket }, signal());
+    const ready = Promise.withResolvers<void>();
+    const viewer = await connectViewer({
+        api,
+        origin: link.origin,
+        computerId,
+        deviceCredential: device.deviceCredential,
+        key: await importTerminalKey(grant.encryptionSecret, computerId),
+        passive: true,
+        fileExplorer: true,
+        followProgramStatus: false,
+        size: { cols: 80, rows: 24 },
+        signal: AbortSignal.any([lifetime.signal, signal()]),
+        onManagement: () => ready.resolve(),
+        events: {
+            onHostOffline: () => undefined,
+            onSnapshot: () => undefined,
+            onOutput: () => undefined,
+            onResized: () => undefined,
+            onExited: () => undefined,
+            onProgramStatus: () => undefined,
+            onClosed: () => undefined,
+        },
+    });
+    try {
+        await ready.promise;
+        return viewer;
+    } catch (error) {
+        viewer.close();
+        throw error;
+    }
+}
+
 test("Given an active SQLite WAL database, When a computer viewer runs a read-only query, Then it can page committed rows", async () => {
     await using workspace = await temporaryStateDirectory();
     const state = join(workspace.path, "state");
@@ -153,39 +194,8 @@ test("Given an active SQLite WAL database, When a computer viewer runs a read-on
     expect(started.code).toBe(0);
     const lifetime = new AbortController();
     try {
-        const link = new URL(started.stdout.match(/https?:\/\/\S+\/computer\/\S+#\S+/u)?.[0] ?? "");
-        const grant = parseSharingGrant(link.hash);
-        if (grant === null) {
-            throw new Error("Missing computer invitation");
-        }
-        const computerId = computerIdFromLink(link);
-        const api = createClaytonApi(link.origin, fetch);
-        const device = await api.joinDevice(computerId, { ticket: grant.ticket }, signal());
-        const ready = Promise.withResolvers<void>();
-        const viewer = await connectViewer({
-            api,
-            origin: link.origin,
-            computerId,
-            deviceCredential: device.deviceCredential,
-            key: await importTerminalKey(grant.encryptionSecret, computerId),
-            passive: true,
-            fileExplorer: true,
-            followProgramStatus: false,
-            size: { cols: 80, rows: 24 },
-            signal: AbortSignal.any([lifetime.signal, signal()]),
-            onManagement: () => ready.resolve(),
-            events: {
-                onHostOffline: () => undefined,
-                onSnapshot: () => undefined,
-                onOutput: () => undefined,
-                onResized: () => undefined,
-                onExited: () => undefined,
-                onProgramStatus: () => undefined,
-                onClosed: () => undefined,
-            },
-        });
+        const viewer = await joinManagementViewer(started.stdout, lifetime);
         try {
-            await ready.promise;
             const live = join(workspace.path, "live.sqlite");
             using writer = new DatabaseSync(live);
             writer.exec(

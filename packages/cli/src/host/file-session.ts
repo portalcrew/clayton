@@ -9,8 +9,8 @@ import {
     FILE_CHUNK_BYTES,
     type FileChange,
     type FileEntry,
-    type FileRequest,
     type FileResult,
+    type FileSystemRequest,
     MAX_FILE_BYTES,
 } from "@clayton/client";
 import { readFilePage, searchFiles, watchFile } from "./file-queries.ts";
@@ -123,10 +123,7 @@ export function createFileSession(cwd: string, onChange?: (event: FileChange) =>
             tail = tail.then(clean, clean).catch(() => undefined);
         }, 120_000);
     };
-    const execute = async (
-        request: Exclude<FileRequest, { operation: "probe-executables" | "screen-read" | "screen-close" }>,
-        signal: AbortSignal,
-    ): Promise<FileResult> => {
+    const execute = async (request: FileSystemRequest, signal: AbortSignal): Promise<FileResult> => {
         signal.throwIfAborted();
         if (request.operation === "sqlite-select") {
             return await selectSqlite({ ...request, path: resolve(cwd, request.path) }, signal);
@@ -376,9 +373,7 @@ export function createFileSession(cwd: string, onChange?: (event: FileChange) =>
         }
     };
     return {
-        request: (
-            request: Exclude<FileRequest, { operation: "probe-executables" | "screen-read" | "screen-close" }>,
-        ): Promise<FileResult> => {
+        request: (request: FileSystemRequest): Promise<FileResult> => {
             if (queued >= 4) {
                 return Promise.resolve({
                     kind: "error",

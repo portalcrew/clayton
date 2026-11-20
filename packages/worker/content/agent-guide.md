@@ -52,6 +52,12 @@ if (profile) {
 Closing a view leaves its program running. The one-time invitation is consumed by `openComputer`. When the
 connection ends, ask for a new invitation before opening another computer connection.
 
+## Inspect Windows controls
+
+Download [`windows-uia.ps1`](./agent/windows-uia.ps1). Its SHA-256 is `{{WINDOWS_UIA_SHA256}}`.
+Verify the download and run its source as a script block in the host Windows PowerShell terminal.
+It prints the active window as JSON.
+
 ## Earlier terminal links
 
 The following helpers continue to work with existing `/terminal/…` invitations. These grant one terminal and

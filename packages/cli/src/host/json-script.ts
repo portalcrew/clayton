@@ -10,7 +10,7 @@ const bootstrap = Buffer.from(
         "$ErrorActionPreference = 'Stop'",
         "[Console]::InputEncoding = New-Object Text.UTF8Encoding($false)",
         "[Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)",
-        "$request = ConvertFrom-Json -InputObject ([Console]::In.ReadToEnd())",
+        "$request = ConvertFrom-Json -InputObject ([Console]::ReadLine())",
         "& ([ScriptBlock]::Create([string]$request.script)) ([string]$request.input)",
     ].join("\n"),
     "utf16le",
@@ -52,7 +52,7 @@ export async function runJsonScript(
         const stdin = result.child.stdin;
         // A process that exits early can close its pipe before consuming the input. Use the process result for errors.
         stdin?.on("error", () => undefined);
-        stdin?.end(JSON.stringify({ script, input }), "utf8");
+        stdin?.end(`${JSON.stringify({ script, input })}\n`, "utf8");
         const { stdout } = await result;
         signal.throwIfAborted();
         try {

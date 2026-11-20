@@ -193,7 +193,21 @@ export async function findScreenVideoSource(
                     environment,
                     portal,
                     displays: [
-                        { id: 0, encoder: "x264", ffmpegInput: [...ffmpegFlags, "-f", "yuv4mpegpipe", "-i", "pipe:0"] },
+                        {
+                            id: 0,
+                            encoder: "x264",
+                            ffmpegInput: [
+                                ...ffmpegFlags,
+                                "-probesize",
+                                "32",
+                                "-analyzeduration",
+                                "1",
+                                "-f",
+                                "yuv4mpegpipe",
+                                "-i",
+                                "pipe:0",
+                            ],
+                        },
                     ],
                 };
             }

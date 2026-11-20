@@ -4,7 +4,7 @@ import { ClaytonError, type JsonScriptRequest } from "@clayton/client";
 import { resolveExecutable } from "./resolve-executable.ts";
 
 const run = promisify(execFile);
-// Windows PowerShell uses these locations to discover its built-in modules.
+// Windows PowerShell needs its module paths and configured cache in background hosts.
 const powershellEnvironment = [
     "SystemRoot",
     "TEMP",
@@ -15,6 +15,7 @@ const powershellEnvironment = [
     "ProgramFiles(x86)",
     "ProgramW6432",
     "PSModulePath",
+    "PSModuleAnalysisCachePath",
 ] as const;
 // This program is constant. Caller code and data travel through stdin, outside the process arguments.
 const bootstrap = Buffer.from(

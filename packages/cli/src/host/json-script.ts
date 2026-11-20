@@ -4,6 +4,18 @@ import { ClaytonError, type JsonScriptRequest } from "@clayton/client";
 import { resolveExecutable } from "./resolve-executable.ts";
 
 const run = promisify(execFile);
+// Windows PowerShell uses these locations to discover its built-in modules.
+const powershellEnvironment = [
+    "SystemRoot",
+    "TEMP",
+    "TMP",
+    "USERPROFILE",
+    "LOCALAPPDATA",
+    "ProgramFiles",
+    "ProgramFiles(x86)",
+    "ProgramW6432",
+    "PSModulePath",
+] as const;
 // This program is constant. Caller code and data travel through stdin, outside the process arguments.
 const bootstrap = Buffer.from(
     [
@@ -43,7 +55,7 @@ export async function runJsonScript(
         }
         const result = run(executable, ["-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", bootstrap], {
             cwd,
-            env: { SystemRoot: process.env["SystemRoot"], TEMP: process.env["TEMP"], TMP: process.env["TMP"] },
+            env: Object.fromEntries(powershellEnvironment.map((name) => [name, process.env[name]])),
             signal,
             maxBuffer: 160 * 1024,
             windowsHide: true,

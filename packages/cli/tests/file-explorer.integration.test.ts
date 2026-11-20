@@ -195,7 +195,10 @@ test("Given a computer invitation, When a viewer runs a JSON script, Then Window
     try {
         const viewer = await joinManagementViewer(started.stdout, lifetime);
         if (process.platform === "win32") {
-            const input = { message: 'a newline\nand "quotes"', nested: { flags: [false, true], value: null } };
+            const input = {
+                message: 'a newline\nand "quotes" (\u7DB2)',
+                nested: { flags: [false, true], value: null },
+            };
             const script = [
                 "param([string]$JsonInput)",
                 "$inputValue = ConvertFrom-Json -InputObject $JsonInput",

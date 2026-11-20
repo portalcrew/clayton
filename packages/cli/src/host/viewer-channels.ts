@@ -1,5 +1,6 @@
 import {
     type ChannelCipher,
+    ClaytonError,
     createChannelCipher,
     FILE_EXPLORER_FEATURE,
     type FileResult,
@@ -17,6 +18,8 @@ import {
 import * as v from "valibot";
 import { createFileSession } from "./file-session.ts";
 import { resolveExecutable } from "./resolve-executable.ts";
+import type { ScreenVideoSource } from "./screen-capture.ts";
+import { createScreenVideoSession } from "./screen-video.ts";
 import type { TerminalSession, Viewer } from "./terminal-session.ts";
 
 interface TerminalManagement {
@@ -29,6 +32,7 @@ export type SharingEndpoint =
     | {
           readonly kind: "management";
           readonly management: TerminalManagement;
+          readonly screenVideo: ScreenVideoSource | null;
           readonly env: NodeJS.ProcessEnv;
           readonly cwd: string;
           readonly log: (line: string) => void;
@@ -47,6 +51,7 @@ type Channel =
           readonly cipher: ChannelCipher;
           readonly files: ReturnType<typeof createFileSession> | null;
           readonly lifetime: AbortController;
+          readonly screens: ReturnType<typeof createScreenVideoSession> | null;
       };
 
 export interface ViewerChannels {
@@ -87,6 +92,7 @@ export function createViewerChannels(
         const state = channels.get(channel);
         if (state?.kind === "attached") {
             state.lifetime.abort();
+            state.screens?.close();
         }
         if (state?.kind === "attached" && state.files !== null) {
             const closing = state.files.close().catch(() => undefined);
@@ -169,6 +175,12 @@ export function createViewerChannels(
                                   endpoint.kind === "management" ? (event) => send(channel, event) : undefined,
                               ),
                     lifetime: new AbortController(),
+                    screens:
+                        endpoint.kind === "management" &&
+                        endpoint.screenVideo !== null &&
+                        state.viewer.fileExplorerRoot !== undefined
+                            ? createScreenVideoSession(endpoint.screenVideo)
+                            : null,
                 });
                 if (endpoint.kind === "management") {
                     send(channel, endpoint.management.state());
@@ -205,6 +217,28 @@ export function createViewerChannels(
                                 send(channel, { kind: "files.reply", requestId: message.requestId, result });
                             }
                         };
+                        if (request.operation === "screen-read" || request.operation === "screen-close") {
+                            if (state.screens === null) {
+                                respond({
+                                    kind: "error",
+                                    code: "screen_unavailable",
+                                    message: "This computer has no screen preview.",
+                                });
+                                return;
+                            }
+                            void state.screens.request(request, state.lifetime.signal).then(respond, (error: unknown) =>
+                                respond(
+                                    error instanceof ClaytonError
+                                        ? { kind: "error", code: error.code, message: error.message }
+                                        : {
+                                              kind: "error",
+                                              code: "screen_ended",
+                                              message: "The screen stream ended.",
+                                          },
+                                ),
+                            );
+                            return;
+                        }
                         if (request.operation === "probe-executables") {
                             if (endpoint.kind !== "management") {
                                 reject(channel);

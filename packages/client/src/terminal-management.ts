@@ -1,5 +1,5 @@
 import * as v from "valibot";
-import { executableQuerySchema } from "./files.ts";
+import { displayIndexSchema, executableQuerySchema } from "./files.ts";
 import { encryptionSecretSchema, identifierSchema, secretSchema } from "./identifiers.ts";
 
 export const TERMINAL_MANAGEMENT_FEATURE = "terminal-management";
@@ -26,6 +26,8 @@ const managementStateSchema = v.object({
     fileWatching: v.optional(v.literal(true)),
     fileHome: v.optional(v.pipe(v.string(), v.maxLength(32768))),
     executableProbe: v.optional(v.picklist(["windows", "unix"])),
+    screenPickerOnHost: v.optional(v.literal(true)),
+    screens: v.optional(v.pipe(v.array(displayIndexSchema), v.maxLength(16))),
     profiles: v.pipe(v.array(v.object({ id: profileId, label })), v.maxLength(32)),
     terminals: v.pipe(v.array(v.object({ id: identifierSchema, label })), v.maxLength(MAX_MANAGED_TERMINALS)),
 });

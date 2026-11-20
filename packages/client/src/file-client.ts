@@ -26,6 +26,11 @@ export interface FilePage {
 }
 
 export interface FileClient {
+    readonly streamScreen: (
+        display: number,
+        append: (bytes: Uint8Array) => Promise<void>,
+        signal: AbortSignal,
+    ) => Promise<void>;
     readonly watch: (
         path: string,
         signal: AbortSignal,
@@ -92,6 +97,7 @@ export function createFileClient(send: (requestId: string, request: FileRequest)
               readonly watching: boolean;
               readonly sqliteSnapshot: boolean;
               readonly sqliteReading: boolean;
+              readonly screens: boolean;
               readonly home: string | null;
               readonly root: string | null;
           }
@@ -113,19 +119,22 @@ export function createFileClient(send: (requestId: string, request: FileRequest)
             throw new ClaytonError("file_connection_closed", "The file connection closed. Reconnect and try again.");
         }
         const supported =
-            request.operation === "sqlite-snapshot"
-                ? capability.kind === "management" && capability.sqliteSnapshot
-                : request.operation === "sqlite-select"
-                  ? capability.kind === "management" && capability.sqliteReading
-                  : request.operation === "probe-executables"
-                    ? capability.kind === "management" && capability.executableProbe
-                    : request.operation === "watch" || request.operation === "unwatch"
-                      ? capability.kind === "management" && capability.watching
-                      : request.operation === "search" ||
-                          request.operation === "read-tail" ||
-                          request.operation === "read-range"
-                        ? capability.kind === "management" && capability.home !== null
-                        : capability.kind === "ready" || (capability.kind === "management" && capability.root !== null);
+            request.operation === "screen-read" || request.operation === "screen-close"
+                ? capability.kind === "management" && capability.screens
+                : request.operation === "sqlite-snapshot"
+                  ? capability.kind === "management" && capability.sqliteSnapshot
+                  : request.operation === "sqlite-select"
+                    ? capability.kind === "management" && capability.sqliteReading
+                    : request.operation === "probe-executables"
+                      ? capability.kind === "management" && capability.executableProbe
+                      : request.operation === "watch" || request.operation === "unwatch"
+                        ? capability.kind === "management" && capability.watching
+                        : request.operation === "search" ||
+                            request.operation === "read-tail" ||
+                            request.operation === "read-range"
+                          ? capability.kind === "management" && capability.home !== null
+                          : capability.kind === "ready" ||
+                            (capability.kind === "management" && capability.root !== null);
         if (!supported) {
             throw new ClaytonError("files_unsupported", "File explorer needs an updated Clayton CLI on this computer.");
         }
@@ -133,7 +142,12 @@ export function createFileClient(send: (requestId: string, request: FileRequest)
             throw new ClaytonError("files_busy", "Another file operation is still running.");
         }
         const id = generateIdentifier();
-        const signal = AbortSignal.any([outer, AbortSignal.timeout(20_000)]);
+        const signal = AbortSignal.any([
+            outer,
+            AbortSignal.timeout(
+                request.operation === "screen-read" ? (request.offset === 0 ? 65_000 : 30_000) : 20_000,
+            ),
+        ]);
         const value = await new Promise<FileResult>((resolve, reject) => {
             const finish = () => {
                 pending.delete(id);
@@ -236,6 +250,27 @@ export function createFileClient(send: (requestId: string, request: FileRequest)
         }
     };
     const client: FileClient = {
+        streamScreen: async (display, append, signal) => {
+            const id = generateIdentifier();
+            let offset = 0;
+            try {
+                while (!signal.aborted) {
+                    const part = await call({ operation: "screen-read", id, display, offset }, signal);
+                    if (part.kind !== "screen-data" || part.offset !== offset) {
+                        throw invalid();
+                    }
+                    const bytes = decodeBase64Url(part.data);
+                    if (bytes === null || bytes.length === 0 || bytes.length > FILE_CHUNK_BYTES) {
+                        throw invalid();
+                    }
+                    checkAbort(signal);
+                    await append(bytes);
+                    offset += bytes.length;
+                }
+            } finally {
+                void call({ operation: "screen-close", id }, AbortSignal.timeout(2_000)).catch(() => undefined);
+            }
+        },
         canWatch: () => capability.kind === "management" && capability.watching,
         watch: async (path, signal, notify) => {
             checkAbort(signal);
@@ -362,6 +397,7 @@ export function createFileClient(send: (requestId: string, request: FileRequest)
             watching: boolean,
             sqliteReading: boolean,
             sqliteSnapshot: boolean,
+            screens: boolean,
         ) => {
             capability = {
                 kind: "management",
@@ -371,6 +407,7 @@ export function createFileClient(send: (requestId: string, request: FileRequest)
                 watching,
                 sqliteReading,
                 sqliteSnapshot,
+                screens,
             };
         },
         enable: (path: string | null) => {

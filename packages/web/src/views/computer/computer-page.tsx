@@ -25,6 +25,7 @@ import { RenameComputerDialog } from "../terminal/rename-computer-dialog.tsx";
 import { TerminalInput, TerminalPage } from "../terminal/terminal-page.tsx";
 import { AgentCatalogPanel } from "./agent-catalog-panel.tsx";
 import { AgentHistoryPanel } from "./agent-history-panel.tsx";
+import { ScreenPreview } from "./screen-preview.tsx";
 import { SharingDialog } from "./sharing-dialog.tsx";
 
 export function ComputerPage({ store }: { readonly store: TerminalManagementStore }) {
@@ -37,6 +38,7 @@ export function ComputerPage({ store }: { readonly store: TerminalManagementStor
     const {
         open,
         openTerminal,
+        openScreen,
         showList,
         showProfiles,
         navigation,
@@ -63,6 +65,9 @@ export function ComputerPage({ store }: { readonly store: TerminalManagementStor
     const reconnecting = phase.link === "reconnecting";
     const pending = reconnecting || phase.operation !== null;
     const terminalOptions = phase.list.terminals.map(({ id, label }) => ({ id, label, value: `terminal:${id}` }));
+    const screens = phase.list.screens ?? [];
+    const screenPickerOnHost = phase.list.screenPickerOnHost === true;
+    const screenLabel = (display: number) => (screenPickerOnHost ? "Screen (choose on host)" : `Screen ${display + 1}`);
     const closing = phase.dialog?.kind === "close" ? phase.dialog.id : null;
     const closeTarget = phase.list.terminals.find(({ id }) => id === closing);
     const renaming = phase.dialog?.kind === "rename" ? phase.dialog : null;
@@ -73,6 +78,16 @@ export function ComputerPage({ store }: { readonly store: TerminalManagementStor
         }
         if (pane.kind === "agents") {
             return <AgentCatalogPanel store={pane.store} onSelect={(agent) => openAgent(id, agent)} />;
+        }
+        if (pane.kind === "screen") {
+            return (
+                <ScreenPreview
+                    key={pane.display}
+                    label={screenLabel(pane.display)}
+                    chooseOnHost={screenPickerOnHost}
+                    store={pane.store}
+                />
+            );
         }
         if (pane.kind !== "terminals") {
             return <AgentHistoryPanel store={pane.store} onRevealFile={(path) => revealFile(id, path)} />;
@@ -138,7 +153,13 @@ export function ComputerPage({ store }: { readonly store: TerminalManagementStor
                     chip && "min-h-11 flex-1 truncate",
                     chip && id === activePane && "bg-white shadow-[0_1px_3px_rgba(23,30,36,0.12)] hover:bg-white",
                 )}
-                value={selected === null ? pane.kind : `terminal:${selected.id}`}
+                value={
+                    pane.kind === "screen"
+                        ? `screen:${pane.display}`
+                        : selected === null
+                          ? pane.kind
+                          : `terminal:${selected.id}`
+                }
                 onChange={(event) => {
                     const value = event.currentTarget.value;
                     if (value === "terminals") {
@@ -148,6 +169,11 @@ export function ComputerPage({ store }: { readonly store: TerminalManagementStor
                     const option = options.find(({ id }) => id === value);
                     if (option !== undefined) {
                         setPane(id, option.id);
+                        return;
+                    }
+                    const screen = screens.find((display) => `screen:${display}` === value);
+                    if (screen !== undefined) {
+                        openScreen(id, screen);
                         return;
                     }
                     const terminal = terminalOptions.find((option) => option.value === value);
@@ -166,10 +192,24 @@ export function ComputerPage({ store }: { readonly store: TerminalManagementStor
                         {label}
                     </option>
                 ))}
+                {screens.map((display) => (
+                    <option key={`screen:${display}`} value={`screen:${display}`} disabled={reconnecting}>
+                        {screenLabel(display)}
+                    </option>
+                ))}
             </select>
         );
     };
-    const typingInto = inputTerminal(phase.selected, activePane);
+    const typingInto =
+        phase.panes[activePane].kind === "screen"
+            ? null
+            : inputTerminal(
+                  {
+                      first: phase.panes.first.kind === "screen" ? null : phase.selected.first,
+                      second: phase.panes.second.kind === "screen" ? null : phase.selected.second,
+                  },
+                  activePane,
+              );
     // On a phone the panes get the whole screen; one bar at the bottom, within reach of a thumb, holds every control.
     const workspaceToolbar = (
         <div className="shrink-0 border-t border-black/[0.06] bg-sidebar pb-[env(safe-area-inset-bottom)]">

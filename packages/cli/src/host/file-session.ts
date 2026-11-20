@@ -124,7 +124,7 @@ export function createFileSession(cwd: string, onChange?: (event: FileChange) =>
         }, 120_000);
     };
     const execute = async (
-        request: Exclude<FileRequest, { operation: "probe-executables" }>,
+        request: Exclude<FileRequest, { operation: "probe-executables" | "screen-read" | "screen-close" }>,
         signal: AbortSignal,
     ): Promise<FileResult> => {
         signal.throwIfAborted();
@@ -376,7 +376,9 @@ export function createFileSession(cwd: string, onChange?: (event: FileChange) =>
         }
     };
     return {
-        request: (request: Exclude<FileRequest, { operation: "probe-executables" }>): Promise<FileResult> => {
+        request: (
+            request: Exclude<FileRequest, { operation: "probe-executables" | "screen-read" | "screen-close" }>,
+        ): Promise<FileResult> => {
             if (queued >= 4) {
                 return Promise.resolve({
                     kind: "error",

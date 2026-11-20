@@ -14,6 +14,7 @@ import {
 } from "@clayton/client";
 import { describeRelayRetry } from "../host/relay-connection.ts";
 import { resolveExecutable } from "../host/resolve-executable.ts";
+import { findScreenVideoSource, type ScreenVideoSource } from "../host/screen-capture.ts";
 import { type Sharing, startSharing } from "../host/sharing.ts";
 import { detectShellProfiles, type ShellProfile } from "../host/shell-profiles.ts";
 import {
@@ -47,6 +48,7 @@ export function createTerminalManager(options: {
         readonly cwd: string;
         readonly env: Readonly<Record<string, string>>;
         readonly profiles: readonly ShellProfile[];
+        readonly screenVideo: ScreenVideoSource | null;
     } | null = null;
 
     const state = (): ManagementReply => ({
@@ -58,6 +60,14 @@ export function createTerminalManager(options: {
                       fileExplorerRoot: current.cwd,
                       fileHome: homedir(),
                       fileWatching: true,
+                      ...(current.screenVideo === null
+                          ? {}
+                          : {
+                                screens: current.screenVideo.displays.map(({ id }) => id),
+                                ...(current.screenVideo.capture === "wayland"
+                                    ? { screenPickerOnHost: true as const }
+                                    : {}),
+                            }),
                       sqliteReading: true,
                       sqliteSnapshot: true,
                   }),
@@ -202,7 +212,14 @@ export function createTerminalManager(options: {
                 );
             }
             if (current === null || current.sharing.status().kind === "ended") {
-                const profiles = await detectShellProfiles(process.platform, env, signal);
+                const [profiles, screenVideo] = await Promise.all([
+                    detectShellProfiles(process.platform, env, signal),
+                    findScreenVideoSource(env, signal),
+                ]);
+                if (screenVideo !== null) {
+                    const hardware = screenVideo.displays.filter(({ encoder }) => encoder !== "x264").length;
+                    log(`Screen previews: ${screenVideo.displays.length} display(s), ${hardware} with hardware H.264.`);
+                }
                 const rotateOrCreate = async () => {
                     const saved = await ensureIdentity(identities, relayOrigin, signal);
                     return await rotateCredential(identities, saved, signal);
@@ -218,6 +235,7 @@ export function createTerminalManager(options: {
                     identity,
                     endpoint: {
                         kind: "management",
+                        screenVideo,
                         env,
                         cwd,
                         log,
@@ -263,7 +281,7 @@ export function createTerminalManager(options: {
                         }
                     },
                 });
-                current = { sharing, identity, cwd, env, profiles };
+                current = { sharing, identity, cwd, env, profiles, screenVideo };
             }
             const { identity } = current;
             const grant = await createClaytonApi(relayOrigin, fetch).createSharingLink(

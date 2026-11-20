@@ -295,3 +295,49 @@ test("Given a computer workspace on a phone, When a person opens a shell beside 
         await relay.close();
     }
 });
+
+test("Given a host with a display, When I choose it, Then I can view the live video", async ({ page }) => {
+    test.skip(process.env["CLAYTON_E2E_SCREEN"] !== "1", "Requires FFmpeg with an interactive display");
+    const relay = await startLocalRelay({ built: true });
+    await using state = await temporaryStateDirectory();
+    try {
+        const started = await runClayton(["start", "--relay", relay.origin], state.path);
+        expect(started.code, started.stderr).toBe(0);
+        await page.goto(started.stdout.match(/https?:\/\/[^\s]+\/computer\/[^\s]+#[^\s]+/u)?.[0] ?? "");
+        const picker = page.getByRole("combobox", { name: "First pane" });
+        const label = process.env["CLAYTON_E2E_WAYLAND"] === "1" ? "Screen (choose on host)" : "Screen 1";
+        await picker.selectOption({ label });
+        const preview = page.getByRole("region", { name: `${label} preview` });
+        await expect(preview).toBeVisible();
+        await expect(preview.getByRole("status", { name: "Screen is playing" })).toBeAttached();
+        const video = preview.locator("video");
+        await video.evaluate(async (element) => {
+            if (!(element instanceof HTMLVideoElement)) {
+                throw new Error("Missing video");
+            }
+            if (element.currentTime > 1) {
+                return;
+            }
+            await new Promise<void>((resolve) => {
+                const advanced = () => {
+                    if (element.currentTime > 1) {
+                        element.removeEventListener("timeupdate", advanced);
+                        resolve();
+                    }
+                };
+                element.addEventListener("timeupdate", advanced);
+            });
+        });
+        await picker.selectOption("terminals");
+        await expect(preview).toHaveCount(0);
+        for (let attempt = 0; attempt < 2; attempt++) {
+            await picker.selectOption({ label });
+            await expect(preview.getByRole("status", { name: "Screen is playing" })).toBeAttached();
+            await picker.selectOption("terminals");
+            await expect(preview).toHaveCount(0);
+        }
+    } finally {
+        await runClayton(["stop"], state.path);
+        await relay.close();
+    }
+});

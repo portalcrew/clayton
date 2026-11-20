@@ -1,4 +1,4 @@
-import { render } from "@testing-library/react";
+import { configure, render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { StrictMode } from "react";
 import { type Clipboard, createClipboard } from "../../src/services/clipboard.ts";
@@ -7,6 +7,9 @@ import { describeBrowser } from "../../src/services/device-label.ts";
 import { createPageLocation } from "../../src/services/page-location.ts";
 import { createClaytonApplication } from "../../src/view-models/clayton-application.ts";
 import { assembleClayton } from "../../src/views/bootstrap.tsx";
+
+// The page waits for a real host and relay to connect before showing its workspace.
+configure({ asyncUtilTimeout: 5_000 });
 
 /**
  * Renders the complete application at a URL, with production services against a real relay. Node's fetch carries

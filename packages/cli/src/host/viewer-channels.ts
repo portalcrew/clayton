@@ -17,6 +17,7 @@ import {
 } from "@clayton/client";
 import * as v from "valibot";
 import { createFileSession } from "./file-session.ts";
+import { runJsonScript } from "./json-script.ts";
 import { resolveExecutable } from "./resolve-executable.ts";
 import type { ScreenVideoSource } from "./screen-capture.ts";
 import { createScreenVideoSession } from "./screen-video.ts";
@@ -86,6 +87,11 @@ export function createViewerChannels(
     const used = new Set<string>();
     const sealing = new Set<Promise<unknown>>();
     const managing = new Set<AbortController>();
+    let scriptJob: {
+        readonly requestId: string;
+        readonly lifetime: AbortController;
+        readonly abort: AbortController;
+    } | null = null;
     const probing = new Set<AbortController>();
 
     const clean = (channel: string) => {
@@ -217,7 +223,71 @@ export function createViewerChannels(
                                 send(channel, { kind: "files.reply", requestId: message.requestId, result });
                             }
                         };
-                        if (request.operation === "screen-read" || request.operation === "screen-close") {
+                        if (
+                            request.operation === "cancel" &&
+                            scriptJob?.lifetime === state.lifetime &&
+                            request.id === scriptJob.requestId
+                        ) {
+                            scriptJob.abort.abort();
+                            scriptJob = null;
+                            respond({ kind: "accepted" });
+                            return;
+                        }
+                        if (request.operation === "run-json-script") {
+                            if (
+                                endpoint.kind !== "management" ||
+                                state.files === null ||
+                                process.platform !== "win32"
+                            ) {
+                                respond({
+                                    kind: "error",
+                                    code: "script_unsupported",
+                                    message: "This computer does not support JSON scripts.",
+                                });
+                                return;
+                            }
+                            if (scriptJob !== null && !scriptJob.lifetime.signal.aborted) {
+                                respond({
+                                    kind: "error",
+                                    code: "script_busy",
+                                    message: "A JSON script is already running.",
+                                });
+                                return;
+                            }
+                            const abort = new AbortController();
+                            const active = { requestId: message.requestId, lifetime: state.lifetime, abort };
+                            scriptJob = active;
+                            const signal = AbortSignal.any([state.lifetime.signal, abort.signal]);
+                            void runJsonScript(request, endpoint.cwd, endpoint.env, signal)
+                                .then(
+                                    (output) => respond({ kind: "script-json", output }),
+                                    (error: unknown) => {
+                                        if (signal.aborted) {
+                                            return;
+                                        }
+                                        if (error instanceof ClaytonError) {
+                                            respond({ kind: "error", code: error.code, message: error.message });
+                                        } else {
+                                            respond({
+                                                kind: "error",
+                                                code: "script_failed",
+                                                message: "The JSON script failed.",
+                                            });
+                                        }
+                                    },
+                                )
+                                .finally(() => {
+                                    if (scriptJob === active) {
+                                        scriptJob = null;
+                                    }
+                                });
+                            return;
+                        }
+                        if (
+                            request.operation === "screen-read" ||
+                            request.operation === "screen-close" ||
+                            request.operation === "screen-refresh"
+                        ) {
                             if (state.screens === null) {
                                 respond({
                                     kind: "error",

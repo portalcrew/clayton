@@ -26,9 +26,11 @@ export interface FilePage {
 }
 
 export interface FileClient {
+    readonly runJsonScript: (script: string, input: unknown, signal: AbortSignal) => Promise<unknown>;
+    readonly requestScreenRefresh: (display: number, signal: AbortSignal) => Promise<boolean>;
     readonly streamScreen: (
         display: number,
-        append: (bytes: Uint8Array) => Promise<void>,
+        append: (bytes: Uint8Array, restart: boolean) => Promise<void>,
         signal: AbortSignal,
     ) => Promise<void>;
     readonly watch: (
@@ -98,6 +100,9 @@ export function createFileClient(send: (requestId: string, request: FileRequest)
               readonly sqliteSnapshot: boolean;
               readonly sqliteReading: boolean;
               readonly screens: boolean;
+              readonly screenRefresh: boolean;
+              readonly screenRecovery: boolean;
+              readonly jsonScript: boolean;
               readonly home: string | null;
               readonly root: string | null;
           }
@@ -119,23 +124,30 @@ export function createFileClient(send: (requestId: string, request: FileRequest)
             throw new ClaytonError("file_connection_closed", "The file connection closed. Reconnect and try again.");
         }
         const supported =
-            request.operation === "screen-read" || request.operation === "screen-close"
-                ? capability.kind === "management" && capability.screens
-                : request.operation === "sqlite-snapshot"
-                  ? capability.kind === "management" && capability.sqliteSnapshot
-                  : request.operation === "sqlite-select"
-                    ? capability.kind === "management" && capability.sqliteReading
-                    : request.operation === "probe-executables"
-                      ? capability.kind === "management" && capability.executableProbe
-                      : request.operation === "watch" || request.operation === "unwatch"
-                        ? capability.kind === "management" && capability.watching
-                        : request.operation === "search" ||
-                            request.operation === "read-tail" ||
-                            request.operation === "read-range"
-                          ? capability.kind === "management" && capability.home !== null
-                          : capability.kind === "ready" ||
-                            (capability.kind === "management" && capability.root !== null);
+            request.operation === "run-json-script"
+                ? capability.kind === "management" && capability.jsonScript
+                : request.operation === "screen-refresh"
+                  ? capability.kind === "management" && capability.screenRefresh
+                  : request.operation === "screen-read" || request.operation === "screen-close"
+                    ? capability.kind === "management" && capability.screens
+                    : request.operation === "sqlite-snapshot"
+                      ? capability.kind === "management" && capability.sqliteSnapshot
+                      : request.operation === "sqlite-select"
+                        ? capability.kind === "management" && capability.sqliteReading
+                        : request.operation === "probe-executables"
+                          ? capability.kind === "management" && capability.executableProbe
+                          : request.operation === "watch" || request.operation === "unwatch"
+                            ? capability.kind === "management" && capability.watching
+                            : request.operation === "search" ||
+                                request.operation === "read-tail" ||
+                                request.operation === "read-range"
+                              ? capability.kind === "management" && capability.home !== null
+                              : capability.kind === "ready" ||
+                                (capability.kind === "management" && capability.root !== null);
         if (!supported) {
+            if (request.operation === "run-json-script") {
+                throw new ClaytonError("script_unsupported", "This computer does not support JSON scripts.");
+            }
             throw new ClaytonError("files_unsupported", "File explorer needs an updated Clayton CLI on this computer.");
         }
         if (pending.size >= 8) {
@@ -155,6 +167,9 @@ export function createFileClient(send: (requestId: string, request: FileRequest)
             };
             const abort = () => {
                 finish();
+                if (request.operation === "run-json-script" && capability.kind === "management") {
+                    send(generateIdentifier(), { operation: "cancel", id });
+                }
                 reject(
                     outer.aborted && !(outer.reason instanceof DOMException && outer.reason.name === "TimeoutError")
                         ? new ClaytonCancellationError()
@@ -250,13 +265,66 @@ export function createFileClient(send: (requestId: string, request: FileRequest)
         }
     };
     const client: FileClient = {
+        runJsonScript: async (script, input, signal) => {
+            let serialized: string;
+            try {
+                const json = JSON.stringify(input);
+                if (json === undefined) {
+                    throw new TypeError("Missing JSON value");
+                }
+                serialized = json;
+            } catch (cause) {
+                throw new ClaytonError("script_invalid_input", "The script input must be JSON.", { cause });
+            }
+            const result = await call({ operation: "run-json-script", script, input: serialized }, signal);
+            if (result.kind !== "script-json") {
+                throw invalid();
+            }
+            try {
+                const output: unknown = JSON.parse(result.output);
+                return output;
+            } catch (cause) {
+                throw new ClaytonError("script_invalid_output", "The script did not return JSON.", { cause });
+            }
+        },
+        requestScreenRefresh: async (display, signal) => {
+            checkAbort(signal);
+            if (capability.kind !== "management" || !capability.screenRefresh) {
+                return false;
+            }
+            const result = await call({ operation: "screen-refresh", display }, signal);
+            if (result.kind !== "accepted") {
+                throw invalid();
+            }
+            return true;
+        },
         streamScreen: async (display, append, signal) => {
+            const adaptive = capability.kind === "management" && capability.screenRefresh;
+            const recoverable = capability.kind === "management" && capability.screenRecovery;
             const id = generateIdentifier();
             let offset = 0;
+            let recover = false;
+            let decoderRecovery = false;
             try {
                 while (!signal.aborted) {
-                    const part = await call({ operation: "screen-read", id, display, offset }, signal);
-                    if (part.kind !== "screen-data" || part.offset !== offset) {
+                    const part = await call(
+                        {
+                            operation: "screen-read",
+                            id,
+                            display,
+                            offset,
+                            ...(offset === 0 && adaptive ? { adaptive: true } : {}),
+                            ...(offset === 0 && recoverable ? { recoverable: true } : {}),
+                            ...(recover ? { recover: true } : {}),
+                        },
+                        signal,
+                    );
+                    if (
+                        part.kind !== "screen-data" ||
+                        part.offset !== offset ||
+                        (part.restart === true && !recoverable) ||
+                        (recover && part.restart !== true)
+                    ) {
                         throw invalid();
                     }
                     const bytes = decodeBase64Url(part.data);
@@ -264,8 +332,22 @@ export function createFileClient(send: (requestId: string, request: FileRequest)
                         throw invalid();
                     }
                     checkAbort(signal);
-                    await append(bytes);
                     offset += bytes.length;
+                    recover = false;
+                    try {
+                        await append(bytes, part.restart === true);
+                    } catch (cause) {
+                        checkAbort(signal);
+                        if (
+                            !recoverable ||
+                            decoderRecovery ||
+                            !(cause instanceof ClaytonError && cause.code === "screen_decode_failed")
+                        ) {
+                            throw cause;
+                        }
+                        decoderRecovery = true;
+                        recover = true;
+                    }
                 }
             } finally {
                 void call({ operation: "screen-close", id }, AbortSignal.timeout(2_000)).catch(() => undefined);
@@ -398,6 +480,9 @@ export function createFileClient(send: (requestId: string, request: FileRequest)
             sqliteReading: boolean,
             sqliteSnapshot: boolean,
             screens: boolean,
+            jsonScript: boolean,
+            screenRefresh = false,
+            screenRecovery = false,
         ) => {
             capability = {
                 kind: "management",
@@ -408,6 +493,9 @@ export function createFileClient(send: (requestId: string, request: FileRequest)
                 sqliteReading,
                 sqliteSnapshot,
                 screens,
+                jsonScript,
+                screenRefresh,
+                screenRecovery,
             };
         },
         enable: (path: string | null) => {

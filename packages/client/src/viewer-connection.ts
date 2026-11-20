@@ -267,6 +267,9 @@ export async function connectViewer(options: ViewerConnectionOptions): Promise<V
                         options.fileExplorer === true && message.state.sqliteReading === true,
                         options.fileExplorer === true && message.state.sqliteSnapshot === true,
                         message.state.screens !== undefined,
+                        options.fileExplorer === true && message.state.jsonScript === "powershell",
+                        message.state.screenRefresh === true,
+                        message.state.screenRecovery === true,
                     );
                 }
                 options.onManagement(message);

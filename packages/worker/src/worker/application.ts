@@ -11,6 +11,7 @@ import {
     asyncApiDocument,
     openApiDocument,
     setupGuide,
+    windowsUiaScript,
 } from "./instructions/agent-documents.ts";
 
 type WorkerEnvironment = { readonly Bindings: CloudBindings; readonly Variables: { readonly relay: RelayBindings } };
@@ -56,6 +57,14 @@ export function createApplication() {
     );
     app.get("/doc/agent/THIRD-PARTY-NOTICES.txt", (context) =>
         context.body(agentHelperNotices, 200, { ...documentHeaders, "content-type": "text/plain; charset=utf-8" }),
+    );
+    app.get("/doc/agent/windows-uia.ps1", (context) =>
+        context.body(windowsUiaScript, 200, {
+            ...documentHeaders,
+            "content-type": "text/plain; charset=utf-8",
+            "content-disposition": 'attachment; filename="windows-uia.ps1"',
+            "x-content-type-options": "nosniff",
+        }),
     );
     app.get("/doc/api/openapi.json", (context) =>
         context.json(openApiDocument(), 200, { ...documentHeaders, "access-control-allow-origin": "*" }),

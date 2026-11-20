@@ -33,9 +33,11 @@ if (helper.length === 0) {
     throw new Error("The agent helper bundle is empty");
 }
 const helperBytes = new TextEncoder().encode(helper);
+const windowsUia = await readFile(join(root, "packages/web/src/services/windows-uia.ps1"), "utf8");
 const guide = (await readFile(join(root, "packages/worker/content/agent-guide.md"), "utf8"))
     .replaceAll("{{AGENT_HELPER_SHA256}}", createHash("sha256").update(helperBytes).digest("hex"))
-    .replaceAll("{{AGENT_HELPER_BYTES}}", String(helperBytes.byteLength));
+    .replaceAll("{{AGENT_HELPER_BYTES}}", String(helperBytes.byteLength))
+    .replaceAll("{{WINDOWS_UIA_SHA256}}", createHash("sha256").update(windowsUia, "utf8").digest("hex"));
 if (guide.includes("{{")) {
     throw new Error("The agent guide has an unfilled placeholder");
 }
@@ -51,6 +53,7 @@ const generated = [
     `export const agentGuide = ${JSON.stringify(guide)};`,
     `export const agentHelperSource = ${JSON.stringify(helper)};`,
     `export const agentHelperNotices = ${JSON.stringify(helperNotices)};`,
+    `export const windowsUiaScript = ${JSON.stringify(windowsUia)};`,
     `export const setupGuideTemplate = ${JSON.stringify(setupGuide)};`,
     "",
 ].join("\n");

@@ -85,6 +85,9 @@ export function ComputerPage({ store }: { readonly store: TerminalManagementStor
                     key={pane.display}
                     label={screenLabel(pane.display)}
                     chooseOnHost={screenPickerOnHost}
+                    supportsInteraction={
+                        phase.list.jsonScript === "powershell" && phase.list.screens?.length === 1 && pane.display === 0
+                    }
                     store={pane.store}
                 />
             );

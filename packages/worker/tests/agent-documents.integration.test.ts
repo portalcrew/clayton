@@ -94,6 +94,21 @@ test("Given an AI agent, When it reads the agent guide, Then it learns where to 
     );
 });
 
+test("Given an AI agent using Windows, When it follows the UI Automation download, Then the script matches the guide", async () => {
+    const guideUrl = new URL("/doc/agent.md", relay.origin);
+    const guide = await (await fetch(guideUrl)).text();
+    const download = /\[`windows-uia.ps1`\]\((\.\/[^)]+)\)/u.exec(guide)?.[1];
+    if (download === undefined) {
+        throw new Error("The guide names no Windows UI Automation script");
+    }
+    const response = await fetch(new URL(download, guideUrl));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toContain("text/plain");
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    expect(bytes.byteLength).toBeGreaterThan(0);
+    expect(guide).toContain(createHash("sha256").update(bytes).digest("hex"));
+});
+
 test("Given an AI agent, When it reads the API contracts, Then they describe every operation and every reference resolves", async () => {
     const openApi = await readJson("/doc/api/openapi.json");
     const asyncApi = await readJson("/doc/api/asyncapi.json");

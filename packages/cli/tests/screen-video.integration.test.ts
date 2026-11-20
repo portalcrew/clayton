@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { temporaryStateDirectory } from "@clayton/test-support";
@@ -46,6 +47,83 @@ test.skipIf(process.platform === "win32")(
                     AbortSignal.timeout(5_000),
                 ),
             ).rejects.toMatchObject({ code: "screen_unavailable" });
+        } finally {
+            session.close();
+        }
+    },
+);
+
+test.skipIf(process.platform !== "linux")(
+    "Given buffered screen data from a live encoder, When the viewer falls behind, Then the next response starts a fresh H.264 stream",
+    async ({ skip }) => {
+        const ffmpeg = "/usr/bin/ffmpeg";
+        if (!existsSync(ffmpeg)) {
+            skip();
+            return;
+        }
+        let now = 0;
+        let onProduced: (() => void) | undefined;
+        const session = createScreenVideoSession(
+            {
+                executable: ffmpeg,
+                capture: "x11",
+                environment: process.env,
+                displays: [
+                    {
+                        id: 0,
+                        encoder: "x264",
+                        ffmpegInput: [
+                            "-hide_banner",
+                            "-loglevel",
+                            "error",
+                            "-re",
+                            "-f",
+                            "lavfi",
+                            "-i",
+                            "testsrc2=s=320x180:r=5",
+                        ],
+                    },
+                ],
+            },
+            () => {
+                onProduced?.();
+                return now;
+            },
+        );
+        try {
+            const signal = AbortSignal.timeout(7_000);
+            const id = "live-screen";
+            const first = await session.request(
+                { operation: "screen-read", id, display: 0, offset: 0, recoverable: true },
+                signal,
+            );
+            if (first.kind !== "screen-data") {
+                throw new Error("Missing initial stream data");
+            }
+            expect(first.restart).toBeUndefined();
+            const pending = Promise.withResolvers<void>();
+            onProduced = () => pending.resolve();
+            await pending.promise;
+            onProduced = undefined;
+            now = 2_500;
+            const offset = Buffer.from(first.data, "base64url").length;
+            const restarted = await session.request({ operation: "screen-read", id, display: 0, offset }, signal);
+            expect(restarted).toMatchObject({ kind: "screen-data", offset, restart: true });
+            if (restarted.kind !== "screen-data") {
+                throw new Error("Missing restarted stream data");
+            }
+            const initialMovie = Buffer.from(restarted.data, "base64url");
+            expect(initialMovie.toString("ascii", 4, 8)).toBe("ftyp");
+
+            const requested = await session.request(
+                { operation: "screen-read", id, display: 0, offset: offset + initialMovie.length, recover: true },
+                signal,
+            );
+            expect(requested).toMatchObject({
+                kind: "screen-data",
+                offset: offset + initialMovie.length,
+                restart: true,
+            });
         } finally {
             session.close();
         }

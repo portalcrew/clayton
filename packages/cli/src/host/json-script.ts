@@ -1,0 +1,71 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { ClaytonError, type FileRequest } from "@clayton/client";
+import { resolveExecutable } from "./resolve-executable.ts";
+
+const run = promisify(execFile);
+// This program is constant. Caller code and data travel through stdin, outside the process arguments.
+const bootstrap = Buffer.from(
+    [
+        "$ErrorActionPreference = 'Stop'",
+        "[Console]::InputEncoding = New-Object Text.UTF8Encoding($false)",
+        "[Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)",
+        "$request = ConvertFrom-Json -InputObject ([Console]::In.ReadToEnd())",
+        "& ([ScriptBlock]::Create([string]$request.script)) ([string]$request.input)",
+    ].join("\n"),
+    "utf16le",
+).toString("base64");
+
+export async function runJsonScript(
+    { script, input }: Extract<FileRequest, { operation: "run-json-script" }>,
+    cwd: string,
+    env: NodeJS.ProcessEnv,
+    lifetime: AbortSignal,
+): Promise<string> {
+    try {
+        JSON.parse(input);
+    } catch (cause) {
+        throw new ClaytonError("script_invalid_input", "The script input must be JSON.", { cause });
+    }
+    const signal = AbortSignal.any([lifetime, AbortSignal.timeout(10_000)]);
+    try {
+        const executable = await resolveExecutable(
+            { location: "system", relative: "WindowsPowerShell/v1.0/powershell.exe" },
+            env,
+            signal,
+        );
+        if (executable === null) {
+            throw new ClaytonError("script_unsupported", "Windows PowerShell is unavailable.");
+        }
+        const result = run(executable, ["-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", bootstrap], {
+            cwd,
+            env: { SystemRoot: process.env["SystemRoot"], TEMP: process.env["TEMP"], TMP: process.env["TMP"] },
+            signal,
+            maxBuffer: 160 * 1024,
+            windowsHide: true,
+            encoding: "utf8",
+        });
+        const stdin = result.child.stdin;
+        // A process that exits early can close its pipe before consuming the input. Use the process result for errors.
+        stdin?.on("error", () => undefined);
+        stdin?.end(JSON.stringify({ script, input }), "utf8");
+        const { stdout } = await result;
+        signal.throwIfAborted();
+        try {
+            JSON.parse(stdout);
+        } catch (cause) {
+            throw new ClaytonError("script_invalid_output", "The script did not return exactly one JSON value.", {
+                cause,
+            });
+        }
+        return stdout.trim();
+    } catch (cause) {
+        lifetime.throwIfAborted();
+        if (cause instanceof ClaytonError) {
+            throw cause;
+        }
+        throw signal.aborted
+            ? new ClaytonError("script_timeout", "The script took too long to run.", { cause })
+            : new ClaytonError("script_failed", "The JSON script failed.", { cause });
+    }
+}

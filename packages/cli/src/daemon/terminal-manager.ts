@@ -60,10 +60,13 @@ export function createTerminalManager(options: {
                       fileExplorerRoot: current.cwd,
                       fileHome: homedir(),
                       fileWatching: true,
+                      ...(process.platform === "win32" ? { jsonScript: "powershell" as const } : {}),
                       ...(current.screenVideo === null
                           ? {}
                           : {
                                 screens: current.screenVideo.displays.map(({ id }) => id),
+                                ...(current.screenVideo.capture !== "wayland" ? { screenRecovery: true as const } : {}),
+                                ...(current.screenVideo.capture === "dxgi" ? { screenRefresh: true as const } : {}),
                                 ...(current.screenVideo.capture === "wayland"
                                     ? { screenPickerOnHost: true as const }
                                     : {}),

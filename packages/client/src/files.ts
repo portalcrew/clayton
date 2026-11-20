@@ -67,8 +67,17 @@ export const fileRequestSchema = v.variant("operation", [
         id: identifierSchema,
         display: displayIndexSchema,
         offset: bytePosition,
+        adaptive: v.optional(v.literal(true)),
+        recoverable: v.optional(v.literal(true)),
+        recover: v.optional(v.literal(true)),
     }),
+    v.object({ operation: v.literal("screen-refresh"), display: displayIndexSchema }),
     v.object({ operation: v.literal("screen-close"), id: identifierSchema }),
+    v.object({
+        operation: v.literal("run-json-script"),
+        script: v.pipe(v.string(), v.minLength(1), v.maxLength(16_384)),
+        input: v.pipe(v.string(), v.minLength(1), v.maxLength(32_768)),
+    }),
     v.object({ operation: v.literal("watch"), id: identifierSchema, path }),
     v.object({ operation: v.literal("unwatch"), id: identifierSchema }),
     v.object({ operation: v.literal("read-range"), path, offset: bytePosition }),
@@ -121,6 +130,7 @@ const fileEntrySchema = v.object({
 export type FileEntry = v.InferOutput<typeof fileEntrySchema>;
 const fileResultSchema = v.variant("kind", [
     sqliteRowsSchema,
+    v.object({ kind: v.literal("script-json"), output: v.pipe(v.string(), v.minLength(1), v.maxLength(163_840)) }),
     v.object({
         kind: v.literal("search-results"),
         entries: v.pipe(v.array(searchEntry), v.maxLength(200)),
@@ -146,7 +156,12 @@ const fileResultSchema = v.variant("kind", [
     v.object({ kind: v.literal("accepted") }),
     v.object({ kind: v.literal("saved"), path }),
     v.object({ kind: v.literal("file"), name: v.pipe(v.string(), v.maxLength(1024)), size: integer }),
-    v.object({ kind: v.literal("screen-data"), offset: bytePosition, data: v.pipe(data, v.minLength(2)) }),
+    v.object({
+        kind: v.literal("screen-data"),
+        offset: bytePosition,
+        data: v.pipe(data, v.minLength(2)),
+        restart: v.optional(v.literal(true)),
+    }),
     v.object({ kind: v.literal("chunk"), offset: integer, data, hash: v.optional(hash) }),
     v.object({
         kind: v.literal("error"),

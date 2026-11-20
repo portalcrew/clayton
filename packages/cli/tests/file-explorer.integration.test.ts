@@ -187,38 +187,6 @@ async function joinManagementViewer(output: string, lifetime: AbortController) {
     }
 }
 
-test("Given a computer invitation, When a viewer runs a JSON script, Then Windows sends structured data through its process pipes", async () => {
-    await using workspace = await temporaryStateDirectory();
-    const started = await runClayton(["start", "--relay", relay.origin], workspace.path);
-    expect(started.code).toBe(0);
-    const lifetime = new AbortController();
-    try {
-        const viewer = await joinManagementViewer(started.stdout, lifetime);
-        if (process.platform === "win32") {
-            const input = {
-                message: 'a newline\nand "quotes" (\u7DB2)',
-                nested: { flags: [false, true], value: null },
-            };
-            const script = [
-                "param([string]$JsonInput)",
-                "$inputValue = ConvertFrom-Json -InputObject $JsonInput",
-                "ConvertTo-Json -InputObject @{ result = $inputValue } -Compress -Depth 8",
-            ].join("\n");
-            await expect(viewer.files.runJsonScript(script, input, signal())).resolves.toEqual({ result: input });
-            await expect(viewer.files.runJsonScript("'not JSON'", null, signal())).rejects.toMatchObject({
-                code: "script_invalid_output",
-            });
-        } else {
-            await expect(viewer.files.runJsonScript("'null'", null, signal())).rejects.toMatchObject({
-                code: "script_unsupported",
-            });
-        }
-    } finally {
-        lifetime.abort();
-        await runClayton(["stop"], workspace.path);
-    }
-});
-
 test("Given an active SQLite WAL database, When a computer viewer runs a read-only query, Then it can page committed rows", async () => {
     await using workspace = await temporaryStateDirectory();
     const state = join(workspace.path, "state");

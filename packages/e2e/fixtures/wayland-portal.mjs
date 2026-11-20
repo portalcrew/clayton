@@ -45,8 +45,8 @@ function waitForSocket(runtime) {
     }
 }
 
-function findFixtureNode() {
-    const watcher = Gio.Subprocess.new(["pw-dump", "-m"], Gio.SubprocessFlags.STDOUT_PIPE);
+function findFixtureNode(name) {
+    const watcher = Gio.Subprocess.new(["timeout", "10", "pw-dump", "-m"], Gio.SubprocessFlags.STDOUT_PIPE);
     const output = new Gio.DataInputStream({ base_stream: watcher.get_stdout_pipe() });
     try {
         let packet = [];
@@ -60,9 +60,7 @@ function findFixtureNode() {
             }
             packet.push(line);
             if (line.startsWith("]")) {
-                const match = JSON.parse(packet.join("\n")).find(
-                    (entry) => entry.info?.props?.["node.name"] === "clayton-fixture",
-                );
+                const match = JSON.parse(packet.join("\n")).find((entry) => entry.info?.props?.["node.name"] === name);
                 if (match !== undefined) {
                     return match.id;
                 }
@@ -74,7 +72,31 @@ function findFixtureNode() {
     }
 }
 
-function testWithPortal(path, node, argv) {
+function startSource(name) {
+    return Gio.Subprocess.new(
+        [
+            "gst-launch-1.0",
+            "-q",
+            "videotestsrc",
+            "is-live=true",
+            "pattern=ball",
+            "!",
+            "video/x-raw,format=I420,width=640,height=480,framerate=10/1",
+            "!",
+            "pipewiresink",
+            "mode=provide",
+            `stream-properties=props,media.class=Video/Source,node.name=${name}`,
+        ],
+        Gio.SubprocessFlags.NONE,
+    );
+}
+
+function stopSource(child) {
+    child.force_exit();
+    child.wait(null);
+}
+
+function testWithPortal(path, argv) {
     const bus = Gio.bus_get_sync(Gio.BusType.SESSION, null);
     const loop = new GLib.MainLoop(null, false);
     const sessions = new Map();
@@ -105,7 +127,11 @@ function testWithPortal(path, node, argv) {
                 {
                     Close() {
                         session.unexport();
+                        const active = sessions.get(path);
                         sessions.delete(path);
+                        if (active?.source) {
+                            stopSource(active.source);
+                        }
                     },
                 },
             );
@@ -130,7 +156,22 @@ function testWithPortal(path, node, argv) {
                 respond(invocation, options, 2);
                 return;
             }
-            sessions.get(path).stage = "started";
+            // The test source belongs to the portal session, just like a compositor screen cast.
+            const name = `clayton-fixture-${GLib.uuid_string_random()}`;
+            const active = sessions.get(path);
+            const source = startSource(name);
+            active.source = source;
+            let node;
+            try {
+                node = findFixtureNode(name);
+            } catch (error) {
+                printerr(error.message);
+                stopSource(source);
+                active.source = null;
+                respond(invocation, options, 2);
+                return;
+            }
+            active.stage = "started";
             respond(invocation, options, 0, {
                 streams: variant("a(ua{sv})", [[node, { source_type: variant("u", 1) }]]),
             });
@@ -172,6 +213,11 @@ function testWithPortal(path, node, argv) {
         Gio.bus_unown_name(name);
         exported.unexport();
         test?.force_exit();
+        for (const active of sessions.values()) {
+            if (active.source) {
+                stopSource(active.source);
+            }
+        }
     }
 }
 
@@ -186,20 +232,7 @@ function main() {
         start(["pipewire"]);
         const socket = waitForSocket(runtime);
         start(["wireplumber"]);
-        start([
-            "gst-launch-1.0",
-            "-q",
-            "videotestsrc",
-            "is-live=true",
-            "pattern=ball",
-            "!",
-            "video/x-raw,format=I420,width=640,height=480,framerate=10/1",
-            "!",
-            "pipewiresink",
-            "mode=provide",
-            "stream-properties=props,media.class=Video/Source,node.name=clayton-fixture",
-        ]);
-        return testWithPortal(socket, findFixtureNode(), ARGV);
+        return testWithPortal(socket, ARGV);
     } finally {
         for (const child of processes.reverse()) {
             child.force_exit();

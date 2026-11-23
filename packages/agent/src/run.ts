@@ -55,8 +55,9 @@ function shellOf(sharedProgram: string | null): Shell | null {
     }
 }
 
+/** Standard, padded Base64, which every shell's decoder accepts: three bytes become four characters. */
 function base64(bytes: Uint8Array): string {
-    return encodeBase64Url(bytes).replaceAll("-", "+").replaceAll("_", "/") + "=".repeat((4 - (bytes.length % 4)) % 4);
+    return encodeBase64Url(bytes).replaceAll("-", "+").replaceAll("_", "/") + "=".repeat((3 - (bytes.length % 3)) % 3);
 }
 
 /**

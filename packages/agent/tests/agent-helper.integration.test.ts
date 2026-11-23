@@ -411,6 +411,21 @@ for (const shell of testShells) {
     }, 90_000);
 }
 
+test("Given scripts of every length modulo three, When an agent runs them, Then each reports its own exit code", async () => {
+    await using shared = await startSharedTerminal(relay.origin, testShell.command);
+    const access = await helper.joinTerminal({ link: shared.link.href });
+    await using session = await helper.openSession({ access });
+    const posix = process.platform !== "win32";
+
+    const codes: number[] = [];
+    for (const padding of ["", " ", "  "]) {
+        const result = await session.run({ language: posix ? "sh" : "powershell", script: `exit 7${padding}` });
+        codes.push(result.exitCode);
+    }
+
+    expect(codes).toEqual([7, 7, 7]);
+});
+
 test("Given a terminal, When an agent asks to run a script in a language that terminal does not run, Then it is told so", async () => {
     await using shared = await startSharedTerminal(relay.origin, testShell.command);
     const access = await helper.joinTerminal({ link: shared.link.href });

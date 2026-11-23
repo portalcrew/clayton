@@ -67,6 +67,7 @@ export interface FileClient {
         bytes: Uint8Array,
         signal: AbortSignal,
         progress: (bytes: number) => void,
+        options?: { readonly replace?: boolean },
     ) => Promise<string>;
     readonly download: (
         path: string,
@@ -432,7 +433,7 @@ export function createFileClient(send: (requestId: string, request: FileRequest)
             }
             return result;
         },
-        upload: async (directory, name, bytes, outer, progress) => {
+        upload: async (directory, name, bytes, outer, progress, options) => {
             if (bytes.byteLength > MAX_FILE_BYTES) {
                 throw new ClaytonError("file_too_large", "Files must be 32 MiB or smaller.");
             }
@@ -442,7 +443,15 @@ export function createFileClient(send: (requestId: string, request: FileRequest)
                 const hash = await digest(bytes);
                 checkAbort(signal);
                 const accepted = await call(
-                    { operation: "upload", id, directory, name, size: bytes.byteLength, hash },
+                    {
+                        operation: "upload",
+                        id,
+                        directory,
+                        name,
+                        size: bytes.byteLength,
+                        hash,
+                        ...(options?.replace === true ? { replace: true } : {}),
+                    },
                     signal,
                 );
                 if (accepted.kind !== "accepted") {

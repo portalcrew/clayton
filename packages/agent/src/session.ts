@@ -8,6 +8,7 @@ import {
     performInteraction,
     timeoutOf,
 } from "./interaction.ts";
+import { type RunOptions, type RunResult, runScript } from "./run.ts";
 import { type OpenTerminal, openTerminal } from "./terminal.ts";
 
 /** Per-call options for files in a session. */
@@ -28,8 +29,19 @@ export interface Session extends AsyncDisposable {
         options: TransferOptions & { readonly path: string },
     ) => Promise<{ readonly name: string; readonly bytes: Uint8Array }>;
     readonly uploadFile: (
-        options: TransferOptions & { readonly directory: string; readonly name: string; readonly bytes: Uint8Array },
+        options: TransferOptions & {
+            readonly directory: string;
+            readonly name: string;
+            readonly bytes: Uint8Array;
+            /** Replace a regular file of the same name instead of failing with `file_exists`. */
+            readonly replace?: boolean;
+        },
     ) => Promise<string>;
+    /**
+     * Runs a script in a child process of the terminal's shell and returns its exit code and complete output, without
+     * quoting: PowerShell in PowerShell and Command Prompt terminals, sh in sh, bash and zsh terminals.
+     */
+    readonly run: (options: RunOptions) => Promise<RunResult>;
     /** Sends what is still queued, then closes the connection. Closing again does nothing. */
     readonly close: () => Promise<void>;
 }
@@ -121,8 +133,16 @@ export async function startSession(
         downloadFile: (transfer) => serially((current) => downloadIn(current, transfer.path, signalFor(transfer))),
         uploadFile: (transfer) =>
             serially((current) =>
-                uploadIn(current, transfer.directory, transfer.name, transfer.bytes, signalFor(transfer)),
+                uploadIn(
+                    current,
+                    transfer.directory,
+                    transfer.name,
+                    transfer.bytes,
+                    signalFor(transfer),
+                    transfer.replace === true,
+                ),
             ),
+        run: (options) => serially(() => runScript({ current: () => terminal, reopen }, options)),
         close,
         [Symbol.asyncDispose]: close,
     };

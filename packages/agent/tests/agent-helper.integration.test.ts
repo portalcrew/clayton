@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFile, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { connect, createServer, type Socket } from "node:net";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -15,6 +15,7 @@ import {
     statusReportingTuiCommand,
     temporaryStateDirectory,
     testShell,
+    testShells,
 } from "@clayton/test-support";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import type * as Helper from "../src/index.ts";
@@ -378,6 +379,62 @@ test("Given a session waiting for text that never comes, When the agent cancels 
     expect((await next).matchedText).toBe("next-3");
 });
 
+for (const shell of testShells) {
+    test(`Given a ${shell.name} terminal, When an agent runs a script full of quotes that prints more than a screen and fails, Then it gets the complete output and the exit code`, async () => {
+        await using shared = await startSharedTerminal(relay.origin, shell.command);
+        const access = await helper.joinTerminal({ link: shared.link.href });
+        await using session = await helper.openSession({ access });
+        const posix = shell.name === "sh" || shell.name === "bash";
+        const first = `it's "quoted" $HOME naïve café ✓`;
+        const script = posix
+            ? [
+                  `printf '%s\\n' 'it'"'"'s "quoted" $HOME naïve café ✓'`,
+                  "i=0; while [ $i -lt 300 ]; do echo line-$i; i=$((i+1)); done",
+                  "echo failed-on-purpose >&2",
+                  "exit 3",
+              ].join("\n")
+            : [
+                  "Write-Output 'it''s \"quoted\" $HOME naïve café ✓'",
+                  '0..299 | ForEach-Object { "line-$_" }',
+                  "[Console]::Error.WriteLine('failed-on-purpose')",
+                  "exit 3",
+              ].join("\n");
+
+        const result = await session.run({ language: posix ? "sh" : "powershell", script });
+
+        const lines = result.output.split(/\r?\n/u);
+        expect(lines[0]).toBe(first);
+        expect(lines).toContain("line-0");
+        expect(lines).toContain("line-299");
+        expect(result.output).toContain("failed-on-purpose");
+        expect(result.exitCode).toBe(3);
+    }, 90_000);
+}
+
+test("Given scripts of every length modulo three, When an agent runs them, Then each reports its own exit code", async () => {
+    await using shared = await startSharedTerminal(relay.origin, testShell.command);
+    const access = await helper.joinTerminal({ link: shared.link.href });
+    await using session = await helper.openSession({ access });
+    const posix = process.platform !== "win32";
+
+    const codes: number[] = [];
+    for (const padding of ["", " ", "  "]) {
+        const result = await session.run({ language: posix ? "sh" : "powershell", script: `exit 7${padding}` });
+        codes.push(result.exitCode);
+    }
+
+    expect(codes).toEqual([7, 7, 7]);
+});
+
+test("Given a terminal, When an agent asks to run a script in a language that terminal does not run, Then it is told so", async () => {
+    await using shared = await startSharedTerminal(relay.origin, testShell.command);
+    const access = await helper.joinTerminal({ link: shared.link.href });
+    await using session = await helper.openSession({ access });
+    const language = process.platform === "win32" ? "sh" : "powershell";
+
+    await expect(session.run({ language, script: "echo nope" })).rejects.toMatchObject({ code: "run_unsupported" });
+});
+
 test("Given an agent with access, When it uploads, lists and downloads a file, Then the bytes arrive unchanged without touching the terminal", async () => {
     await using shared = await startSharedTerminal(relay.origin, testShell.command);
     await using folder = await temporaryStateDirectory();
@@ -396,6 +453,40 @@ test("Given an agent with access, When it uploads, lists and downloads a file, T
     await expect(
         helper.uploadFile({ access, directory: folder.path, name: "notes.bin", bytes: new Uint8Array([1]) }),
     ).rejects.toMatchObject({ code: expect.any(String) });
+});
+
+test("Given a file on the computer, When the agent uploads that name again asking to replace it, Then the file holds the new bytes and keeps its permissions", async () => {
+    await using shared = await startSharedTerminal(relay.origin, testShell.command);
+    await using folder = await temporaryStateDirectory();
+    const access = await helper.joinTerminal({ link: shared.link.href });
+    const encode = (text: string) => new TextEncoder().encode(text);
+    const saved = await helper.uploadFile({ access, directory: folder.path, name: "run.sh", bytes: encode("old") });
+    if (process.platform !== "win32") {
+        await chmod(saved, 0o755);
+    }
+    await mkdir(join(folder.path, "folder"));
+
+    await expect(
+        helper.uploadFile({ access, directory: folder.path, name: "run.sh", bytes: encode("refused") }),
+    ).rejects.toMatchObject({ code: "file_exists" });
+    const replaced = await helper.uploadFile({
+        access,
+        directory: folder.path,
+        name: "run.sh",
+        bytes: encode("new"),
+        replace: true,
+    });
+    await expect(
+        helper.uploadFile({ access, directory: folder.path, name: "folder", bytes: encode("x"), replace: true }),
+    ).rejects.toMatchObject({ code: "not_a_file" });
+
+    expect(replaced).toBe(saved);
+    expect(await readFile(saved, "utf8")).toBe("new");
+    if (process.platform !== "win32") {
+        expect((await stat(saved)).mode & 0o777).toBe(0o755);
+    }
+    const listing = await helper.listFiles({ access, path: folder.path });
+    expect(listing.entries.map(({ name }) => name).sort()).toEqual(["folder", "run.sh"]);
 });
 
 test("Given an agent uploading a Buffer view, When the host verifies the upload, Then it saves only the visible bytes", async () => {

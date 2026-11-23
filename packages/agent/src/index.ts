@@ -16,6 +16,7 @@ export { type Computer, type ComputerTerminal, openComputer } from "./computer.t
 export { type DirectoryContents, downloadFile, type FileEntry, listFiles, uploadFile } from "./files.ts";
 export type { InteractOptions, InteractResult } from "./interaction.ts";
 export type { Key } from "./keys.ts";
+export type { RunOptions, RunResult } from "./run.ts";
 export { openSession, type Session } from "./session.ts";
 export type { TerminalScreen } from "./terminal.ts";
 export type { WaitFor, WaitOutcome } from "./wait.ts";

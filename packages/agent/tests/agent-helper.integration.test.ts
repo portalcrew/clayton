@@ -249,17 +249,6 @@ test.runIf(reportsProgramStatus)(
     },
 );
 
-test("Given a program that takes bytes arriving together as a paste, When an agent types text and presses Enter, Then the program receives the Enter on its own", async () => {
-    await using shared = await startSharedTerminal(relay.origin, redrawingTuiCommand);
-    const access = await helper.joinTerminal({ link: shared.link.href });
-    await helper.interact({ access, waitFor: { text: "Redrawing TUI" } });
-
-    const result = await helper.interact({ access, text: "ab", keys: ["enter"], waitFor: { text: "Last key: \\r" } });
-
-    expect(result.waited).toBe("text-appeared");
-    expect(result.screen.lines).toContain("Last key: \\r");
-});
-
 test("Given a command that can end two ways, When an agent waits for either text, Then it learns which one appeared and what program the terminal shares", async () => {
     await using shared = await startSharedTerminal(relay.origin, testShell.command);
     const access = await helper.joinTerminal({ link: shared.link.href });

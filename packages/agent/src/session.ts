@@ -28,7 +28,13 @@ export interface Session extends AsyncDisposable {
         options: TransferOptions & { readonly path: string },
     ) => Promise<{ readonly name: string; readonly bytes: Uint8Array }>;
     readonly uploadFile: (
-        options: TransferOptions & { readonly directory: string; readonly name: string; readonly bytes: Uint8Array },
+        options: TransferOptions & {
+            readonly directory: string;
+            readonly name: string;
+            readonly bytes: Uint8Array;
+            /** Replace a regular file of the same name instead of failing with `file_exists`. */
+            readonly replace?: boolean;
+        },
     ) => Promise<string>;
     /** Sends what is still queued, then closes the connection. Closing again does nothing. */
     readonly close: () => Promise<void>;
@@ -121,7 +127,14 @@ export async function startSession(
         downloadFile: (transfer) => serially((current) => downloadIn(current, transfer.path, signalFor(transfer))),
         uploadFile: (transfer) =>
             serially((current) =>
-                uploadIn(current, transfer.directory, transfer.name, transfer.bytes, signalFor(transfer)),
+                uploadIn(
+                    current,
+                    transfer.directory,
+                    transfer.name,
+                    transfer.bytes,
+                    signalFor(transfer),
+                    transfer.replace === true,
+                ),
             ),
         close,
         [Symbol.asyncDispose]: close,

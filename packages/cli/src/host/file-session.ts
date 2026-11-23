@@ -1,6 +1,18 @@
 import { createHash, type Hash } from "node:crypto";
 import { constants } from "node:fs";
-import { type FileHandle, link, open, opendir, realpath, rm, stat, unlink } from "node:fs/promises";
+import {
+    chmod,
+    type FileHandle,
+    link,
+    lstat,
+    open,
+    opendir,
+    realpath,
+    rename,
+    rm,
+    stat,
+    unlink,
+} from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import {
     ClaytonError,
@@ -25,6 +37,7 @@ type Transfer =
           readonly handle: FileHandle;
           readonly temporary: string;
           readonly destination: string;
+          readonly replace: boolean;
           readonly size: number;
           readonly expectedHash: string;
           readonly hash: Hash;
@@ -241,6 +254,7 @@ export function createFileSession(cwd: string, onChange?: (event: FileChange) =>
                     handle,
                     temporary,
                     destination: join(directory, request.name),
+                    replace: request.replace === true,
                     size: request.size,
                     expectedHash: request.hash,
                     hash: createHash("sha256"),
@@ -327,8 +341,12 @@ export function createFileSession(cwd: string, onChange?: (event: FileChange) =>
                 signal.throwIfAborted();
                 await current.handle.sync();
                 signal.throwIfAborted();
-                // link creates the final name atomically and refuses to replace any existing file or symlink.
-                await link(current.temporary, current.destination);
+                if (current.replace) {
+                    await replaceWith(current.temporary, current.destination);
+                } else {
+                    // link creates the final name atomically and refuses to replace any existing file or symlink.
+                    await link(current.temporary, current.destination);
+                }
                 const path = current.destination;
                 await clean();
                 return { kind: "saved", path };
@@ -416,4 +434,24 @@ export function createFileSession(cwd: string, onChange?: (event: FileChange) =>
             await clean();
         },
     };
+}
+
+/**
+ * Moves a verified upload over `destination` in one step. Only a regular file, or no file, may be replaced; the
+ * replacement keeps the permissions of the file it replaces, such as a script's execute bits.
+ */
+async function replaceWith(temporary: string, destination: string): Promise<void> {
+    const existing = await lstat(destination).catch((cause: unknown) => {
+        if (typeof cause === "object" && cause !== null && Reflect.get(cause, "code") === "ENOENT") {
+            return null;
+        }
+        throw cause;
+    });
+    if (existing !== null) {
+        if (!existing.isFile()) {
+            throw new ClaytonError("not_a_file", "Only a regular file can be replaced.");
+        }
+        await chmod(temporary, existing.mode & 0o7777);
+    }
+    await rename(temporary, destination);
 }

@@ -48,14 +48,19 @@ export async function downloadFile(
 }
 
 /**
- * Writes a new file of at most 32 MiB into a directory on the shared computer and returns its full path. It never
- * replaces an existing file: choose another name when one exists.
+ * Writes a file of at most 32 MiB into a directory on the shared computer and returns its full path. An existing file
+ * of the same name is replaced only with `replace: true`; otherwise the upload fails with `file_exists`.
  */
 export async function uploadFile(
-    options: FileOptions & { readonly directory: string; readonly name: string; readonly bytes: Uint8Array },
+    options: FileOptions & {
+        readonly directory: string;
+        readonly name: string;
+        readonly bytes: Uint8Array;
+        readonly replace?: boolean;
+    },
 ): Promise<string> {
     return await withFiles(options, (terminal, signal) =>
-        uploadIn(terminal, options.directory, options.name, options.bytes, signal),
+        uploadIn(terminal, options.directory, options.name, options.bytes, signal, options.replace === true),
     );
 }
 
@@ -94,11 +99,12 @@ export async function uploadIn(
     name: string,
     bytes: Uint8Array,
     signal: AbortSignal,
+    replace = false,
 ): Promise<string> {
     if (bytes.byteLength > MAX_FILE_BYTES) {
         throw new ClaytonError("file_too_large", "Files must be 32 MiB or smaller.");
     }
-    return await filesOf(terminal).files.upload(directory, name, bytes, signal, () => undefined);
+    return await filesOf(terminal).files.upload(directory, name, bytes, signal, () => undefined, { replace });
 }
 
 function filesOf(terminal: OpenTerminal): { readonly files: FileClient; readonly root: string } {

@@ -116,6 +116,11 @@ const fileSystemRequests = [
         name: v.pipe(v.string(), v.minLength(1), v.maxLength(255)),
         size: integer,
         hash,
+        /**
+         * Replace a regular file of the same name. Hosts that predate it ignore the field and keep refusing with
+         * `file_exists`, so a sender never mistakes an old host's refusal for a replacement.
+         */
+        replace: v.optional(v.boolean()),
     }),
     v.object({ operation: v.literal("write"), id: identifierSchema, offset: integer, data }),
     v.object({ operation: v.literal("commit"), id: identifierSchema }),

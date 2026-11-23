@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFile, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { connect, createServer, type Socket } from "node:net";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -396,6 +396,40 @@ test("Given an agent with access, When it uploads, lists and downloads a file, T
     await expect(
         helper.uploadFile({ access, directory: folder.path, name: "notes.bin", bytes: new Uint8Array([1]) }),
     ).rejects.toMatchObject({ code: expect.any(String) });
+});
+
+test("Given a file on the computer, When the agent uploads that name again asking to replace it, Then the file holds the new bytes and keeps its permissions", async () => {
+    await using shared = await startSharedTerminal(relay.origin, testShell.command);
+    await using folder = await temporaryStateDirectory();
+    const access = await helper.joinTerminal({ link: shared.link.href });
+    const encode = (text: string) => new TextEncoder().encode(text);
+    const saved = await helper.uploadFile({ access, directory: folder.path, name: "run.sh", bytes: encode("old") });
+    if (process.platform !== "win32") {
+        await chmod(saved, 0o755);
+    }
+    await mkdir(join(folder.path, "folder"));
+
+    await expect(
+        helper.uploadFile({ access, directory: folder.path, name: "run.sh", bytes: encode("refused") }),
+    ).rejects.toMatchObject({ code: "file_exists" });
+    const replaced = await helper.uploadFile({
+        access,
+        directory: folder.path,
+        name: "run.sh",
+        bytes: encode("new"),
+        replace: true,
+    });
+    await expect(
+        helper.uploadFile({ access, directory: folder.path, name: "folder", bytes: encode("x"), replace: true }),
+    ).rejects.toMatchObject({ code: "not_a_file" });
+
+    expect(replaced).toBe(saved);
+    expect(await readFile(saved, "utf8")).toBe("new");
+    if (process.platform !== "win32") {
+        expect((await stat(saved)).mode & 0o777).toBe(0o755);
+    }
+    const listing = await helper.listFiles({ access, path: folder.path });
+    expect(listing.entries.map(({ name }) => name).sort()).toEqual(["folder", "run.sh"]);
 });
 
 test("Given an agent uploading a Buffer view, When the host verifies the upload, Then it saves only the visible bytes", async () => {

@@ -61,8 +61,8 @@ function base64(bytes: Uint8Array): string {
 }
 
 /**
- * The PowerShell a child process runs: it saves the script as a file, so `exit` ends only the script, runs it with
- * every stream captured as UTF-8, and exits with the script's code.
+ * The PowerShell a child process runs: it saves the script as a file, so `exit` ends only the script, runs it, and
+ * writes everything into one UTF-8 file: every PowerShell stream, and text written straight to the console.
  */
 function powerShellChild(id: string, script: string): string {
     const encoded = base64(new TextEncoder().encode(script));
@@ -73,10 +73,15 @@ function powerShellChild(id: string, script: string): string {
         `$s = Join-Path $t 'clayton-run-${id}.ps1'`,
         `$o = Join-Path $t 'clayton-run-${id}.txt'`,
         `[IO.File]::WriteAllText($s, [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${encoded}')), (New-Object Text.UTF8Encoding $true))`,
+        "$w = New-Object IO.StreamWriter($o, $false, (New-Object Text.UTF8Encoding $false))",
+        "$w.AutoFlush = $true",
+        "[Console]::SetOut($w)",
+        "[Console]::SetError($w)",
         "$global:LASTEXITCODE = 0",
         "$c = 0",
-        "try { & $s *>&1 | Out-File -LiteralPath $o -Encoding utf8 -Width 4096; $c = $LASTEXITCODE }",
-        "catch { $_ | Out-File -LiteralPath $o -Encoding utf8 -Width 4096 -Append; $c = 1 }",
+        "try { & $s *>&1 | ForEach-Object { $w.WriteLine((($_ | Out-String -Width 4096) -replace '(\r?\n)+$', '')) }; $c = $LASTEXITCODE }",
+        "catch { $w.WriteLine(($_ | Out-String -Width 4096)); $c = 1 }",
+        "$w.Dispose()",
         "Remove-Item -LiteralPath $s -ErrorAction SilentlyContinue",
         "exit $c",
     ].join("\n");

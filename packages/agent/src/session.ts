@@ -34,29 +34,51 @@ export interface Session extends AsyncDisposable {
     readonly close: () => Promise<void>;
 }
 
-/** Connections that end for these reasons are not reopened: the agent closed it, or its access ended. */
-const FINAL_ENDINGS = new Set(["closed", "access-ended"]);
-
 /**
  * Opens the terminal once for a sequence of steps, such as driving a program through a long task. When the connection
  * drops, for example on a network failure or because the person restarted Clayton, the session opens it again and
- * carries on, including in the middle of a wait. When access has ended, calls fail with `access_ended`.
+ * carries on, including in the middle of a wait. When access has ended, calls fail with `access_ended`; a terminal
+ * opened through a computer first asks the computer for new access, as long as the computer's access lasts.
  */
-export async function openSession(options: {
+export async function openSession(options: SessionOptions): Promise<Session> {
+    return await startSession(options, null);
+}
+
+interface SessionOptions {
     readonly access: TerminalAccess;
     /** How long to wait for the terminal to open, now and after a drop: 30 seconds by default, at most 600. */
     readonly timeoutMilliseconds?: number;
     /** Aborting it cancels the opening and ends the session. */
     readonly signal?: AbortSignal;
-}): Promise<Session> {
-    const access = parseAccess(options.access);
+}
+
+/**
+ * Opens a session whose access can be renewed. A terminal opened through a computer holds shorter access than the
+ * computer itself; when that access ends, `renew` asks the computer for new access and the session carries on with
+ * it. Without `renew`, or when renewing fails, ended access ends the session.
+ */
+export async function startSession(
+    options: SessionOptions,
+    renew: (() => Promise<TerminalAccess>) | null,
+): Promise<Session> {
+    let access = parseAccess(options.access);
     const open = () => openTerminal(access, timeoutOf(options), options.signal, { files: true, untilClosed: true });
     let terminal = await open();
     let queue: Promise<unknown> = Promise.resolve();
     let closed: Promise<void> | null = null;
     const reopen = async (reason: string): Promise<OpenTerminal | null> => {
-        if (FINAL_ENDINGS.has(reason) || closed !== null) {
+        if (closed !== null || reason === "closed") {
             return null;
+        }
+        if (reason === "access-ended") {
+            if (renew === null) {
+                return null;
+            }
+            const renewed = await renew().catch(() => null);
+            if (renewed === null) {
+                return null;
+            }
+            access = parseAccess(renewed);
         }
         await terminal.close().catch(() => undefined);
         terminal = await open();

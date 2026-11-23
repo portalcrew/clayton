@@ -49,8 +49,9 @@ if (profile) {
 }
 ```
 
-Closing a view leaves its program running. The one-time invitation is consumed by `openComputer`. When the
-connection ends, ask for a new invitation before opening another computer connection.
+Closing a view leaves its program running. `openComputer` consumes the one-time invitation, reconnects after drops
+and renews views while its access lasts; then ask for a new invitation. Check `computer.list()` before retrying
+`createTerminal`.
 
 ## Inspect Windows controls
 
@@ -178,7 +179,7 @@ held for the whole timeout. To drive such a program:
   they exit. Use a done marker, as above, to know you are back at the prompt.
 
 `timeoutMilliseconds` bounds both waiting for the
-terminal and waiting for output: 30 seconds by default, at most 600. Opening the terminal retries once by itself after
+terminal and waiting for output: 30 seconds by default, at most 600. A `signal` cancels a call. Opening the terminal retries once by itself after
 a network failure; nothing is typed until it is open. You never change the terminal's size: you see it
 at the size the people using it chose.
 

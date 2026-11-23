@@ -9,6 +9,7 @@ export interface CloudBindings {
     readonly APP_ORIGIN?: unknown;
     readonly ASSETS?: unknown;
     readonly HOST_SILENCE_LIMIT_MILLISECONDS?: unknown;
+    readonly HOUR_ACCESS_TERM_SECONDS?: unknown;
 }
 
 function hasMethods(value: unknown, methods: readonly string[]): boolean {
@@ -25,6 +26,8 @@ export interface RelayBindings {
     readonly APP_ORIGIN: string;
     /** Optional override of how long a host may stay silent, as a decimal string of milliseconds. */
     readonly HOST_SILENCE_LIMIT_MILLISECONDS?: string;
+    /** Optional override of how long the one-hour access term lasts, as a decimal string of seconds. */
+    readonly HOUR_ACCESS_TERM_SECONDS?: string;
 }
 
 const bindingsSchema = v.object({

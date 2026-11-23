@@ -303,6 +303,81 @@ test("Given one computer invitation, When the agent creates two terminals, Then 
     }
 }, 60_000);
 
+test("Given an agent working on a computer, When the network drops its connections, Then its terminals keep working and it can open more", async () => {
+    await using directory = await temporaryStateDirectory();
+    // The agent reaches the relay through a proxy the scenario can cut, as a network failure would.
+    await using proxy = await startCuttableProxy(new URL(relay.origin));
+    try {
+        const link = await startComputer(relay.origin, directory);
+        link.host = proxy.host;
+        await using computer = await helper.openComputer({ link: link.href });
+        await using first = await computer.createTerminal(shellProfile);
+
+        proxy.cut();
+        await using reopened = await computer.openTerminal(first.terminalId);
+        await using created = await computer.createTerminal(shellProfile);
+
+        // The first two views share one terminal, so they take turns at its prompt.
+        const kept = await runSum(first, "kept", 31);
+        const results = await Promise.all([runSum(reopened, "reopened", 42), runSum(created, "created", 53)]);
+        expect([kept, ...results].map(({ matchedText }) => matchedText)).toEqual([
+            "kept-31",
+            "reopened-42",
+            "created-53",
+        ]);
+        expect(proxy.cuts()).toBeGreaterThan(0);
+    } finally {
+        await runClayton(["stop"], directory.path);
+    }
+}, 90_000);
+
+test("Given an agent whose terminal access ends before its computer access, When it waits past that moment, Then the terminal reopens and the wait carries on", async () => {
+    // The one-hour term the host grants each terminal it opens lasts five seconds on this relay.
+    const shortRelay = await startLocalRelay({ hourAccessTermSeconds: 5 });
+    await using directory = await temporaryStateDirectory();
+    try {
+        const link = await startComputer(shortRelay.origin, directory);
+        await using computer = await helper.openComputer({ link: link.href });
+        await using terminal = await computer.createTerminal(shellProfile);
+
+        const pauses = Array.from({ length: 8 }, () => testShell.pause).join("; ");
+        const result = await terminal.interact({
+            text: `${pauses}; ${testShell.printSum("renewed", 3, 4)}`,
+            keys: ["enter"],
+            waitFor: { text: "renewed-7" },
+            timeoutMilliseconds: 60_000,
+        });
+
+        expect(result.waited).toBe("text-appeared");
+        expect((await terminal.interact()).screen.lines.join("\n")).toContain("renewed-7");
+    } finally {
+        await runClayton(["stop"], directory.path);
+        await shortRelay.close();
+    }
+}, 90_000);
+
+test("Given a session waiting for text that never comes, When the agent cancels that wait, Then the call ends at once and its next call runs", async () => {
+    await using shared = await startSharedTerminal(relay.origin, testShell.command);
+    const access = await helper.joinTerminal({ link: shared.link.href });
+    await using session = await helper.openSession({ access });
+    const cancel = new AbortController();
+
+    const waiting = session.interact({
+        waitFor: { text: "never-shown" },
+        timeoutMilliseconds: 600_000,
+        signal: cancel.signal,
+    });
+    const next = session.interact({
+        text: testShell.printSum("next", 1, 2),
+        keys: ["enter"],
+        waitFor: { text: "next-3" },
+    });
+    cancel.abort();
+
+    await expect(waiting).rejects.toMatchObject({ code: "operation_cancelled" });
+    expect((await next).matchedText).toBe("next-3");
+});
+
 test("Given an agent with access, When it uploads, lists and downloads a file, Then the bytes arrive unchanged without touching the terminal", async () => {
     await using shared = await startSharedTerminal(relay.origin, testShell.command);
     await using folder = await temporaryStateDirectory();
@@ -499,4 +574,21 @@ async function startCuttableProxy(target: URL) {
             await new Promise<void>((resolve) => server.close(() => resolve()));
         },
     };
+}
+
+const shellProfile = process.platform === "win32" ? "powershell" : "sh";
+
+/** Runs `clayton start` against a relay as a person would and returns the computer invitation it prints. */
+async function startComputer(relayOrigin: string, directory: StateDirectory): Promise<URL> {
+    const started = await runClayton(["start", "--relay", relayOrigin], directory.path);
+    expect(started.code).toBe(0);
+    return new URL(started.stdout.match(/https?:\/\/\S+\/computer\/\S+#\S+/u)?.[0] ?? "");
+}
+
+function runSum(session: Helper.ComputerTerminal, marker: string, answer: number) {
+    return session.interact({
+        text: testShell.printSum(marker, 2, answer - 2),
+        keys: ["enter"],
+        waitFor: { text: `${marker}-${answer}` },
+    });
 }

@@ -20,6 +20,8 @@ export async function startLocalRelay(
         readonly built?: boolean;
         /** How long a silent host may stay connected; production uses the Worker's default. */
         readonly hostSilenceMilliseconds?: number;
+        /** How long the one-hour access term lasts; production grants a full hour. */
+        readonly hourAccessTermSeconds?: number;
     } = {},
 ): Promise<LocalRelay> {
     const appOrigin = options.appOrigin ?? "http://localhost:5173";
@@ -27,10 +29,14 @@ export async function startLocalRelay(
         options.hostSilenceMilliseconds === undefined
             ? {}
             : { HOST_SILENCE_LIMIT_MILLISECONDS: String(options.hostSilenceMilliseconds) };
+    const hourTerm =
+        options.hourAccessTermSeconds === undefined
+            ? {}
+            : { HOUR_ACCESS_TERM_SECONDS: String(options.hourAccessTermSeconds) };
     // The built application serves Clayton Web from the same Worker; source mode runs only the API.
     if (options.built === true) {
         const harness = createTestHarness({
-            workers: [{ configPath: builtWorkerConfig, vars: { APP_ORIGIN: appOrigin, ...silence } }],
+            workers: [{ configPath: builtWorkerConfig, vars: { APP_ORIGIN: appOrigin, ...silence, ...hourTerm } }],
         });
         const { url } = await harness.listen();
         return { origin: url.origin, close: () => harness.close() };
@@ -43,7 +49,7 @@ export async function startLocalRelay(
                     main: workerEntry,
                     compatibility_date: "2026-09-07",
                     compatibility_flags: ["enable_request_signal", "nodejs_compat_do_not_populate_process_env"],
-                    vars: { APP_ORIGIN: appOrigin, ...silence },
+                    vars: { APP_ORIGIN: appOrigin, ...silence, ...hourTerm },
                     ratelimits: [
                         {
                             name: "COMPUTER_CREATION_LIMITER",

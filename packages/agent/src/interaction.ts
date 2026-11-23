@@ -1,7 +1,7 @@
 import { ClaytonError, type ProgramStatus } from "@clayton/client";
 import { type Key, keyInputs } from "./keys.ts";
 import type { OpenTerminal, TerminalScreen } from "./terminal.ts";
-import { planWait, type WaitFor, type WaitOutcome, type WaitResult, waitForOutput } from "./wait.ts";
+import { planWait, throwIfCancelled, type WaitFor, type WaitOutcome, type WaitResult, waitForOutput } from "./wait.ts";
 
 export const DEFAULT_TIMEOUT_MILLISECONDS = 30_000;
 const MAX_TIMEOUT_MILLISECONDS = 600_000;
@@ -25,6 +25,8 @@ export interface InteractOptions {
     readonly history?: number;
     /** How long to wait for output: 30 seconds by default, at most 600. */
     readonly timeoutMilliseconds?: number;
+    /** Aborting it ends the call at once with `operation_cancelled`. Input already sent stays sent. */
+    readonly signal?: AbortSignal;
 }
 
 export interface InteractResult {
@@ -77,10 +79,13 @@ export async function performInteraction(source: TerminalSource, options: Intera
     const timeout = timeoutOf(options);
     const deadline = Date.now() + timeout;
     const plan = planWait(options.waitFor, inputs.length > 0, timeout);
+    const { signal } = options;
+    throwIfCancelled(signal);
     let terminal = source.current();
     for (const [index, input] of inputs.entries()) {
         if (index > 0) {
             await new Promise((resolve) => setTimeout(resolve, KEYSTROKE_GAP_MILLISECONDS));
+            throwIfCancelled(signal);
         }
         terminal.sendInput(input);
     }
@@ -91,11 +96,13 @@ export async function performInteraction(source: TerminalSource, options: Intera
             terminal,
             { ...plan, timeout: Math.max(deadline - Date.now(), 0) },
             baseline,
+            signal,
         );
         if (attempt.kind === "finished") {
             waited = attempt.result;
             break;
         }
+        throwIfCancelled(signal);
         const reopened = await source.reopen(attempt.ended);
         if (reopened === null) {
             throw connectionEndedError(attempt.ended);

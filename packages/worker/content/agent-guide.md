@@ -49,12 +49,9 @@ if (profile) {
 }
 ```
 
-Closing a view leaves its program running. The one-time invitation is consumed by `openComputer`. When the
-connection drops, for example on a network failure or because the person restarted Clayton, it reconnects by itself and
-the terminals you opened keep working. Each terminal view holds shorter access than the computer and renews it through
-the computer while the computer's access lasts. A terminal request that was cut off fails with `connection_lost`:
-`openTerminal` retries by itself; retry `createTerminal` only after checking `computer.list()`, since the computer may
-already have started it. When the computer's access ends, ask for a new invitation.
+Closing a view leaves its program running. `openComputer` consumes the one-time invitation, reconnects after drops
+and renews views while its access lasts; then ask for a new invitation. Check `computer.list()` before retrying
+`createTerminal`.
 
 ## Inspect Windows controls
 
@@ -182,8 +179,7 @@ held for the whole timeout. To drive such a program:
   they exit. Use a done marker, as above, to know you are back at the prompt.
 
 `timeoutMilliseconds` bounds both waiting for the
-terminal and waiting for output: 30 seconds by default, at most 600. Pass a `signal` to end a call early: aborting it
-ends the call with `operation_cancelled`, and the next call in a session runs at once; input already sent stays sent. Opening the terminal retries once by itself after
+terminal and waiting for output: 30 seconds by default, at most 600. A `signal` cancels a call. Opening the terminal retries once by itself after
 a network failure; nothing is typed until it is open. You never change the terminal's size: you see it
 at the size the people using it chose.
 
@@ -268,7 +264,6 @@ Errors carry a machine-readable `code`; branch on it, never on the message.
 - `host_offline`: the terminal stayed unshared for the whole timeout. Tell the person.
 - `invalid_key`: a key name is not in the list above.
 - `connection_lost` or `operation_timed_out`: retry the same call once, then tell the person.
-- `operation_cancelled`: your own `signal` ended the call.
 
 ## Contracts
 

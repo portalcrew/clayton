@@ -1,4 +1,4 @@
-import type { ProgramState } from "@clayton/client";
+import { ClaytonCancellationError, type ProgramState } from "@clayton/client";
 import type { OpenTerminal, TerminalScreen } from "./terminal.ts";
 
 /**
@@ -120,7 +120,9 @@ export async function waitForOutput(
     terminal: OpenTerminal,
     plan: WaitPlan,
     resumedBaseline?: readonly number[],
+    signal?: AbortSignal,
 ): Promise<WaitAttempt> {
+    throwIfCancelled(signal);
     const shown = async () => {
         const screen = await terminal.read();
         const joined = screen.lines.join("\n");
@@ -170,7 +172,8 @@ export async function waitForOutput(
     if (terminal.exitCode() !== null) {
         return done("program-exited");
     }
-    return await new Promise<WaitAttempt>((resolve) => {
+    throwIfCancelled(signal);
+    return await new Promise<WaitAttempt>((resolve, reject) => {
         const timers = new Set<ReturnType<typeof setTimeout>>();
         const after = (milliseconds: number, outcome: WaitOutcome) => {
             const timer = setTimeout(() => finish(outcome), milliseconds);
@@ -224,17 +227,29 @@ export async function waitForOutput(
             });
         });
         let finished = false;
+        function release() {
+            finished = true;
+            stop();
+            signal?.removeEventListener("abort", cancel);
+            for (const timer of timers) {
+                clearTimeout(timer);
+            }
+        }
         function end(attempt: WaitAttempt) {
             if (finished) {
                 return;
             }
-            finished = true;
-            stop();
-            for (const timer of timers) {
-                clearTimeout(timer);
-            }
+            release();
             resolve(attempt);
         }
+        function cancel() {
+            if (finished) {
+                return;
+            }
+            release();
+            reject(new ClaytonCancellationError({ cause: signal?.reason }));
+        }
+        signal?.addEventListener("abort", cancel, { once: true });
         function finish(outcome: WaitOutcome, matchedText: string | null = null) {
             end(done(outcome, matchedText));
         }
@@ -261,4 +276,11 @@ function occurrences(haystack: string, needle: string): number {
         count += 1;
     }
     return count;
+}
+
+/** Cancellation is an outcome the caller asked for, not a failure: report it as such. */
+export function throwIfCancelled(signal: AbortSignal | undefined): void {
+    if (signal?.aborted === true) {
+        throw new ClaytonCancellationError({ cause: signal.reason });
+    }
 }

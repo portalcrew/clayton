@@ -9,11 +9,13 @@ import {
     type ManagementRequest,
     type ManagementState,
     managementRequestSchema,
+    type ViewerClosure,
     type ViewerConnection,
 } from "@clayton/client";
 import * as v from "valibot";
+import type { TerminalAccess } from "./access.ts";
 import { parseLink } from "./link.ts";
-import { openSession, type Session } from "./session.ts";
+import { type Session, startSession } from "./session.ts";
 
 type Opened = Extract<ManagementReply, { kind: "management.opened" }>;
 
@@ -37,7 +39,52 @@ interface Pending {
     readonly reject: (error: unknown) => void;
 }
 
-/** Opens the computer invitation once. Keep this connection open for the duration of the agent's task. */
+/** How long one attempt to reach the computer may take, at first and after a drop. */
+const CONNECT_TIMEOUT_MILLISECONDS = 30_000;
+/** How long a request to open a terminal may take, including waiting for the computer to come back. */
+const OPEN_TIMEOUT_MILLISECONDS = 60_000;
+/** After a drop, the agent keeps trying to reach the computer this long before giving up. */
+const RECONNECT_WINDOW_MILLISECONDS = 5 * 60_000;
+const RECONNECT_DELAYS_MILLISECONDS = [500, 1_000, 2_000, 5_000, 10_000, 30_000] as const;
+
+/** Drops worth reconnecting after; every other ending is final. */
+function retryable(closure: ViewerClosure): boolean {
+    return closure.kind === "connection-lost" || closure.kind === "host-restarted";
+}
+
+function closureError(closure: ViewerClosure): ClaytonError {
+    if (closure.kind === "access-ended") {
+        return new ClaytonError("access_ended", "Your access to the computer has ended.");
+    }
+    return retryable(closure)
+        ? new ClaytonError("connection_lost", `The computer connection dropped (${closure.kind}). Try again.`)
+        : new ClaytonError("computer_connection_closed", "The computer connection closed.");
+}
+
+/** A request that failed only because the connection carrying it dropped. */
+function droppedInFlight(error: unknown): boolean {
+    return error instanceof ClaytonError && error.code === "connection_lost";
+}
+
+function accessEnded(error: unknown): boolean {
+    return error instanceof ClaytonError && (error.code === "access_ended" || error.code === "unauthorized");
+}
+
+/** Waits for `promise`, but no longer than `signal` allows. */
+async function within<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+    signal.throwIfAborted();
+    return await new Promise<T>((resolve, reject) => {
+        const abort = () => reject(signal.reason);
+        signal.addEventListener("abort", abort, { once: true });
+        promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+    });
+}
+
+/**
+ * Opens the computer invitation once. Keep this connection open for the duration of the agent's task. When the
+ * connection drops, for example on a network failure or because the person restarted Clayton, it reconnects by itself;
+ * terminals opened through it keep working, and renew their own access while the computer's access lasts.
+ */
 export async function openComputer(options: {
     readonly link: string;
     readonly label?: string;
@@ -48,28 +95,43 @@ export async function openComputer(options: {
     const api = createClaytonApi(link.origin, fetch);
     const lifetime = new AbortController();
     const signal = options.signal === undefined ? lifetime.signal : AbortSignal.any([options.signal, lifetime.signal]);
-    const openingSignal = AbortSignal.any([signal, AbortSignal.timeout(30_000)]);
+    const openingSignal = AbortSignal.any([signal, AbortSignal.timeout(CONNECT_TIMEOUT_MILLISECONDS)]);
     const joined = await api.joinDevice(link.computerId, { ticket: link.ticket, label }, openingSignal);
     const key = await importTerminalKey(link.encryptionSecret, link.computerId);
     openingSignal.throwIfAborted();
 
-    const ready = Promise.withResolvers<void>();
     let state: ManagementState = { profiles: [], terminals: [] };
     let pending: Pending | null = null;
-    const ended = () => {
-        const reason = signal.reason;
-        const error = reason instanceof ClaytonError ? reason : new ClaytonCancellationError({ cause: reason });
-        ready.reject(error);
-        pending?.reject(error);
-    };
-    signal.addEventListener("abort", ended, { once: true });
-    const openingTimeout = setTimeout(() => lifetime.abort(new ClaytonTimeoutError("computer connection")), 30_000);
-    signal.addEventListener("abort", () => clearTimeout(openingTimeout), { once: true });
+    /** Replies still owed to requests that timed out; the host answers in order, so they arrive first. */
+    let staleReplies = 0;
+    /** The management connection: being opened, live, being restored after a drop, or closed for good. */
+    let management:
+        | { readonly kind: "opening" }
+        | { readonly kind: "live"; readonly viewer: ViewerConnection }
+        | { readonly kind: "reconnecting"; readonly restored: Promise<ViewerConnection> }
+        | { readonly kind: "closed" } = { kind: "opening" };
+    signal.addEventListener(
+        "abort",
+        () => {
+            const reason = signal.reason;
+            pending?.reject(reason instanceof ClaytonError ? reason : new ClaytonCancellationError({ cause: reason }));
+        },
+        { once: true },
+    );
 
-    let viewer: ViewerConnection;
-    try {
-        [viewer] = await Promise.all([
-            connectViewer({
+    /** One connection attempt, finished once the computer has told the agent what it offers. */
+    const connect = async (): Promise<ViewerConnection> => {
+        const attempt = new AbortController();
+        const timer = setTimeout(
+            () => attempt.abort(new ClaytonTimeoutError("computer connection")),
+            CONNECT_TIMEOUT_MILLISECONDS,
+        );
+        const described = Promise.withResolvers<void>();
+        described.promise.catch(() => undefined);
+        let connection: ViewerConnection | null = null;
+        let ending: ViewerClosure | null = null;
+        try {
+            connection = await connectViewer({
                 api,
                 origin: link.origin,
                 computerId: link.computerId,
@@ -78,18 +140,24 @@ export async function openComputer(options: {
                 size: { cols: 80, rows: 24 },
                 passive: true,
                 followProgramStatus: false,
-                signal,
+                signal: AbortSignal.any([signal, attempt.signal]),
                 onManagement: (reply) => {
                     switch (reply.kind) {
                         case "management.state":
                             state = reply.state;
-                            ready.resolve();
+                            described.resolve();
                             return;
                         case "management.opened":
-                            pending?.resolve(reply);
-                            return;
                         case "management.error":
-                            pending?.reject(new ClaytonError(reply.code, "The computer could not open this terminal."));
+                            if (staleReplies > 0) {
+                                staleReplies -= 1;
+                            } else if (reply.kind === "management.opened") {
+                                pending?.resolve(reply);
+                            } else {
+                                pending?.reject(
+                                    new ClaytonError(reply.code, "The computer could not open this terminal."),
+                                );
+                            }
                             return;
                         default:
                             return reply satisfies never;
@@ -103,67 +171,169 @@ export async function openComputer(options: {
                     onExited: () => undefined,
                     onProgramStatus: () => undefined,
                     onClosed: (closure) => {
-                        lifetime.abort(
-                            closure.kind === "access-ended"
-                                ? new ClaytonError("access_ended", "Your access to the computer has ended.")
-                                : new ClaytonError("computer_connection_closed", "The computer connection closed."),
-                        );
+                        ending = closure;
+                        described.reject(closureError(closure));
+                        if (connection !== null) {
+                            dropped(connection, closure);
+                        }
                     },
                 },
-            }),
-            ready.promise,
-        ]);
-        signal.throwIfAborted();
+            });
+            if (ending !== null) {
+                throw closureError(ending);
+            }
+            await within(described.promise, AbortSignal.any([signal, attempt.signal]));
+            staleReplies = 0;
+            return connection;
+        } catch (error) {
+            attempt.abort(error);
+            throw error;
+        } finally {
+            clearTimeout(timer);
+        }
+    };
+
+    const reconnect = async (): Promise<ViewerConnection> => {
+        const started = Date.now();
+        for (let attempt = 0; ; attempt += 1) {
+            const delay = RECONNECT_DELAYS_MILLISECONDS[Math.min(attempt, RECONNECT_DELAYS_MILLISECONDS.length - 1)];
+            await within(new Promise((resolve) => setTimeout(resolve, delay)), signal);
+            try {
+                const viewer = await connect();
+                management = { kind: "live", viewer };
+                return viewer;
+            } catch (error) {
+                if (signal.aborted) {
+                    throw signal.reason;
+                }
+                if (accessEnded(error)) {
+                    lifetime.abort(new ClaytonError("access_ended", "Your access to the computer has ended."));
+                    throw signal.reason;
+                }
+                if (error instanceof ClaytonError && error.code === "computer_connection_closed") {
+                    lifetime.abort(error);
+                    throw signal.reason;
+                }
+                if (Date.now() - started >= RECONNECT_WINDOW_MILLISECONDS) {
+                    lifetime.abort(new ClaytonError("computer_connection_closed", "The computer connection closed."));
+                    throw signal.reason;
+                }
+            }
+        }
+    };
+
+    /** A connection in use ended: fail the request it carried, then reconnect or end the computer. */
+    const dropped = (connection: ViewerConnection, closure: ViewerClosure) => {
+        if (management.kind !== "live" || management.viewer !== connection || signal.aborted) {
+            return;
+        }
+        pending?.reject(closureError(closure));
+        if (!retryable(closure)) {
+            lifetime.abort(closureError(closure));
+            return;
+        }
+        const restored = reconnect();
+        restored.catch(() => undefined);
+        management = { kind: "reconnecting", restored };
+    };
+
+    try {
+        management = { kind: "live", viewer: await connect() };
     } catch (error) {
         lifetime.abort(error);
         throw error;
-    } finally {
-        clearTimeout(openingTimeout);
     }
 
-    let queue: Promise<unknown> = Promise.resolve();
-    const open = (request: ManagementRequest): Promise<ComputerTerminal> => {
-        const result = queue.then(async () => {
-            signal.throwIfAborted();
-            if (!v.safeParse(managementRequestSchema, request).success) {
-                throw new ClaytonError(
-                    "invalid_terminal_request",
-                    "Choose a shell or terminal from the computer list.",
-                );
-            }
+    const live = async (): Promise<ViewerConnection> => {
+        switch (management.kind) {
+            case "live":
+                return management.viewer;
+            case "reconnecting":
+                return await management.restored;
+            case "opening":
+            case "closed":
+                throw new ClaytonError("computer_connection_closed", "The computer connection closed.");
+            default:
+                return management satisfies never;
+        }
+    };
+
+    /** Asks the computer to open a terminal and joins it, returning the terminal's own access. */
+    const requestAccess = async (
+        request: ManagementRequest,
+    ): Promise<{ readonly terminalId: string; readonly access: TerminalAccess }> => {
+        signal.throwIfAborted();
+        if (!v.safeParse(managementRequestSchema, request).success) {
+            throw new ClaytonError("invalid_terminal_request", "Choose a shell or terminal from the computer list.");
+        }
+        const deadline = AbortSignal.any([signal, AbortSignal.timeout(OPEN_TIMEOUT_MILLISECONDS)]);
+        const failure = (error: unknown) =>
+            deadline.aborted && !signal.aborted ? new ClaytonTimeoutError("opening terminal") : error;
+        // Opening a running terminal is safe to repeat; creating one is not, as the host may already have started it.
+        const repeatable = request.action === "open";
+        let opened: Opened | null = null;
+        while (opened === null) {
+            const viewer = await within(live(), deadline).catch((error: unknown) => {
+                throw failure(error);
+            });
             const reply = Promise.withResolvers<Opened>();
-            const timeout = setTimeout(() => lifetime.abort(new ClaytonTimeoutError("opening terminal")), 60_000);
+            const expire = () => {
+                if (pending === reply) {
+                    pending = null;
+                    staleReplies += 1;
+                }
+                reply.reject(failure(deadline.reason));
+            };
             pending = reply;
-            let opened: Opened;
+            deadline.addEventListener("abort", expire, { once: true });
             try {
                 viewer.manage(request);
                 opened = await reply.promise;
+            } catch (error) {
+                if (!(repeatable && droppedInFlight(error))) {
+                    throw error;
+                }
             } finally {
-                pending = null;
-                clearTimeout(timeout);
+                deadline.removeEventListener("abort", expire);
+                if (pending === reply) {
+                    pending = null;
+                }
             }
-            signal.throwIfAborted();
-            const joinedTerminal = await api.joinDevice(opened.terminalId, { ticket: opened.ticket, label }, signal);
-            const session = await openSession({
-                access: {
-                    version: 1,
-                    origin: link.origin,
-                    computerId: opened.terminalId,
-                    deviceId: joinedTerminal.deviceId,
-                    deviceCredential: joinedTerminal.deviceCredential,
-                    accessExpiresAt: Math.min(joined.accessExpiresAt, joinedTerminal.accessExpiresAt),
-                    encryptionSecret: opened.encryptionSecret,
-                },
-                signal,
-            });
-            return { ...session, terminalId: opened.terminalId };
-        });
+        }
+        const joinedTerminal = await api.joinDevice(opened.terminalId, { ticket: opened.ticket, label }, signal);
+        return {
+            terminalId: opened.terminalId,
+            access: {
+                version: 1,
+                origin: link.origin,
+                computerId: opened.terminalId,
+                deviceId: joinedTerminal.deviceId,
+                deviceCredential: joinedTerminal.deviceCredential,
+                accessExpiresAt: Math.min(joined.accessExpiresAt, joinedTerminal.accessExpiresAt),
+                encryptionSecret: opened.encryptionSecret,
+            },
+        };
+    };
+
+    let queue: Promise<unknown> = Promise.resolve();
+    const serially = <T>(work: () => Promise<T>): Promise<T> => {
+        const result = queue.then(work);
         queue = result.catch(() => undefined);
         return result;
     };
 
+    const open = (request: ManagementRequest): Promise<ComputerTerminal> =>
+        serially(async () => {
+            const { terminalId, access } = await requestAccess(request);
+            // The computer grants each terminal shorter access than its own; renew it the same way it was opened.
+            const renew = async () => (await serially(() => requestAccess({ action: "open", terminalId }))).access;
+            const session = await startSession({ access, signal }, renew);
+            return { ...session, terminalId };
+        });
+
     const close = async () => {
         lifetime.abort();
+        management = { kind: "closed" };
         await queue;
     };
     return {

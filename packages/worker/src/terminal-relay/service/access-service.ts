@@ -1,5 +1,4 @@
 import {
-    ACCESS_TERMS,
     type AccessTerm,
     type ConnectionTicketResponse,
     type CreateSharingLinkResponse,
@@ -49,10 +48,12 @@ export interface AdmittedViewer {
 export class AccessService {
     readonly #storage: AccessStorage;
     readonly #now: () => number;
+    readonly #termSeconds: (term: AccessTerm) => number;
 
-    constructor(storage: AccessStorage, now: () => number) {
+    constructor(storage: AccessStorage, now: () => number, termSeconds: (term: AccessTerm) => number) {
         this.#storage = storage;
         this.#now = now;
+        this.#termSeconds = termSeconds;
     }
 
     /** Runs a transaction; when it detects credential reuse, rolls it back, locks the Computer, and reports it. */
@@ -182,7 +183,8 @@ export class AccessService {
         return this.#transaction(() => {
             const actor = this.#requireActor(credentialHash, now);
             const sharerLimit = actor.kind === "device" ? actor.accessExpiresAt : Number.POSITIVE_INFINITY;
-            const chosen = now + ACCESS_TERMS[request.term] * 1000;
+            const termSeconds = this.#termSeconds(request.term);
+            const chosen = now + termSeconds * 1000;
             const accessExpiresAt = Math.min(chosen, sharerLimit);
             const expiresAt = Math.min(now + SHARING_LINK_LIFETIME_SECONDS * 1000, sharerLimit);
             const sharedByDeviceId = actor.kind === "device" ? actor.deviceId : null;
@@ -192,7 +194,7 @@ export class AccessService {
             this.#storage.insertSharingLink({
                 id: linkId,
                 ticketHash,
-                accessTermSeconds: ACCESS_TERMS[request.term],
+                accessTermSeconds: termSeconds,
                 accessExpiresAt,
                 sharedByDeviceId,
                 createdAt: now,

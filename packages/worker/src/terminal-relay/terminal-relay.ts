@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import { ACCESS_TERMS, type AccessTerm } from "@clayton/client";
 import type { RelayBindings } from "../contracts/bindings.ts";
 import { createRelayRoutes } from "./http/routes.ts";
 import { openRelayDatabase } from "./infra/database.ts";
@@ -15,7 +16,11 @@ export class TerminalRelay extends DurableObject<RelayBindings> {
     constructor(ctx: DurableObjectState, env: RelayBindings) {
         super(ctx, env);
         const now = () => Date.now();
-        this.#access = new AccessService(createAccessStorage(openRelayDatabase(ctx.storage), ctx.storage), now);
+        this.#access = new AccessService(
+            createAccessStorage(openRelayDatabase(ctx.storage), ctx.storage),
+            now,
+            accessTermSeconds(env),
+        );
         this.#relay = new RelayService(ctx, now, hostSilenceLimit(env));
         this.#routes = createRelayRoutes({ access: this.#access, relay: this.#relay });
     }
@@ -56,4 +61,11 @@ export class TerminalRelay extends DurableObject<RelayBindings> {
 function hostSilenceLimit(env: RelayBindings): number {
     const configured = Number(env.HOST_SILENCE_LIMIT_MILLISECONDS ?? "");
     return Number.isInteger(configured) && configured > 0 ? configured : 35_000;
+}
+
+/** Production grants each term in full; tests may configure a shorter one-hour term to see access end. */
+function accessTermSeconds(env: RelayBindings): (term: AccessTerm) => number {
+    const configured = Number(env.HOUR_ACCESS_TERM_SECONDS ?? "");
+    const hour = Number.isInteger(configured) && configured > 0 ? configured : ACCESS_TERMS["1h"];
+    return (term) => (term === "1h" ? hour : ACCESS_TERMS[term]);
 }

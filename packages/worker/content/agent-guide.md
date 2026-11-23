@@ -101,16 +101,7 @@ const { screen } = await interact({ access });
 // Type a command and press Enter; returns once the output has been quiet for a second.
 await interact({ access, text: "ls -la", keys: ["enter"] });
 
-// Wait until the command has finished: print a marker the typed line does not contain. The terminal echoes what
-// you type, so split the marker for the shell to join; `""` (bash, zsh) or `+` (PowerShell) does that.
-// The exit status follows the marker. This also works for commands that print nothing.
-const done = await interact({
-    access,
-    text: 'npm test; echo CLAYTON_""DONE_$?', // PowerShell: npm test; "CLAYTON_" + "DONE_$LASTEXITCODE"
-    keys: ["enter"],
-    waitFor: { text: "CLAYTON_DONE_" },
-    timeoutMilliseconds: 120000,
-});
+// For a command's exit code and output, use session.run() (see "Run scripts").
 
 // Answer a full-screen program such as Claude Code: move, confirm, or interrupt.
 await interact({ access, keys: ["down", "enter"] });
@@ -198,6 +189,16 @@ const { screen } = await session.interact({ history: 100 });
 const { entries } = await session.listFiles();
 ```
 
+## Run scripts
+
+`session.run()` runs a script in a child of the terminal's shell, encoded so it needs no quoting, and returns
+`{ exitCode, output }` with all output and errors. Use `language: "powershell"` in PowerShell and Command Prompt
+terminals, `"sh"` in sh, bash and zsh. A long script fails with `script_too_long`: upload it and run the file.
+
+```js
+const { exitCode, output } = await session.run({ language: "sh", script: `grep -c "it's" notes.txt` });
+```
+
 ## Drive a coding agent in the terminal
 
 When the terminal runs another coding agent, such as Claude Code or CodeBuddy, give it the work rather than doing it
@@ -240,7 +241,7 @@ const text = new TextDecoder().decode(bytes);
 const saved = await uploadFile({ access, directory: path, name: "notes.md", bytes: new TextEncoder().encode("…") });
 ```
 
-`uploadFile` never replaces an existing file; it fails, and you choose another name. A listing stops at 5000 entries
+An existing name fails with `file_exists` unless you pass `replace: true`. A listing stops at 5000 entries
 and says `truncated`. `files_unsupported` means the computer runs a Clayton too old for files.
 
 ## Leave

@@ -15,6 +15,7 @@ import {
     statusReportingTuiCommand,
     temporaryStateDirectory,
     testShell,
+    testShells,
 } from "@clayton/test-support";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import type * as Helper from "../src/index.ts";
@@ -376,6 +377,47 @@ test("Given a session waiting for text that never comes, When the agent cancels 
 
     await expect(waiting).rejects.toMatchObject({ code: "operation_cancelled" });
     expect((await next).matchedText).toBe("next-3");
+});
+
+for (const shell of testShells) {
+    test(`Given a ${shell.name} terminal, When an agent runs a script full of quotes that prints more than a screen and fails, Then it gets the complete output and the exit code`, async () => {
+        await using shared = await startSharedTerminal(relay.origin, shell.command);
+        const access = await helper.joinTerminal({ link: shared.link.href });
+        await using session = await helper.openSession({ access });
+        const posix = shell.name === "sh" || shell.name === "bash";
+        const first = `it's "quoted" $HOME naïve café ✓`;
+        const script = posix
+            ? [
+                  `printf '%s\\n' 'it'"'"'s "quoted" $HOME naïve café ✓'`,
+                  "i=0; while [ $i -lt 300 ]; do echo line-$i; i=$((i+1)); done",
+                  "echo failed-on-purpose >&2",
+                  "exit 3",
+              ].join("\n")
+            : [
+                  "Write-Output 'it''s \"quoted\" $HOME naïve café ✓'",
+                  '0..299 | ForEach-Object { "line-$_" }',
+                  "[Console]::Error.WriteLine('failed-on-purpose')",
+                  "exit 3",
+              ].join("\n");
+
+        const result = await session.run({ language: posix ? "sh" : "powershell", script });
+
+        const lines = result.output.split(/\r?\n/u);
+        expect(lines[0]).toBe(first);
+        expect(lines).toContain("line-0");
+        expect(lines).toContain("line-299");
+        expect(result.output).toContain("failed-on-purpose");
+        expect(result.exitCode).toBe(3);
+    }, 90_000);
+}
+
+test("Given a terminal, When an agent asks to run a script in a language that terminal does not run, Then it is told so", async () => {
+    await using shared = await startSharedTerminal(relay.origin, testShell.command);
+    const access = await helper.joinTerminal({ link: shared.link.href });
+    await using session = await helper.openSession({ access });
+    const language = process.platform === "win32" ? "sh" : "powershell";
+
+    await expect(session.run({ language, script: "echo nope" })).rejects.toMatchObject({ code: "run_unsupported" });
 });
 
 test("Given an agent with access, When it uploads, lists and downloads a file, Then the bytes arrive unchanged without touching the terminal", async () => {

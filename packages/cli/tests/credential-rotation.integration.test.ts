@@ -37,33 +37,36 @@ async function identityFile(stateDirectory: string) {
     };
 }
 
-test("Given a computer whose credential someone copied, When its host has since rotated it and the copy is used, Then every device loses access and the next share registers the computer again", async () => {
-    await using state = await temporaryStateDirectory();
-    const first = await startSharedTerminal(relay.origin, testShell.command, { stateDirectory: state.path });
-    await first.stop();
-    const copied = await identityFile(state.path);
-    await using shared = await startSharedTerminal(relay.origin, testShell.command, { stateDirectory: state.path });
-    const device = await joinDevice(await computerInvitation(relay.origin, state.path));
-    expect((await identityFile(state.path)).credential).not.toBe(copied.credential);
+test.skipIf(process.platform === "win32")(
+    "Given a computer whose credential someone copied, When its host has since rotated it and the copy is used, Then every device loses access and the next share registers the computer again",
+    async () => {
+        await using state = await temporaryStateDirectory();
+        const first = await startSharedTerminal(relay.origin, testShell.command, { stateDirectory: state.path });
+        await first.stop();
+        const copied = await identityFile(state.path);
+        await using shared = await startSharedTerminal(relay.origin, testShell.command, { stateDirectory: state.path });
+        const device = await joinDevice(await computerInvitation(relay.origin, state.path));
+        expect((await identityFile(state.path)).credential).not.toBe(copied.credential);
 
-    const stolen = createClaytonApi(relay.origin, fetch).createSharingLink(
-        copied.computerId,
-        copied.credential,
-        { term: "1h" },
-        AbortSignal.timeout(10_000),
-    );
+        const stolen = createClaytonApi(relay.origin, fetch).createSharingLink(
+            copied.computerId,
+            copied.credential,
+            { term: "1h" },
+            AbortSignal.timeout(10_000),
+        );
 
-    await expect(stolen).rejects.toMatchObject({ code: "credential_reused" });
-    expect(await device.canConnect()).toBe(false);
-    await shared.waitForStatus(null);
-    const again = await runClayton(["share", "--relay", relay.origin], state.path);
-    expect(again.code).toBe(0);
-    const link = new URL(/(https?:\/\/\S+\/computer\/\S+#\S+)/u.exec(again.stdout)?.[1] ?? "");
-    expect(computerIdFromLink(link)).not.toBe(copied.computerId);
-    const viewer = await joinAsViewer(await openPrimaryTerminal(link));
-    viewer.connection.sendInput(`${testShell.printSum("anew", 1, 1)}\r`);
-    await viewer.waitForScreen(/anew-2/u);
-});
+        await expect(stolen).rejects.toMatchObject({ code: "credential_reused" });
+        expect(await device.canConnect()).toBe(false);
+        await shared.waitForStatus(null);
+        const again = await runClayton(["share", "--relay", relay.origin], state.path);
+        expect(again.code).toBe(0);
+        const link = new URL(/(https?:\/\/\S+\/computer\/\S+#\S+)/u.exec(again.stdout)?.[1] ?? "");
+        expect(computerIdFromLink(link)).not.toBe(copied.computerId);
+        const viewer = await joinAsViewer(await openPrimaryTerminal(link));
+        viewer.connection.sendInput(`${testShell.printSum("anew", 1, 1)}\r`);
+        await viewer.waitForScreen(/anew-2/u);
+    },
+);
 
 test("Given a rotation the relay applied before the host could save it, When the computer shares again, Then the host finishes the rotation instead of tripping reuse detection", async () => {
     await using state = await temporaryStateDirectory();

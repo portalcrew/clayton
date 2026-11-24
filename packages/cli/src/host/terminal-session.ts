@@ -90,8 +90,11 @@ export function startTerminalSession(options: TerminalSessionOptions): TerminalS
     let title = "";
     let programStatus: ProgramStatus = { state: "none" };
 
+    const windows = process.platform === "win32";
     const program = [options.command, ...options.args].join(" ").slice(0, MAX_PROGRAM_LENGTH);
     const child = pty.spawn(options.command, [...options.args], {
+        // The system ConPTY backend can leave a headless console behind after the shell exits.
+        useConptyDll: windows,
         name: "xterm-256color",
         cols: size.cols,
         rows: size.rows,
@@ -106,6 +109,14 @@ export function startTerminalSession(options: TerminalSessionOptions): TerminalS
     });
     const serializer = new SerializeAddon();
     screen.loadAddon(serializer);
+    if (windows) {
+        // ConPTY needs cursor-position replies even if no interactive terminal is attached.
+        screen.onData((reply) => {
+            if (reply.startsWith("\u001b[") && /^\d+;\d+R$/u.test(reply.slice(2))) {
+                child.write(reply);
+            }
+        });
+    }
     screen.onTitleChange((next) => {
         title = next.slice(0, 256);
     });

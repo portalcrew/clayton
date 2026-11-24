@@ -76,7 +76,13 @@ test("Given a terminal shared with an AI agent, When the agent joins and runs a 
 test("Given an agent that typed a command, When it later reads the screen in a new call, Then it sees the earlier output at the terminal's own size", async () => {
     await using shared = await startSharedTerminal(relay.origin, testShell.command);
     const access = await helper.joinTerminal({ link: shared.link.href });
-    await helper.interact({ access, text: testShell.printSum("earlier", 4, 5), keys: ["enter"] });
+    const first = await helper.interact({
+        access,
+        text: testShell.printSum("earlier", 4, 5),
+        keys: ["enter"],
+        waitFor: { text: "earlier-9" },
+    });
+    expect(first.waited).toBe("text-appeared");
 
     const { screen, waited } = await helper.interact({ access });
 

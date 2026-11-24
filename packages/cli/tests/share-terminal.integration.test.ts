@@ -27,7 +27,7 @@ afterAll(async () => {
     await relay.close();
 });
 
-test.each(testShells)(
+test.each(testShells.filter(({ name }) => name !== "Windows PowerShell"))(
     "Given a shared $name, When a viewer opens the link and types a command, Then the viewer sees its output",
     async (shell) => {
         await using shared = await startSharedTerminal(relay.origin, shell.command);

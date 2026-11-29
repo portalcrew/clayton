@@ -4,6 +4,7 @@ import { encryptionSecretSchema, identifierSchema, secretSchema } from "./identi
 
 export const TERMINAL_MANAGEMENT_FEATURE = "terminal-management";
 export const MAX_MANAGED_TERMINALS = 16;
+export const MAX_SHELL_PROFILES = 32;
 const label = v.pipe(v.string(), v.minLength(1), v.maxLength(160));
 const profileId = v.pipe(v.string(), v.minLength(1), v.maxLength(80));
 
@@ -30,7 +31,7 @@ const managementStateSchema = v.object({
     jsonScript: v.optional(v.literal("powershell")),
     screenRecovery: v.optional(v.literal(true)),
     screens: v.optional(v.pipe(v.array(displayIndexSchema), v.maxLength(16))),
-    profiles: v.pipe(v.array(v.object({ id: profileId, label })), v.maxLength(32)),
+    profiles: v.pipe(v.array(v.object({ id: profileId, label })), v.maxLength(MAX_SHELL_PROFILES)),
     terminals: v.pipe(v.array(v.object({ id: identifierSchema, label })), v.maxLength(MAX_MANAGED_TERMINALS)),
 });
 export type ManagementState = v.InferOutput<typeof managementStateSchema>;

@@ -74,7 +74,7 @@ export async function detectShellChoices(
     }
     const available = new Set(choices.map(({ id }) => id));
     for (const { id, label } of hostProfiles) {
-        if (id.startsWith("wsl:") || (id === "git-bash" && !available.has(id))) {
+        if (id.startsWith("wsl:") || id.startsWith("adb:") || (id === "git-bash" && !available.has(id))) {
             choices.push({ id, label, request: { action: "create", profileId: id } });
         }
     }

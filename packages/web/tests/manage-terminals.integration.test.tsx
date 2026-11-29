@@ -1,3 +1,5 @@
+import { readFile, writeFile } from "node:fs/promises";
+import { delimiter, join } from "node:path";
 import {
     runClayton,
     startLocalRelay,
@@ -100,3 +102,69 @@ test("Given a new Clayton host, When its owner opens two shells, Then both can b
         await relay.close();
     }
 }, 30_000);
+
+test.runIf(process.platform !== "win32")(
+    "Given two authorized ADB devices, When the owner creates Android terminals, Then each device has its own entry and opens its own shell",
+    async () => {
+        const relay = await startLocalRelay();
+        await using directory = await temporaryStateDirectory();
+        const adb = join(directory.path, "adb");
+        const launched = join(directory.path, "adb-launches");
+        const environment = {
+            ...process.env,
+            PATH: [directory.path, process.env["PATH"]].join(delimiter),
+            CLAYTON_TEST_ADB_LAUNCHES: launched,
+        };
+        try {
+            await writeFile(
+                adb,
+                `#!/bin/sh
+case "$*" in
+    'devices -l')
+        printf 'List of devices attached\nemulator-5554 device model:Test_Phone\n192.0.2.1:5555 device model:Test_Phone\noffline-phone offline\nlocked-phone unauthorized\n'
+        ;;
+    '-s emulator-5554 shell -tt'|'-s 192.0.2.1:5555 shell -tt')
+        printf '%s\n' "$2" >> "$CLAYTON_TEST_ADB_LAUNCHES"
+        exec sh
+        ;;
+    *) exit 1 ;;
+esac
+`,
+                { mode: 0o700 },
+            );
+            const started = await runClayton(
+                ["start", "--relay", relay.origin],
+                directory.path,
+                undefined,
+                environment,
+            );
+            expect(started.code).toBe(0);
+            const url = new URL(started.stdout.match(/https?:\/\/\S+\/computer\/\S+#\S+/u)?.[0] ?? "");
+            const { user } = renderApplication(url.href);
+            await screen.findByText("No terminals yet.");
+            const pane = within(screen.getByRole("region", { name: "First pane" }));
+            const mode = pane.getByRole("combobox", { name: "First pane" });
+            const localShell = process.platform === "linux" ? "Dash" : "Bash";
+            for (const device of ["emulator-5554", "192.0.2.1:5555"]) {
+                await user.click(screen.getByRole("button", { name: "New terminal" }));
+                const dialog = within(screen.getByRole("dialog", { name: "New terminal" }));
+                const choice = await dialog.findByRole("button", { name: `ADB · Test Phone (${device})` });
+                expect(dialog.getByRole("button", { name: localShell })).toBeTruthy();
+                expect(dialog.queryByRole("button", { name: /offline-phone|locked-phone/u })).toBeNull();
+                await user.click(choice);
+                await pane.findByRole("toolbar", { name: "Terminal keys" });
+                expect(
+                    within(mode).getByRole("option", { name: `ADB · Test Phone (${device})`, selected: true }),
+                ).toBeTruthy();
+                await user.selectOptions(mode, "terminals");
+            }
+            expect(await readFile(launched, "utf8")).toBe("emulator-5554\n192.0.2.1:5555\n");
+        } finally {
+            cleanup();
+            window.localStorage.clear();
+            await runClayton(["stop"], directory.path);
+            await relay.close();
+        }
+    },
+    45_000,
+);

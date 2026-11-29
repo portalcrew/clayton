@@ -1,8 +1,10 @@
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { access } from "node:fs/promises";
 import { posix, win32 } from "node:path";
 import { promisify } from "node:util";
+import { MAX_SHELL_PROFILES } from "@clayton/client";
 
 export interface ShellProfile {
     readonly id: string;
@@ -12,6 +14,46 @@ export interface ShellProfile {
 }
 
 const run = promisify(execFile);
+
+async function adbShellProfiles(
+    command: string,
+    environment: NodeJS.ProcessEnv,
+    signal: AbortSignal,
+): Promise<readonly ShellProfile[]> {
+    const output = await run(command, ["devices", "-l"], {
+        env: environment,
+        signal,
+        timeout: 3000,
+        maxBuffer: 256 * 1024,
+        windowsHide: true,
+    }).then(
+        ({ stdout }) => stdout,
+        () => "",
+    );
+    signal.throwIfAborted();
+
+    const profiles = new Map<string, ShellProfile>();
+    for (const line of output.split(/\r?\n/u)) {
+        const [serial, state, ...details] = line.trim().split(/\s+/u);
+        if (
+            state !== "device" ||
+            serial === undefined ||
+            !/^[A-Za-z0-9[][A-Za-z0-9._:[\]%-]{0,127}$/u.test(serial) ||
+            profiles.has(serial)
+        ) {
+            continue;
+        }
+        const model = details.find((field) => /^model:[A-Za-z0-9._-]{1,64}$/u.test(field))?.slice("model:".length);
+        const name = model?.replaceAll("_", " ").slice(0, 160 - "ADB ·  ()".length - serial.length);
+        profiles.set(serial, {
+            id: `adb:${createHash("sha256").update(serial).digest("hex")}`,
+            label: `ADB · ${name === undefined ? serial : `${name} (${serial})`}`,
+            command,
+            args: ["-s", serial, "shell", "-tt"],
+        });
+    }
+    return [...profiles.values()];
+}
 
 export async function detectShellProfiles(
     platform: NodeJS.Platform,
@@ -42,6 +84,19 @@ export async function detectShellProfiles(
         return null;
     };
     const results: ShellProfile[] = [];
+    const sdk = [env("ANDROID_HOME"), env("ANDROID_SDK_ROOT")];
+    const addAdb = async () => {
+        const command = await locate(platform === "win32" ? "adb.exe" : "adb", [
+            ...search,
+            ...sdk.flatMap((root) =>
+                root !== undefined && path.isAbsolute(root) ? [path.join(root, "platform-tools")] : [],
+            ),
+        ]);
+        if (command !== null) {
+            const devices = await adbShellProfiles(command, environment, signal);
+            results.push(...devices.slice(0, MAX_SHELL_PROFILES - results.length));
+        }
+    };
     const add = async (id: string, label: string, name: string, directories: readonly string[]) => {
         const command = await locate(name, directories);
         if (command !== null) {
@@ -59,6 +114,7 @@ export async function detectShellProfiles(
         ] as const) {
             await add(name, label, name, directories);
         }
+        await addAdb();
         return results;
     }
 
@@ -100,7 +156,7 @@ export async function detectShellProfiles(
                 lines.map((line) => line.trim()).filter((name) => /^[\p{L}\p{N}][\p{L}\p{N}_. -]{0,70}$/u.test(name)),
             ),
         ];
-        for (const name of distributions.slice(0, 27)) {
+        for (const name of distributions.slice(0, MAX_SHELL_PROFILES - results.length)) {
             results.push({
                 id: `wsl:${name}`,
                 label: `WSL · ${name}`,
@@ -109,5 +165,6 @@ export async function detectShellProfiles(
             });
         }
     }
+    await addAdb();
     return results;
 }

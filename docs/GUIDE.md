@@ -15,6 +15,12 @@ distributions when available. On Linux and macOS it lists supported shells found
 a separate terminal. Switching or refreshing the page leaves them running. Use the close button beside a terminal's
 name to end it.
 
+If Android Platform Tools are on the host's `PATH` or installed under `ANDROID_HOME` or `ANDROID_SDK_ROOT`,
+Clayton lists connected, authorized Android devices as separate **ADB** choices, identified by model and serial
+number. Connect and authorize the device before starting Clayton. If you add a device later, restart the host
+and open the computer again; a restart closes running terminals. The Files pane still shows files on the
+computer running Clayton.
+
 The computer link grants permission to create, open and close terminals on this host. Use **Share computer** in the terminal list to grant those same permissions to another person or agent. Anyone with terminal access can still act as the OS account
 running its shell. Keep computer and terminal links private.
 

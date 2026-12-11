@@ -82,12 +82,33 @@ through its browser adapter and has no Orca desktop session to supply to that en
 
 ### Deploying
 
-The repository's `wrangler.jsonc` describes only local development. A deployment keeps its own Wrangler configuration
-(Worker name, account, `APP_ORIGIN`, rate-limit namespace) outside the repository and builds with it:
+The repository's `wrangler.jsonc` serves local development. Clayton's production Worker uses
+`wrangler.production.jsonc` at [clayton.morty.build](https://clayton.morty.build). A push to `main` deploys
+after `ci-ok` passes. Pull requests do not deploy.
+
+Before enabling deployment:
+
+1. Create a GitHub Actions environment named `clayton-production` in `portalcrew/clayton`, restricted to
+   the `main` branch. Do not require environment reviewers if deployments should run unattended.
+2. In that environment, set the variable `CLOUDFLARE_ACCOUNT_ID` to the account that owns the `morty.build` zone,
+   and the secret `CLOUDFLARE_API_TOKEN` to a token that can deploy the `clayton` Worker in that account and
+   configure Workers routes on the `morty.build` zone. For the first deployment, the token must also be able to
+   create the Worker if it does not exist. Keep the token scoped to this account and zone.
+3. Check that `clayton.morty.build` is free of conflicting DNS records or Worker bindings. Wrangler attaches the
+   custom domain and Cloudflare provisions its DNS and TLS certificate.
+
+If the configuration is added after CI has run, or if the deployment needs to be retried, run **Deploy Clayton**
+manually on `main`. The workflow verifies that CI passed for that exact revision. The deployment checks the public
+health endpoint, the origin in the setup guide, and the deployed web assets.
+
+The new origin and Cloudflare account do not share the personal Worker's existing device grants or relay identities.
+Keep the old relay running for existing sessions and generate a new invitation from the new relay when switching.
+
+For an independent deployment, supply your own Wrangler configuration:
 
 ```sh
 CLAYTON_WORKER_CONFIG=/path/to/wrangler.production.jsonc pnpm build
-npx wrangler deploy
+pnpm exec wrangler deploy
 ```
 
 ### Third-party licenses

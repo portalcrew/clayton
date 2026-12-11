@@ -168,3 +168,11 @@ jobs:
           for result in $RESULTS; do
             test "$result" = success
           done
+
+  deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository_id == '1456309184'
+    needs: ci-ok
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/deploy.yml
